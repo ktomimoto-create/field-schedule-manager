@@ -27,6 +27,7 @@ import { fetchAllRows } from './utils/fetchAllRows';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
+import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
@@ -1496,7 +1497,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       {!user ? (
         <div className="login-gateway-container">
           <div className="login-card">
-            <h2>現地対応予定・行動管理システム</h2>
+            <div className="login-brand">
+              <WaypointLogo size={44} />
+              <h2>Waypoint</h2>
+            </div>
+            <p className="login-brand-sub">現地対応予定・行動管理システム</p>
             <p className="login-subtitle">続行するにはサインインしてください</p>
             
             <button className="btn btn-primary btn-login-main" onClick={handleLogin}>
@@ -1560,7 +1565,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
           <header>
             <div className="logo-section">
-              <h1>現地対応予定・行動管理システム</h1>
+              <WaypointLogo size={26} className="app-logo" />
+              <h1 title="Waypoint｜現地対応予定・行動管理システム">Waypoint</h1>
+              <span className="app-subtitle">現地対応予定・行動管理</span>
               <span className="badge badge-dev">
                 {currentUserRole === 'developer' ? '開発者環境' : currentUserRole === 'manager' ? '予定管理者環境' : '一般作業者環境'}
               </span>
