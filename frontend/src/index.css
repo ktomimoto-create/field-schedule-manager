@@ -174,10 +174,25 @@ header {
   flex-shrink: 0;
 }
  
+.logo-section .app-logo {
+  flex-shrink: 0;
+  display: block;
+}
+
+.logo-section .app-subtitle {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  padding-left: 0.5rem;
+  border-left: 1px solid rgba(148, 163, 184, 0.35);
+}
+
 .logo-section h1 {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
+  line-height: 1.5;
   font-weight: 700;
-  letter-spacing: -0.025em;
+  letter-spacing: 0.01em;
   background: linear-gradient(135deg, var(--primary), var(--accent));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -360,6 +375,9 @@ header {
 @media (max-width: 1100px) {
   .logo-section h1 {
     font-size: 0.92rem;
+  }
+  .logo-section .app-subtitle {
+    display: none;
   }
   .nav-tabs .tab-btn {
     padding: 0.3rem 0.5rem;

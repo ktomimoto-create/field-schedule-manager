@@ -668,7 +668,7 @@ export const HelpGuideModal: React.FC<HelpGuideModalProps> = ({ isOpen, onClose 
     {
       id: 'welcome-msg',
       sender: 'ai',
-      text: 'こんにちは！現地対応予定システムのAI操作アシスタントです。\n「どうやって予定入れるの？」「まとめてキャンセルしたい」「自分の予定だけ印刷できる？」など、知りたい操作を普段の言葉で気軽に入力してくださいね。',
+      text: 'こんにちは！Waypoint（現地対応予定・行動管理システム）のAI操作アシスタントです。\n「どうやって予定入れるの？」「まとめてキャンセルしたい」「自分の予定だけ印刷できる？」など、知りたい操作を普段の言葉で気軽に入力してくださいね。',
       timestamp: 'たった今'
     }
   ]);
