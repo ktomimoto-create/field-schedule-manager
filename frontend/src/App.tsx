@@ -28,6 +28,7 @@ import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
 import { withTimeout } from './utils/withTimeout';
+import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import './styles/timeline.css';
@@ -1064,15 +1065,12 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       // 拠点メタデータの安全な付与（[__branch:osaka__] または [__branch:tokyo__]）
       // 編集時は元の拠点を尊重し、新規作成時は現在の選択拠点（currentBranch）を割り当てる
       let targetBranch: Branch = currentBranch;
-      if (isEdit) {
-        const existing = schedules.find(s => s.id === Number(scheduleData.id));
-        if (existing) {
-          targetBranch = resolveScheduleBranch(existing);
-        }
+      const existingSchedule = isEdit ? schedules.find(s => s.id === Number(scheduleData.id)) : undefined;
+      if (existingSchedule) {
+        targetBranch = resolveScheduleBranch(existingSchedule);
       }
-      const existingNotes = payload.notes || '';
-      const strippedNotes = existingNotes.replace(/\s*\[__branch:\w+__\]/g, '').trim();
-      payload.notes = strippedNotes ? `${strippedNotes}\n\n[__branch:${targetBranch}__]` : `[__branch:${targetBranch}__]`;
+      // 表の貼り付けなど notes を送らない部分更新では、今の備考を残す（空として扱うと備考が消える）
+      payload.notes = notesWithBranch(scheduleData, existingSchedule, targetBranch);
 
       // DBにbranchカラムが存在しない場合のPGRST204エラー回避
       delete (payload as any).branch;
