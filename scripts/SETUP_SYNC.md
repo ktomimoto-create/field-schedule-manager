@@ -8,13 +8,21 @@ FC の依頼一覧を Supabase (fc_requests) へ写すことで動きます。
 - 社内ネットに接続された Windows PC / Python 3 インストール済み
 - このリポジトリを clone 済み / `frontend/.env.local` を `.env.example` からコピー済み
 
-## 1. FC 資格情報を環境変数に設定（各自のIDで）
+## 1. FC 資格情報と Supabase の secret key を環境変数に設定（各自のPCで）
 PowerShell で対話式スクリプトを実行（自分のユーザー環境変数に保存。リポジトリには絶対に書かない）:
 
     cd <リポジトリ>\scripts
     powershell -ExecutionPolicy Bypass -File .\setup_fc_env.ps1
 
-ID とパスワードを聞かれるので入力する（パスワードは画面に表示されない）。
+順に聞かれるので入力する（パスワードとキーは画面に表示されない）。
+
+- FC の ID とパスワード（各自の ID）
+- Supabase の **secret key**（`sb_secret_...`。Supabase の Project Settings → API Keys → Secret keys）
+
+`fc_requests` / `fc_sync_status` は RLS が有効なので（2026-10-28〜）、同期は RLS を通らない secret key で書き込む。
+`frontend/.env.local` の anon キーのままだと `42501 new row violates row-level security policy` で弾かれる。
+secret key は強い鍵なので、チャット・メール・`.env.local`・git には書かない。
+環境変数 `FSM_SUPABASE_KEY` があれば、スクリプトは `.env.local` より優先して使う。
 
 ## 2. 動作確認（新しいターミナルを開き直して）
 
@@ -99,7 +107,10 @@ Supabase の SQL Editor で次を実行すれば、2台とも動いているか�
 
 ## トラブル時
 - 「FC ログイン失敗」: FC_USER/FC_PASS を再設定（コピペで）。ターミナルを開き直してから再実行
-- 「Supabase upsert 失敗」: frontend/.env.local の URL/KEY を確認。
+- 「Supabase upsert 失敗: HTTP 401 ... 42501 ... row-level security」: secret key が設定されていない（anon キーで書いている）。
+  手順 1 で `FSM_SUPABASE_KEY` を設定する。タスクは次の実行から読む。手で試すときはターミナルを開き直す
+  （開いたままのターミナルの子プロセスには新しい環境変数が届かない。2026-12-07 に実際に発生）
+- 「Supabase upsert 失敗」（そのほか）: frontend/.env.local の URL と `FSM_SUPABASE_KEY` を確認。
   `relation "fc_requests" does not exist` なら `sql/fc_requests.sql` を
   Supabase Dashboard の SQL Editor で実行する
 - FC 側の負荷ルール: このスクリプトは1回の実行で照会1発（バックフィル時のみ10日刻み・2秒間隔）。
