@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule } from '../types'
-import { isSameSite, sameBuilding, siteKey, travelLeg } from './route'
+import { isSameSite, parseWorkMin, sameBuilding, siteKey, travelLeg } from './route'
 
 const at = (property_name: string) => ({ property_name }) as Schedule
 
@@ -39,5 +39,26 @@ describe('近い物件どうしの移動', () => {
 
   it('200m を超えると今までどおり余裕の 10 分を足す', () => {
     expect(travelLeg(base, north(300), 'transit').min).toBeGreaterThanOrEqual(10)
+  })
+})
+
+describe('parseWorkMin（TIME を所要時間として読む）', () => {
+  it('分・時間・時:分の書き方を読む', () => {
+    expect(parseWorkMin('90')).toBe(90)
+    expect(parseWorkMin('90分')).toBe(90)
+    expect(parseWorkMin('１．５ｈ')).toBe(90)
+    expect(parseWorkMin('1:30')).toBe(90)
+    expect(parseWorkMin('1時間30分')).toBe(90)
+    expect(parseWorkMin('2時間')).toBe(120)
+  })
+  it('数だけで 10 以下は時間', () => {
+    expect(parseWorkMin('2')).toBe(120)
+    expect(parseWorkMin('0.5')).toBe(30)
+    expect(parseWorkMin('30')).toBe(30)
+  })
+  it('空・読めない値は null', () => {
+    expect(parseWorkMin('')).toBeNull()
+    expect(parseWorkMin(null)).toBeNull()
+    expect(parseWorkMin('必ず')).toBeNull()
   })
 })

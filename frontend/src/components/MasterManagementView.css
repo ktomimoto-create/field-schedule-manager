@@ -206,6 +206,38 @@
 .badge-branch.is-osaka {
   --bc: #059669;
 }
+/* 社員の候補の一覧: 顔写真と拠点の印を名前の左に、同じ幅で揃えて出す */
+.badge-branch.is-small {
+  height: 20px;
+  min-width: 22px;
+  padding: 0 4px;
+  font-size: 0.72rem;
+}
+.badge-branch.is-none {
+  visibility: hidden;
+}
+.eng-candidate-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eng-candidate-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.eng-candidate-avatar.is-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--text-secondary) 18%, transparent);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
 
 .badge-inactive {
   background: rgba(239, 68, 68, 0.12);

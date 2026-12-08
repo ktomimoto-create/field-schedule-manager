@@ -7,6 +7,7 @@ import type { FeEvent } from '../utils/feEvents';
 import { planPersonDay, type DayPlanContext } from '../utils/dayPlan';
 import { StaffAvatar } from './ScheduleCards';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import './StaffLaneBoard.css';
 
@@ -141,9 +142,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, planCtx, can
       const rest = l.items.filter(x => !planned.includes(x));
       l.items = [...planned, ...rest];
     }
-    // 自社の技術員（マスタに登録のある人）をコース順 → 協力会社など → 担当未定
-    const rank = (l: Lane) => (l.member ? 0 : l.name === UNASSIGNED ? 2 : 1);
-    return [...map.values()].sort((a, b) => rank(a) - rank(b) || a.course - b.course || a.name.localeCompare(b.name, 'ja'));
+    // 社員（写真あり→なし、社員番号順）→ 委託 → 協力会社など → 担当未定
+    return [...map.values()].sort(compareLanes(UNASSIGNED));
   }, [schedules, staff, planCtx]);
 
   if (lanes.length === 0) return <div className="lane-empty">登録された予定はありません</div>;
