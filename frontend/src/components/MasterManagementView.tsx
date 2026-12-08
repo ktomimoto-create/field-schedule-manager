@@ -83,7 +83,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       setLoadingEngMembers(true);
       talkScriptSupabase
         .from('profiles')
-        .select('employee_id, display_name, email, section, department, status, is_active')
+        .select('employee_id, display_name, email, section, department, status, is_active, avatar_url')
         .in('department', [...ENG_DEPARTMENTS])
         .order('employee_id', { ascending: true })
         .then(({ data, error }) => {
@@ -95,6 +95,21 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
         });
     }
   }, [activeSubTab]);
+
+  // 候補には、まだ名簿に入っていない人だけを出す（社員番号・メール・氏名のどれかが同じ人は登録済み。使用停止の人も含む）
+  //   早期 return のあとなのでフックは使わない（毎回数十人を見るだけ）
+  const engCandidates = (() => {
+    const nameKey = (v: string | null | undefined) => (v || '').replace(/[\s\u3000]/g, '');
+    const codes = new Set(staff.map(st => String(st.employee_code || '').trim()).filter(Boolean));
+    const emails = new Set(staff.map(st => (st.email || '').toLowerCase().trim()).filter(Boolean));
+    const names = new Set(staff.map(st => nameKey(st.name)).filter(Boolean));
+    return engMembers.filter(m => {
+      const code = String(m.employee_id || '').trim();
+      const email = (m.email || '').toLowerCase().trim();
+      const name = nameKey(m.display_name);
+      return !(code && codes.has(code)) && !(email && emails.has(email)) && !(name && names.has(name));
+    });
+  })();
 
   const handleSyncMicrosoftAccounts = async () => {
     const proceed = window.confirm(
@@ -634,11 +649,28 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     }}
                     disabled={isSubmitting}
                     loading={loadingEngMembers}
-                    placeholder="-- エンジニアリング事業部から社員を選択して自動セット --"
-                    options={engMembers.map(m => ({
-                      value: m.employee_id || '',
-                      label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''} ${branchFromDepartment(m.department) === 'osaka' ? '［西］' : ''}`.trim(),
-                    }))}
+                    placeholder={engCandidates.length || loadingEngMembers ? "-- エンジニアリング事業部から社員を選択して自動セット --" : "-- 名簿に入っていない社員はいません --"}
+                    options={engCandidates.map(m => {
+                      const br = branchFromDepartment(m.department);
+                      return {
+                        value: m.employee_id || '',
+                        label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''}`.trim(),
+                        icon: (
+                          <span className="eng-candidate-icon">
+                            {m.avatar_url ? (
+                              <img src={m.avatar_url} alt="" className="eng-candidate-avatar" loading="lazy" />
+                            ) : (
+                              <span className="eng-candidate-avatar is-empty">{(m.display_name || '?').trim().charAt(0)}</span>
+                            )}
+                            {br ? (
+                              <span className={`badge-branch is-${br} is-small`} title={BRANCH_NAMES[br]}>{BRANCH_SHORT[br]}</span>
+                            ) : (
+                              <span className="badge-branch is-small is-none" aria-hidden />
+                            )}
+                          </span>
+                        ),
+                      };
+                    })}
                   />
                 </div>
                 <div className="form-group">

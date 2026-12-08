@@ -13,6 +13,7 @@ import { MOVE_BUFFER_MIN, planRoute, totalTravel, WORK_MIN, type LegKind, type T
 import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/dayPlan';
 import './StaffLaneBoard.css';
 import './StaffTimelineBoard.css';
+import { compareLanes } from '../utils/laneOrder';
 
 // 予定表の時間軸（カード表示を基にした形）: 1 人 1 行、左に担当、右に時間の軸。
 // 訪問カードを時刻の位置に置く。時間の指定が無い訪問は、出動から順番どおりに 1 件 60 分・移動（距離からの見込み＋10 分）で並べた「見込み」の位置（点線の枠）。
@@ -182,9 +183,8 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
         live: g.items.filter(x => x.status !== 'cancelled').length,
       });
     }
-    // カード表示と同じ行・同じ順（自社の技術員をコース順 → 協力会社など → 担当未定）。切り替えても行が動かないようにする
-    const rank = (r: Row) => (r.member ? 0 : r.name === UNASSIGNED ? 2 : 1);
-    return out.sort((a, b) => rank(a) - rank(b) || a.course - b.course || a.name.localeCompare(b.name, 'ja'));
+    // カード表示と同じ行・同じ順（社員を写真あり→なしの社員番号順 → 委託 → 協力会社など → 担当未定）。切り替えても行が動かないようにする
+    return out.sort(compareLanes(UNASSIGNED));
   }, [schedules, staff, feEvents, date, planCtx]);
 
   // 実績（FE のボタン記録・開始/完了時刻）
@@ -265,7 +265,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
     '・カードの上の点線: 移動の見込み（車／電車・バス／徒歩）',
     '・カードの上の帯: 青＝移動（実績）、緑＝作業（実績）',
     ...(showNow ? ['・赤い縦線: いま'] : []),
-    `出動から 1 件 ${WORK_MIN} 分・移動は距離からの見込み（Fun-navi の予約がある人・専用車の人は車、それ以外は電車・徒歩）＋10 分で置いています${reservations == null ? '（予約を読めないため専用車の人だけ車）' : ''}`,
+    `出動から 1 件 ${WORK_MIN} 分（TIME に所要時間があればその時間）・移動は距離からの見込み（Fun-navi の予約がある人・専用車の人は車、それ以外は電車・徒歩）＋10 分で置いています${reservations == null ? '（予約を読めないため専用車の人だけ車）' : ''}`,
     '同じ団地の別の棟と 100m 以内は同じ場所として重ね、200m 以内は隣として歩きの時間だけ（＋10 分しない）',
   ].join('\n');
 
@@ -365,16 +365,16 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
               const left = isSpread ? `calc(${pct(p.start)}% + ${k} * (${w}% + 2px))` : `calc(${pct(p.start)}% + ${shift}px)`;
               const barTop = BAR_Y;
               const LegIcon = LEG_ICON[p.legKind];
-              const moveFrom = p.start - p.move;
-              const wait = moveFrom - p.waitFrom;
+              const moveFrom = p.moveAt;
+              const wait = p.waitTo - p.waitFrom;
               return (
                 <React.Fragment key={s.id}>
                 {/* 待ち: 線が途切れないよう点線は必ず引き、15 分以上は「待ち ◯分」（ガントと同じ） */}
                 {p.stackIndex === 0 && wait > 0 && p.legKind !== 'same' && (
                   <span
                     className="stl-wait"
-                    style={{ left: `${pct(p.waitFrom)}%`, width: `${pct(moveFrom) - pct(p.waitFrom)}%`, top: MOVE_Y }}
-                    title={`待ち ${fmtDur(wait)}（${time || ''} の指定に合わせて出る見込み）`}
+                    style={{ left: `${pct(p.waitFrom)}%`, width: `${pct(p.waitTo) - pct(p.waitFrom)}%`, top: MOVE_Y }}
+                    title={`待ち ${fmtDur(wait)}（${time || ''} の指定に合わせて${p.waitTo >= p.start ? '昼休憩のあと現地で待つ' : '出る'}見込み）`}
                   >
                     {wait >= 15 && <span>待ち {fmtDur(wait)}</span>}
                   </span>
@@ -382,7 +382,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 {p.move > 0 && p.stackIndex === 0 && (
                   <span
                     className={`stl-move leg-${p.legKind}`}
-                    style={{ left: `${pct(moveFrom)}%`, width: `${pct(p.start) - pct(moveFrom)}%`, top: MOVE_Y }}
+                    style={{ left: `${pct(moveFrom)}%`, width: `${pct(moveFrom + p.move) - pct(moveFrom)}%`, top: MOVE_Y }}
                     title={`移動 ${p.move} 分の見込み（${LEG_LABEL[p.legKind]}${p.move < MOVE_BUFFER_MIN ? '。200m 以内の隣なので余裕は足していません' : '・余裕 10 分を含む'}）`}
                   >
                     <span>

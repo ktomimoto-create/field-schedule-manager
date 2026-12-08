@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Schedule } from '../types';
+import { toHalfWidth, type Schedule } from '../types';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
 import { parseTimeSlot } from './scheduleDisplay';
 
 // 訪問の順番と移動時間の見積もり。
-// 1 件の作業は 60 分。移動は「物件どうしの距離から出した通常の所要時間 ＋ 10 分」。
+// 1 件の作業は 60 分（TIME に所要時間が入っていればその時間）。移動は「物件どうしの距離から出した通常の所要時間 ＋ 10 分」。
 // 通常の所要時間は直線距離からの見込み（道路・線路の地図は使わない）:
 //   車      … 直線 × 1.3 を道のりとし、10km までは時速 25km（都内の一般道）、それを超える分は時速 45km（高速・幹線）
 //   電車・徒歩 … 1km 未満は歩き（直線 × 1.3 を時速 4.8km）。それ以上は駅までの歩き 10 分＋待ち 5 分＋電車（直線 × 1.3 を時速 30km）
 // 近い物件どうし: 100m 以内（と同じ団地の別の棟）は同じ場所として重ね、200m 以内は隣として歩きの時間だけ（余裕の 10 分は足さない）
 
 export const WORK_MIN = 60;
+
+/** TIME（time_limit）を所要時間（分）として読む。「90」「90分」「1.5h」「1:30」「1時間30分」など。
+ *  数だけで 10 以下なら時間（「2」＝ 2 時間）、それより大きければ分。読めなければ null */
+export const parseWorkMin = (v: string | null | undefined): number | null => {
+  const t = toHalfWidth(v || '').replace(/[．。]/g, '.').trim().toLowerCase().replace(/\s+/g, '');
+  if (!t) return null;
+  let min: number | null = null;
+  let m: RegExpMatchArray | null;
+  if ((m = t.match(/^(\d+):(\d{1,2})$/))) min = Number(m[1]) * 60 + Number(m[2]);
+  else if ((m = t.match(/^(\d+(?:\.\d+)?)(?:h|hr|時間)(?:(\d+)(?:m|min|分)?)?$/))) min = Number(m[1]) * 60 + Number(m[2] || 0);
+  else if ((m = t.match(/^(\d+)(?:m|min|分)$/))) min = Number(m[1]);
+  else if ((m = t.match(/^(\d+(?:\.\d+)?)$/))) min = Number(m[1]) <= 10 ? Number(m[1]) * 60 : Number(m[1]);
+  if (min == null || !Number.isFinite(min) || min <= 0) return null;
+  return Math.min(12 * 60, Math.max(5, Math.round(min)));
+};
+
+/** 1 件の作業時間（分）。TIME に所要時間が入っていればそれ、無ければ 60 分 */
+export const workMinOf = (s: Pick<Schedule, 'time_limit'>): number => parseWorkMin(s.time_limit) ?? WORK_MIN;
 export const MOVE_BUFFER_MIN = 10;
 const ROAD_FACTOR = 1.3;
 const CAR_KMH = 25;
@@ -182,7 +200,7 @@ export const planRoute = (items: Schedule[], posOf: (s: Schedule) => LatLng | nu
       const earliest = slot && slot.kind !== 'until' ? slot.from : 0;
       const start = Math.max(arrive, earliest);
       const deadline = !slot ? Infinity : slot.kind === 'at' ? slot.from : slot.to;
-      const slack = deadline - (slot?.kind === 'until' || slot?.kind === 'band' ? start + WORK_MIN : start);
+      const slack = deadline - (slot?.kind === 'until' || slot?.kind === 'band' ? start + workMinOf(s) : start);
       return { s, idx, move, start, deadline, slack };
     });
     // 1 件目: 午前の時刻指定（10:00 など）や AM 指定があれば、いちばん早い指定のものから（その前に入れる予定が無い限り 1 件目）
@@ -195,19 +213,19 @@ export const planRoute = (items: Schedule[], posOf: (s: Schedule) => LatLng | nu
         const first = morning[0].c;
         out.push(first.s);
         rest.splice(first.idx, 1);
-        t = first.start + WORK_MIN;
+        t = first.start + workMinOf(first.s);
         here = posOf(first.s) ?? here;
         continue;
       }
     }
-    const urgent = cand.filter(c => c.deadline < Infinity && c.slack < WORK_MIN + MOVE_UNKNOWN_MIN).sort((a, b) => a.deadline - b.deadline);
+    const urgent = cand.filter(c => c.deadline < Infinity && c.slack < workMinOf(c.s) + MOVE_UNKNOWN_MIN).sort((a, b) => a.deadline - b.deadline);
     // 出動の位置が分からない 1 件目は、締切の早いもの → 今の順番の先頭
     const pick = urgent[0]
       ?? (here ? [...cand].sort((a, b) => a.start - b.start || a.move - b.move || a.idx - b.idx)[0]
         : [...cand].sort((a, b) => a.deadline - b.deadline || a.idx - b.idx)[0]);
     out.push(pick.s);
     rest.splice(pick.idx, 1);
-    t = pick.start + WORK_MIN;
+    t = pick.start + workMinOf(pick.s);
     here = posOf(pick.s) ?? here;
   }
   return [...out, ...unknown];

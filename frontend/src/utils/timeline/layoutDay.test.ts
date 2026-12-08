@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layoutFromPlan } from './layoutDay'
-import { planStaffDay } from '../dayPlan'
+import { lunchSpan, planStaffDay } from '../dayPlan'
 import { MOVE_UNKNOWN_MIN } from '../route'
 import type { Schedule } from '../../types'
 import { makeSchedule } from '../../test/factories'
@@ -33,6 +33,12 @@ describe('planStaffDay（ガントと時間軸で共通の置き方）', () => {
     expect(fixed.start).toBe(600)
     // 時間の無い訪問は、10:00 の訪問と重ならない
     expect(free.end <= fixed.start - M || free.start >= fixed.end).toBe(true)
+  })
+
+  it('TIME の所要時間でカードの長さ（終わり）が変わる', () => {
+    const { placed } = plan([visit(1, { target_time: '10:00', time_limit: '90' }), visit(2, { target_time: '14:00', time_limit: '0.5' })])
+    expect(placed.find(p => p.schedule.id === 1)).toMatchObject({ start: 600, end: 690 })
+    expect(placed.find(p => p.schedule.id === 2)).toMatchObject({ start: 840, end: 870 })
   })
 
   it('PM 指定は 13:00 より前には置かない', () => {
@@ -97,8 +103,16 @@ describe('layoutFromPlan（ガントの帯・段・移動）', () => {
   })
 
   it('各訪問の前に移動の見込みを置く', () => {
-    const { gaps } = layout([visit(1, { target_time: '10:00' }), visit(2, { target_time: '15:00' })])
-    expect(gaps).toContainEqual({ from: 900 - M, to: 900, travel: { minutes: M, mode: 'train' } })
+    const { gaps } = layout([visit(1, { target_time: '9:00' }), visit(2, { target_time: '10:30' })])
+    expect(gaps).toContainEqual({ from: 630 - M, to: 630, travel: { minutes: M, mode: 'train' } })
+  })
+
+  it('昼をはさむときは、前の訪問のあとすぐ移動して着いたら昼（余った時間は昼のあとの待ち）', () => {
+    const { gaps, waits, lunch } = layout([visit(1, { target_time: '10:00' }), visit(2, { target_time: '13:00' })])
+    const span = lunchSpan(M)
+    expect(gaps).toContainEqual({ from: 660, to: 660 + M, travel: { minutes: M, mode: 'train' } })
+    expect(lunch).toEqual([660 + M, 660 + span])
+    expect(waits).toContainEqual({ from: 660 + span, to: 780, target: '13:00' })
   })
 
   it('移動を始めるまでの空きは待ちとして置き、移動の線につなぐ', () => {

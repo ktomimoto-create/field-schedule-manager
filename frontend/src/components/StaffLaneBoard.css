@@ -302,9 +302,10 @@
 }
 .lane-place {
   color: var(--text-muted);
-  /* 県別・エリアはバッジにする。高さは今までの 1 行（約 16px）と同じにして、カードの大きさを変えない */
+  /* 県別・エリアはバッジにする。高さは今までの 1 行（約 16px）と同じにして、カードの大きさを変えない。右寄せ */
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   height: 16px;
 }
@@ -344,8 +345,10 @@
 .lane-card {
   flex-basis: 210px;
 }
-/* カードの大きさは全部同じにする（1 行の要約が min-width:auto でカードを押し広げないように） */
+/* カードの大きさは全部同じにする（1 行の要約が min-width:auto でカードを押し広げないように）。
+   行の間は 2px にして、下のバッジとカードの下端の間を上と同じくらい（6px）あける */
 .lane-card {
+  gap: 2px;
   flex: 0 0 210px;
   width: 210px;
   min-width: 0;
