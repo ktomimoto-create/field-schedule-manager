@@ -74,10 +74,10 @@ export const layoutFromPlan = (plan: Pick<DayPlan, 'placed' | 'lunch'> & { mode:
   // 移動は各訪問の前（前の場所から着くまで）に置く。同じ建物は移動なし
   const gaps: TravelGap[] = visits
     .filter(p => p.move > 0 && p.legKind !== 'same')
-    .map(p => ({ from: p.start - p.move, to: p.start, travel: { minutes: p.move, mode: gapMode(p.legKind, plan.mode) } }))
-  // 待ち: 前が終わってから移動を始めるまで（線が途切れないよう、薄い点線でつなぐ）
+    .map(p => ({ from: p.moveAt, to: p.moveAt + p.move, travel: { minutes: p.move, mode: gapMode(p.legKind, plan.mode) } }))
+  // 待ち: 前が終わってから移動を始めるまで、または昼休憩のあと次の訪問まで（線が途切れないよう、薄い点線でつなぐ）
   const waits: WaitGap[] = visits
-    .filter(p => p.legKind !== 'same' && p.start - p.move > p.waitFrom)
-    .map(p => ({ from: p.waitFrom, to: p.start - p.move, target: normalizeTargetTime(p.schedule.target_time) }))
+    .filter(p => p.legKind !== 'same' && p.waitTo > p.waitFrom)
+    .map(p => ({ from: p.waitFrom, to: p.waitTo, target: normalizeTargetTime(p.schedule.target_time) }))
   return { bars, gaps, waits, laneCount: Math.max(1, laneEnds.length), lunch: plan.lunch }
 }

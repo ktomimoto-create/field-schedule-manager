@@ -21,6 +21,7 @@ import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch } from './types';
+import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -865,8 +866,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
         talkScriptSupabase
           .from('profiles')
-          .select('email, avatar_url, employee_id, department')
-          .eq('department', 'エンジニアリング事業部')
+          .select('email, avatar_url, employee_id, department, display_name')
       ]);
 
       if (schedulesRes.error || staffRes.error || workTypesRes.error) {
@@ -876,6 +876,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       // 外部プロフィール情報のマップ作成（エラー時は単にスキップ）
       const profilesMapByEmail = new Map<string, string>();
       const profilesMapByEmpCode = new Map<string, string>();
+      // 拠点（東／西）はエンジ名簿の部署で決める（大阪・福岡・広島が付く部署＝西、エンジニアリング事業部＝東）。
+      // 社員番号 → メール → 氏名の順で照合する（utils/staffBranch.ts）
+      const matchProfile = makeProfileMatcher(!profilesRes.error && profilesRes.data ? profilesRes.data : []);
       if (!profilesRes.error && profilesRes.data) {
         profilesRes.data.forEach((p: any) => {
           if (p.avatar_url) {
@@ -909,10 +912,13 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           matchedAvatar = profilesMapByEmail.get(staffEmail);
         }
 
+        const matchedBranch = staffBranchFromProfiles(st, matchProfile);
+
         return {
           ...st,
           id: Number(st.id),
-          avatar_url: matchedAvatar || undefined
+          avatar_url: matchedAvatar || undefined,
+          ...(matchedBranch ? { branch: matchedBranch } : {})
         };
       });
 

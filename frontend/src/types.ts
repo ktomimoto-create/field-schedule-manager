@@ -9,6 +9,28 @@ export const BRANCH_NAMES: Record<Branch, string> = {
   osaka: '大阪 (西日本)'
 };
 
+// 名簿などで使う 1 文字の表記
+export const BRANCH_SHORT: Record<Branch, string> = {
+  tokyo: '東',
+  osaka: '西'
+};
+
+// エンジ名簿（Employee Master の profiles）で現地対応者がいる部署。東西は部署で分かれている
+export const ENG_DEPARTMENTS = ['エンジニアリング事業部', 'エンジニアリング事業部（大阪）'] as const;
+
+// 西日本の拠点とみなす地名（エンジ名簿の部署名に入っていれば西）
+export const WEST_DEPARTMENT_KEYWORDS = ['大阪', '福岡', '広島'] as const;
+
+// エンジ名簿の部署から拠点を決める。
+// 部署名に西日本の地名（大阪・福岡・広島）が入っていれば西、それ以外のエンジニアリング事業部は東、他の部署は判定しない
+export const branchFromDepartment = (department: string | null | undefined): Branch | undefined => {
+  const dep = (department || '').trim();
+  if (!dep) return undefined;
+  if (WEST_DEPARTMENT_KEYWORDS.some(k => dep.includes(k))) return 'osaka';
+  if (dep.startsWith('エンジニアリング事業部')) return 'tokyo';
+  return undefined;
+};
+
 // DB の role 文字列を UserRole に正規化（旧値 admin/user もマッピング）
 export const normalizeRole = (role: string | null | undefined): UserRole => {
   if (role === 'developer' || role === 'admin') return 'developer';

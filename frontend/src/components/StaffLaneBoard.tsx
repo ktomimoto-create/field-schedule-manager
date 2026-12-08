@@ -6,7 +6,8 @@ import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progres
 import type { FeEvent } from '../utils/feEvents';
 import { planPersonDay, type DayPlanContext } from '../utils/dayPlan';
 import { StaffAvatar } from './ScheduleCards';
-import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import './StaffLaneBoard.css';
 
@@ -41,12 +42,12 @@ const WT_ICON: Record<string, React.FC<{ size?: number }>> = {
 };
 
 /** 訪問カードの中身（カード表示と時間軸で共通）:
- *  1 行目 番号・号機・時間指定 ／ 2 行目 種別のアイコン・物件名 ／ 3 行目 作業内容の要約 ／ 4 行目 エリア・県別
+ *  1 行目 番号・号機・時間指定 ／ 2 行目 種別のアイコン・物件名 ／ 3 行目 作業内容の要約 ／ 4 行目 県別・エリアのバッジ
  *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠 */
-export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; timeOverride?: string; grip?: boolean; place?: string }> = ({ schedule: s, no, noLabel, progress, lock, timeOverride, grip, place: placeProp }) => {
+export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; timeOverride?: string; grip?: boolean; place?: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, lock, timeOverride, grip, place: placeProp }) => {
   const time = normalizeTargetTime(s.target_time);
   const summary = summarizeDescription(s.description);
-  const place = placeProp ?? [s.prefecture, s.area].filter(Boolean).join(' ');
+  const place = placeProp ?? { pref: (s.prefecture || '').trim(), area: (s.area || '').trim() };
   const wtKey = workTypeKey(s.work_type);
   const WtIcon = WT_ICON[wtKey];
   void grip; // ドラッグはカード全体で受ける（つまみのアイコンは出さない）
@@ -67,7 +68,11 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
         <span className="lane-property">{s.property_name}</span>
       </div>
       <div className="lane-summary-line">{summary || '\u00a0'}</div>
-      <div className="lane-place">{place || '\u00a0'}</div>
+      <div className="lane-place">
+        {place.pref && <span className="lane-place-chip is-pref" title={`\u770c\u5225: ${place.pref}`}>{place.pref}</span>}
+        {place.area && <span className="lane-place-chip is-area" title={`\u30a8\u30ea\u30a2: ${place.area}`}>{place.area}</span>}
+        {!place.pref && !place.area && '\u00a0'}
+      </div>
     </>
   );
 };
@@ -137,9 +142,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, planCtx, can
       const rest = l.items.filter(x => !planned.includes(x));
       l.items = [...planned, ...rest];
     }
-    // 自社の技術員（マスタに登録のある人）をコース順 → 協力会社など → 担当未定
-    const rank = (l: Lane) => (l.member ? 0 : l.name === UNASSIGNED ? 2 : 1);
-    return [...map.values()].sort((a, b) => rank(a) - rank(b) || a.course - b.course || a.name.localeCompare(b.name, 'ja'));
+    // 社員（写真あり→なし、社員番号順）→ 委託 → 協力会社など → 担当未定
+    return [...map.values()].sort(compareLanes(UNASSIGNED));
   }, [schedules, staff, planCtx]);
 
   if (lanes.length === 0) return <div className="lane-empty">登録された予定はありません</div>;

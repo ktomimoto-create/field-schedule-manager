@@ -302,12 +302,53 @@
 }
 .lane-place {
   color: var(--text-muted);
+  /* 県別・エリアはバッジにする。高さは今までの 1 行（約 16px）と同じにして、カードの大きさを変えない。右寄せ */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 16px;
+}
+.lane-place-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+/* 県別＝藍（アプリの主色）、エリア＝落ち着いた灰色。暗い表示でも読めるよう、背景は薄く・文字ははっきり */
+.lane-place-chip.is-pref {
+  /* 主色に本文の色を混ぜる（明るい表示では濃く、暗い表示では明るくなり、どちらでも読める） */
+  color: color-mix(in srgb, var(--primary) 65%, var(--text-primary));
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+.lane-place-chip.is-area {
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+  /* 長い市区町村名でもカードからはみ出さない（最悪でも省略記号） */
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  line-height: 14px;
 }
 .lane-card {
   flex-basis: 210px;
 }
-/* カードの大きさは全部同じにする（1 行の要約が min-width:auto でカードを押し広げないように） */
+/* カードの大きさは全部同じにする（1 行の要約が min-width:auto でカードを押し広げないように）。
+   行の間は 2px にして、下のバッジとカードの下端の間を上と同じくらい（6px）あける */
 .lane-card {
+  gap: 2px;
   flex: 0 0 210px;
   width: 210px;
   min-width: 0;

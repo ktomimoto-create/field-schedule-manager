@@ -45,6 +45,13 @@
   color: var(--text-muted);
   font-size: 0.72rem;
   font-weight: 700;
+  /* 下へスクロールしても時刻の目盛りを上に残す（スクロールする枠は .grid-cards-wrapper）。
+     下を流れる行が透けないよう不透明な色を敷き、左右の余白（8px）と上の余白（6px）も同じ色で覆う */
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--bg-primary);
+  box-shadow: -8px 0 0 var(--bg-primary), 8px 0 0 var(--bg-primary), 0 -6px 0 var(--bg-primary);
 }
 .stl-head-axis {
   position: relative;

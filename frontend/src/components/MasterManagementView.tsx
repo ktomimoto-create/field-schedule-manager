@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import type { Staff, WorkType, UserRole } from '../types';
-import { normalizeRole } from '../types';
+import type { Staff, WorkType, UserRole, Branch } from '../types';
+import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2 } from 'lucide-react';
 import { supabase, talkScriptSupabase } from '../supabaseClient';
@@ -8,6 +8,7 @@ import { supabase, talkScriptSupabase } from '../supabaseClient';
 import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
+import { compareStaffByCode } from '../utils/laneOrder';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -83,8 +84,8 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       setLoadingEngMembers(true);
       talkScriptSupabase
         .from('profiles')
-        .select('employee_id, display_name, email, section, status, is_active')
-        .eq('department', 'エンジニアリング事業部')
+        .select('employee_id, display_name, email, section, department, status, is_active, avatar_url')
+        .in('department', [...ENG_DEPARTMENTS])
         .order('employee_id', { ascending: true })
         .then(({ data, error }) => {
           setLoadingEngMembers(false);
@@ -96,11 +97,26 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     }
   }, [activeSubTab]);
 
+  // 候補には、まだ名簿に入っていない人だけを出す（社員番号・メール・氏名のどれかが同じ人は登録済み。使用停止の人も含む）
+  //   早期 return のあとなのでフックは使わない（毎回数十人を見るだけ）
+  const engCandidates = (() => {
+    const nameKey = (v: string | null | undefined) => (v || '').replace(/[\s\u3000]/g, '');
+    const codes = new Set(staff.map(st => String(st.employee_code || '').trim()).filter(Boolean));
+    const emails = new Set(staff.map(st => (st.email || '').toLowerCase().trim()).filter(Boolean));
+    const names = new Set(staff.map(st => nameKey(st.name)).filter(Boolean));
+    return engMembers.filter(m => {
+      const code = String(m.employee_id || '').trim();
+      const email = (m.email || '').toLowerCase().trim();
+      const name = nameKey(m.display_name);
+      return !(code && codes.has(code)) && !(email && emails.has(email)) && !(name && names.has(name));
+    });
+  })();
+
   const handleSyncMicrosoftAccounts = async () => {
     const proceed = window.confirm(
       "【エンジニアリング事業部 社員マスタ同期】\n\n" +
       "外部の社員管理ポータル（Employee Master）と照合し、\n" +
-      "部署が「エンジニアリング事業部」の社員のみを対象に氏名・メールアドレス・社員番号・アバター画像を同期します。\n\n" +
+      "部署が「エンジニアリング事業部」「エンジニアリング事業部（大阪）」の社員のみを対象に氏名・メールアドレス・社員番号・アバター画像を同期します。\n\n" +
       "※同期処理を開始してもよろしいですか？"
     );
     if (!proceed) return;
@@ -111,7 +127,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       const { data: profiles, error: profError } = await talkScriptSupabase
         .from('profiles')
         .select('display_name, email, employee_id, department, status, is_active')
-        .eq('department', 'エンジニアリング事業部');
+        .in('department', [...ENG_DEPARTMENTS]);
 
       if (profError) {
         throw new Error(`外部プロフィールの取得に失敗しました: ${profError.message}`);
@@ -268,6 +284,10 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   };
 
   // --- スタッフ管理操作 ---
+
+  // 拠点（東／西）はここでは持たず、エンジ名簿（Employee Master）の部署から決まる（App.tsx の fetchData）
+  const branchTitle = (st: Staff) =>
+    `${BRANCH_NAMES[resolveStaffBranch(st)]}（エンジ名簿の部署から自動。変えるときはエンジ名簿の部署を直す）`;
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -501,27 +521,19 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   const fieldTypes = workTypes.filter(t => t.is_internal === 0);
 
   // スタッフをコース番号の数値昇順でソート
-  const sortedStaff = React.useMemo(() => {
-    return [...staff].sort((a, b) => {
-      const aCourse = a.default_course ? parseInt(a.default_course, 10) : NaN;
-      const bCourse = b.default_course ? parseInt(b.default_course, 10) : NaN;
-      
-      const aIsNan = isNaN(aCourse);
-      const bIsNan = isNaN(bCourse);
-      
-      // 両方とも数値でない（または設定なし）場合は、文字列順で比較
-      if (aIsNan && bIsNan) {
-        const aVal = a.default_course || '';
-        const bVal = b.default_course || '';
-        return aVal.localeCompare(bVal);
-      }
-      // 片方だけ数値でない場合は、数値でない方を後ろに並べる
-      if (aIsNan) return 1;
-      if (bIsNan) return -1;
-      
-      return aCourse - bCourse;
-    });
+  // 社員は社員番号順（追加した順ではなく）、そのあと委託（コース順）
+  const sortedStaff = React.useMemo(() => [...staff].sort(compareStaffByCode), [staff]);
+
+  // 名簿を拠点（東／西）で絞り込む。件数はボタンに出す
+  const [branchFilter, setBranchFilter] = useState<'all' | Branch>('all');
+  const branchCounts = React.useMemo(() => {
+    const c = { all: staff.length, tokyo: 0, osaka: 0 };
+    staff.forEach(st => { c[resolveStaffBranch(st)] += 1; });
+    return c;
   }, [staff]);
+  const visibleStaff = branchFilter === 'all'
+    ? sortedStaff
+    : sortedStaff.filter(st => resolveStaffBranch(st) === branchFilter);
 
   return (
 
@@ -619,11 +631,28 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     }}
                     disabled={isSubmitting}
                     loading={loadingEngMembers}
-                    placeholder="-- エンジニアリング事業部から社員を選択して自動セット --"
-                    options={engMembers.map(m => ({
-                      value: m.employee_id || '',
-                      label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''}`,
-                    }))}
+                    placeholder={engCandidates.length || loadingEngMembers ? "-- エンジニアリング事業部から社員を選択して自動セット --" : "-- 名簿に入っていない社員はいません --"}
+                    options={engCandidates.map(m => {
+                      const br = branchFromDepartment(m.department);
+                      return {
+                        value: m.employee_id || '',
+                        label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''}`.trim(),
+                        icon: (
+                          <span className="eng-candidate-icon">
+                            {m.avatar_url ? (
+                              <img src={m.avatar_url} alt="" className="eng-candidate-avatar" loading="lazy" />
+                            ) : (
+                              <span className="eng-candidate-avatar is-empty">{(m.display_name || '?').trim().charAt(0)}</span>
+                            )}
+                            {br ? (
+                              <span className={`badge-branch is-${br} is-small`} title={BRANCH_NAMES[br]}>{BRANCH_SHORT[br]}</span>
+                            ) : (
+                              <span className="badge-branch is-small is-none" aria-hidden />
+                            )}
+                          </span>
+                        ),
+                      };
+                    })}
                   />
                 </div>
                 <div className="form-group">
@@ -690,12 +719,30 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
               </div>
             </form>
 
+            {/* 拠点で絞り込み */}
+            <div className="branch-filter" role="group" aria-label="拠点で絞り込み">
+              {(['all', 'tokyo', 'osaka'] as const).map(b => (
+                <button
+                  key={b}
+                  type="button"
+                  className={`branch-filter-btn is-${b}${branchFilter === b ? ' active' : ''}`}
+                  aria-pressed={branchFilter === b}
+                  title={b === 'all' ? '全員を表示' : `${BRANCH_NAMES[b]}の人だけ表示`}
+                  onClick={() => setBranchFilter(b)}
+                >
+                  <span className="branch-filter-label">{b === 'all' ? '全員' : BRANCH_SHORT[b]}</span>
+                  <span className="branch-filter-count">{branchCounts[b]}</span>
+                </button>
+              ))}
+            </div>
+
             {/* スタッフ一覧テーブル */}
             <div className="master-table-wrapper card">
               <table className="master-table">
                 <thead>
                   <tr>
                     <th>氏名</th>
+                    <th style={{ width: '80px', textAlign: 'center' }}>拠点</th>
                     <th>メールアドレス</th>
                     <th style={{ width: '110px' }}>社員番号</th>
                     <th style={{ width: '130px' }}>デフォルトコース</th>
@@ -705,7 +752,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedStaff.map((st) => {
+                  {visibleStaff.map((st) => {
                     const isEditing = editingStaffId === st.id;
 
                     const isActive = st.is_active !== 0;
@@ -749,6 +796,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                               <span className="staff-name-text">{st.name}</span>
                             )}
                           </div>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span
+                            className={`badge-branch is-${resolveStaffBranch(st)}`}
+                            title={branchTitle(st)}
+                          >
+                            {BRANCH_SHORT[resolveStaffBranch(st)]}
+                          </span>
                         </td>
                         <td>
                           {isEditing ? (
