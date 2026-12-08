@@ -226,7 +226,7 @@ begin
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
         'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
-        'course', v_staff.default_course, 'status', 'confirmed');
+        'course', v_staff.default_course, 'status', 'free');
       v_base := p_date || '|header|' || v_label || '|' || fsm_norm_name(v_raw_staff);
     else
       v_new := jsonb_build_object(
@@ -241,7 +241,8 @@ begin
         'notes', nullif(r->>'notes', ''), 'disorder_type', nullif(r->>'disorder_type', ''),
         'level', nullif(r->>'level', ''), 'level_3', nullif(r->>'level_3', ''),
         'course', v_staff.default_course,
-        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
+        -- 状況は手での取り込み（貼り付け）と同じ「フリー」で入れる（2026-12-08 上田さん）。確定・仮はアプリで付ける
+        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'free' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
     v_occ := jsonb_set(v_occ, array[v_base], to_jsonb(coalesce((v_occ->>v_base)::int, 0) + 1));
@@ -275,7 +276,8 @@ begin
         if v_nv is distinct from v_old then
           if v_cur is not distinct from v_old or (f = 'status' and v_map.missing_since is not null) then
             v_set := v_set || jsonb_build_object(f, v_new->f);
-          elsif v_cur is distinct from v_nv then
+          elsif v_cur is distinct from v_nv and not (f = 'status' and v_nv = 'free') then
+            -- 状況はアプリのもの（シート側はフリーかキャンセルだけ）。アプリで仮・確定にしたのは食い違いにしない
             v_conf := v_conf || f;
           end if;
         elsif f = 'status' and v_map.missing_since is not null and v_cur = 'cancelled' then
@@ -366,7 +368,8 @@ begin
           area = v_new->>'area', prefecture = v_new->>'prefecture', transport = v_new->>'transport', co_worker = v_new->>'co_worker',
           request_number = v_new->>'request_number', notes = coalesce(v_new->>'notes', s.notes), disorder_type = v_new->>'disorder_type',
           level = v_new->>'level', level_3 = v_new->>'level_3', course = coalesce(v_new->>'course', s.course),
-          status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
+          -- 状況はアプリの値（フリー・仮・確定）を残す。シートの結果が「キャンセル」のときだけキャンセルにする
+          status = case when v_new->>'status' = 'cancelled' then 'cancelled' else s.status end,
           is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
