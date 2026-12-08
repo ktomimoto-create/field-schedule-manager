@@ -174,7 +174,6 @@ export const DayScheduleCards: React.FC<DayScheduleCardsProps> = ({ schedules, s
                 <div><dt>タイプ</dt><dd>{s.type || '—'}</dd></div>
                 <div><dt>BOX</dt><dd>{s.box || '—'}</dd></div>
                 <div><dt>移動</dt><dd>{s.transport || '—'}</dd></div>
-                <div><dt>コース</dt><dd className="sc-num">{s.course || '—'}</dd></div>
                 <div><dt>開始</dt><dd className="sc-num">{s.started_at || '—'}</dd></div>
                 <div><dt>完了</dt><dd className="sc-num">{s.completed_at || '—'}</dd></div>
                 <div className="is-wide"><dt>作業内容</dt><dd>{s.description || '—'}</dd></div>

@@ -929,10 +929,10 @@ ${description || ''}
                     } else {
                       setIsCustomStaff(false);
                       setStaffName(val);
+                      // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
+                      // （空のまま保存すると、保存時に自動で番号が振られる）
                       const matched = findStaffByName(staff, val);
-                      if (matched && matched.default_course) {
-                        setCourse(matched.default_course);
-                      }
+                      setCourse(matched?.default_course || '');
                     }
                   }}
                   disabled={isInputDisabled}
@@ -942,7 +942,7 @@ ${description || ''}
                       .filter((st) => st.is_active !== 0 || st.name === staffName)
                       .map((st) => ({
                         value: st.name,
-                        label: `${st.name}${st.default_course ? ` (${st.default_course}コース)` : ''}`,
+                        label: st.name,
                       })),
                     { value: '__custom__', label: 'その他（自由入力）' },
                   ]}
@@ -957,10 +957,10 @@ ${description || ''}
                     onChange={(e) => {
                       const val = e.target.value;
                       setStaffName(val);
+                      // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
+                      // （空のまま保存すると、保存時に自動で番号が振られる）
                       const matched = findStaffByName(staff, val);
-                      if (matched && matched.default_course) {
-                        setCourse(matched.default_course);
-                      }
+                      setCourse(matched?.default_course || '');
                     }}
                     autoFocus
                     disabled={isInputDisabled}
@@ -1001,7 +1001,7 @@ ${description || ''}
                         .some(val => val === st.name.trim() || val === shortName || getShortName(val) === shortName);
                       return {
                         value: st.name,
-                        label: `${isSelected ? '✓ ' : ''}${st.name}${st.default_course ? ` (${st.default_course}コース)` : ''}`,
+                        label: `${isSelected ? '✓ ' : ''}${st.name}`,
                       };
                     })}
                 />
@@ -1058,19 +1058,8 @@ ${description || ''}
               </div>
             </div>
 
-            {/* コース・区分・移動手段（配車情報を集約） */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.65rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="course" style={{ fontSize: '0.78rem' }}>コース</label>
-                <input
-                  type="text"
-                  id="course"
-                  className="form-control"
-                  value={course}
-                  onChange={(e) => setCourse(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
+            {/* 区分・移動手段（配車情報を集約）。コース番号は画面に出さず、担当者マスタの番号を内部で持つ */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="division" style={{ fontSize: '0.78rem' }}>区分</label>
                 <Select

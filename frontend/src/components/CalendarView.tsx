@@ -463,7 +463,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     'transport',
     'co_worker',
     'time_limit',
-    'course',
     'notes'
   ];
 
@@ -3354,14 +3353,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           <col style={{ width: '65px' }} /> {/* 移動 */}
                           <col style={{ width: '85px' }} /> {/* 同行者 */}
                           <col style={{ width: '45px' }} /> {/* TIME */}
-                          <col style={{ width: '45px' }} /> {/* コース */}
                           <col style={{ width: '150px' }} /> {/* 備考 */}
                         </colgroup>
                         <thead>
                           {/* 1段目ヘッダー: 各曜日の大結合ヘッダー */}
                           <tr>
                             <th 
-                              colSpan={16} 
+                              colSpan={15} 
                               className={`matrix-day-header-super ${isToday ? 'today-header' : ''}`}
                             >
                                 {dayHeaderContent}
@@ -3369,7 +3367,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </tr>
                           {/* 1.5段目ヘッダー: フリースペース (常に表示) */}
                           <tr>
-                            <th colSpan={16} className="matrix-freespace-header">
+                            <th colSpan={15} className="matrix-freespace-header">
                                 {freeSpaceContent}
                             </th>
                           </tr>
@@ -3389,7 +3387,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <th>移動</th>
                             <th>同行者</th>
                             <th>TIME</th>
-                            <th>コース</th>
                             <th>備考</th>
                           </tr>
                         </thead>
@@ -3613,7 +3610,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   {renderEditableCell(schedule, rowIndex, 'transport', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'co_worker', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'time_limit', `${statusClass} ${isToday ? 'today-td' : ''}`)}
-                                  {renderEditableCell(schedule, rowIndex, 'course', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'notes', `${statusClass} ${isToday ? 'today-td' : ''} text-muted-cell`, schedule.notes || '')}
                                 </tr>
                               );
@@ -3628,7 +3624,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     setSelectedEmptyCell(null);
                                   }}
                                 >
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
                                   <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
                                   <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
                                   <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>

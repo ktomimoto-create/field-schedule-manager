@@ -1125,7 +1125,7 @@ export const GridView: React.FC<GridViewProps> = ({
                   setSortColumn('default');
                   setSortOrder('asc');
                 }}
-                title="コース最優先・設置➔委託の業務標準ソートに戻します"
+                title="担当者の並び順（マスタの番号順）・設置➔委託の業務標準ソートに戻します"
                 style={{ color: 'var(--primary, #4f46e5)', borderColor: 'var(--primary, #4f46e5)', fontWeight: '600' }}
               >
                 <RotateCcw size={14} style={{ marginRight: '4px' }} />

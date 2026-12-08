@@ -265,7 +265,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ currentUserRole, sta
           tags.push({ label: '種別', value: data.work_type });
         }
         if (data.staff_name) {
-          const staffDetail = data.course ? `${data.staff_name} (コース: ${data.course}${data.division ? ` / ${data.division}` : ''})` : data.staff_name;
+          const staffDetail = data.staff_name; // コース番号は画面に出さない（内部の並び順にだけ使う）
           tags.push({ label: '担当者', value: staffDetail });
         } else if (data.status === 'cancelled' || data.division === '未定') {
           tags.push({ label: '担当者', value: '未定（フリー枠へ退避）' });
