@@ -193,7 +193,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ schedules, staff }
         <div className="chart-box">
           <div className="chart-box-header">
             <Users size={18} className="text-muted" />
-            <h3>担当スタッフ別の件数</h3>
+            <h3>担当メンバー別の件数</h3>
           </div>
           <div className="chart-content">
             {staffData.length === 0 ? (
