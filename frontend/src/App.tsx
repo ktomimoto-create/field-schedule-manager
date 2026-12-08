@@ -20,7 +20,7 @@ import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
-import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch } from './types';
+import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, branchFromDepartment, ENG_DEPARTMENTS } from './types';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -866,7 +866,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         talkScriptSupabase
           .from('profiles')
           .select('email, avatar_url, employee_id, department')
-          .eq('department', 'エンジニアリング事業部')
+          .in('department', [...ENG_DEPARTMENTS])
       ]);
 
       if (schedulesRes.error || staffRes.error || workTypesRes.error) {
@@ -876,8 +876,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       // 外部プロフィール情報のマップ作成（エラー時は単にスキップ）
       const profilesMapByEmail = new Map<string, string>();
       const profilesMapByEmpCode = new Map<string, string>();
+      // 拠点（東／西）はエンジ名簿の部署で決める（エンジニアリング事業部＝東、エンジニアリング事業部（大阪）＝西）
+      const branchByEmail = new Map<string, Branch>();
+      const branchByEmpCode = new Map<string, Branch>();
       if (!profilesRes.error && profilesRes.data) {
         profilesRes.data.forEach((p: any) => {
+          const branch = branchFromDepartment(p.department);
+          if (branch) {
+            if (p.email) branchByEmail.set(p.email.toLowerCase().trim(), branch);
+            if (p.employee_id) branchByEmpCode.set(String(p.employee_id).trim(), branch);
+          }
           if (p.avatar_url) {
             if (p.email) {
               profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
@@ -909,10 +917,13 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           matchedAvatar = profilesMapByEmail.get(staffEmail);
         }
 
+        const matchedBranch = (empCode && branchByEmpCode.get(empCode)) || (staffEmail && branchByEmail.get(staffEmail)) || undefined;
+
         return {
           ...st,
           id: Number(st.id),
-          avatar_url: matchedAvatar || undefined
+          avatar_url: matchedAvatar || undefined,
+          ...(matchedBranch ? { branch: matchedBranch } : {})
         };
       });
 

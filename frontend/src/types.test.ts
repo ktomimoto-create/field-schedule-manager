@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findScheduleStaff, findStaffByName, resolveStaffBranch, staffHasBranchColumn, type Staff } from './types'
+import { findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -56,15 +56,19 @@ describe('findScheduleStaff', () => {
 })
 
 describe('名簿の拠点（東／西）', () => {
-  it('branch の列が無い名簿（select * の結果にキーが無い）は false', () => {
-    expect(staffHasBranchColumn([{ id: 1, name: 'A' } as Staff])).toBe(false)
+  it('エンジ名簿の部署から決める（大阪が付けば西、それ以外のエンジニアリング事業部は東）', () => {
+    expect(branchFromDepartment('エンジニアリング事業部')).toBe('tokyo')
+    expect(branchFromDepartment('エンジニアリング事業部（大阪）')).toBe('osaka')
+    expect(branchFromDepartment('エンジニアリング事業部(大阪)')).toBe('osaka')
   })
 
-  it('branch の列があれば true（値が null の人がいても）', () => {
-    expect(staffHasBranchColumn([{ id: 1, name: 'A', branch: null } as unknown as Staff])).toBe(true)
+  it('エンジニアリング事業部以外・空は判定しない', () => {
+    expect(branchFromDepartment('大阪支店お客さま儲かる営業部')).toBeUndefined()
+    expect(branchFromDepartment(null)).toBeUndefined()
+    expect(branchFromDepartment('')).toBeUndefined()
   })
 
-  it('列の値を優先し、無ければ東（黒川さんだけ西）', () => {
+  it('部署から付けた拠点を優先し、無ければ東（エンジ名簿に無いときは黒川さんだけ西）', () => {
     expect(resolveStaffBranch({ id: 1, name: 'A', branch: 'osaka' })).toBe('osaka')
     expect(resolveStaffBranch({ id: 2, name: 'B' })).toBe('tokyo')
     expect(resolveStaffBranch({ id: 3, name: '黒川', email: 'h_kurokawa@fts.co.jp' })).toBe('osaka')
