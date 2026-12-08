@@ -7,7 +7,8 @@
  *   1. script.google.com で新しいプロジェクトを作り、このファイルの中身を貼る
  *   2. setup() を 1 回実行して権限を許可 → 実行ログのハッシュ値を DB に登録してもらう
  *   3. dryRunToday() で今日・明日のシートを「試し」に流し、件数を確かめる（DB は変わらない）
- *   4. 件数に問題なければ startSchedule() で定期実行を始める（1 分ごと。シートが変わった日だけ送るので、ほぼリアルタイム）
+ *   4. 件数に問題なければ startSchedule() で同期を始める（今日・明日のシートに変更時トリガーを付けるので、直すと数秒で反映。
+ *      ほかに 5 分ごとの見回り）。行動予定表の編集権限がある会社のアカウント（fts.co.jp）で実行すること
  */
 
 var CONFIG = {
@@ -61,72 +62,145 @@ function setup() {
     "') on conflict (name) do update set token_hash = excluded.token_hash;");
 }
 
-/** 定期実行を始める（1 分ごと。シートが前回から変わった日だけ送る。変わっていなくても昼は 15 分・夜は 60 分ごとに送り直す） */
+/**
+ * 同期を始める。
+ * - 今日・明日のシートに「変更時」トリガーを付ける → シートを直すと数秒で予定管理に反映される
+ * - 5 分ごとの見回り（sync）: 翌日のシートができたらトリガーを付け、変更時トリガーが取りこぼした変更も送る
+ * 変更時トリガーは編集権限のあるアカウントで実行すること（閲覧だけだと付けられず、5 分ごとの見回りだけになる）
+ */
 function startSchedule() {
   stopSchedule();
-  ScriptApp.newTrigger('sync').timeBased().everyMinutes(1).create();
-  Logger.log('1 分ごとの取り込みを始めました（シートを直すと 1〜2 分で予定管理に反映されます）');
+  ScriptApp.newTrigger('sync').timeBased().everyMinutes(5).create();
+  sync();
+  var n = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'onSheetChange'; }).length;
+  Logger.log('同期を始めました。変更時トリガー ' + n + ' 件（今日・明日のシート）＋ 5 分ごとの見回り');
 }
 
-/** 定期実行を止める */
+/** 同期を止める（変更時トリガーと見回りを全部消す） */
 function stopSchedule() {
+  var props = PropertiesService.getScriptProperties();
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'sync') ScriptApp.deleteTrigger(t);
+    var h = t.getHandlerFunction();
+    if (h === 'sync' || h === 'onSheetChange') {
+      props.deleteProperty('TRIG_' + t.getUniqueId());
+      ScriptApp.deleteTrigger(t);
+    }
   });
 }
 
-/* ---------------- 定期実行 ---------------- */
+/* ---------------- 同期 ---------------- */
 
 /**
- * 今日と明日のシートを取り込む（1 分ごとのトリガーから呼ぶ）。
- * ドライブの「最終更新」が前回送ったときから変わった日だけ読む（変わっていなければ何もしないので軽い）。
- * 変わっていなくても、昼（7〜20 時）は 15 分・夜は 60 分たったら送り直す（取りこぼし・アプリ側の変更の食い違いを拾う）。
+ * シートの「変更時」トリガーから呼ばれる。どの日のシートかを印（DIRTY_日付）にして、まとめて送る。
+ * 続けて入力しているときに毎回送らないよう少し待ち、前の回が動いていれば終わるのを待つ（その回の後に送る）。
  */
-function sync() {
+function onSheetChange(e) {
+  var props = PropertiesService.getScriptProperties();
+  var day = e && e.triggerUid ? props.getProperty('TRIG_' + e.triggerUid) : null;
+  if (!day) return;
+  props.setProperty('DIRTY_' + day, String(Date.now()));
+  Utilities.sleep(3000);
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) return; // 前の回がまだ動いている
+  if (!lock.tryLock(30000)) return; // 長く待たされたら、5 分ごとの見回りに任せる
   try {
-    var now = new Date();
-    var props = PropertiesService.getScriptProperties();
-    var hour = Number(Utilities.formatDate(now, CONFIG.TZ, 'H'));
-    var refreshMs = (hour < 7 || hour >= 20 ? 60 : 15) * 60 * 1000;
-    [0, 1].forEach(function (offset) {
-      var d = new Date(now.getTime() + offset * 24 * 3600 * 1000);
-      var day = Utilities.formatDate(d, CONFIG.TZ, 'yyyy-MM-dd');
-      var file;
-      try {
-        file = dayFile_(d);
-      } catch (e) {
-        Logger.log(day + ' シートを探せませんでした: ' + e);
-        return;
-      }
-      if (!file) return; // まだシートが無い（翌日のシートは前日の昼ごろにできる）
-      var updated = file.getLastUpdated().getTime();
-      var key = 'LAST_' + day;
-      var last = JSON.parse(props.getProperty(key) || '{}');
-      if (last.updated === updated && now.getTime() - (last.at || 0) < refreshMs) return;
-      try {
-        // 読めなかったとき（null）も記録は syncDay_ の中で残しているので、シートが変わるまで（か送り直しの時刻まで）待つ
-        syncDay_(d, false, file);
-        props.setProperty(key, JSON.stringify({ updated: updated, at: now.getTime() }));
-      } catch (e) {
-        // 送れなかった（DB に届かない等）: 記録を残し、5 分後（シートが変わればすぐ）にもう一度
-        Logger.log(day + ' 送れませんでした: ' + e);
-        reportError_(props.getProperty('FSM_SHEET_SYNC_TOKEN'), day, e);
-        props.setProperty(key, JSON.stringify({ updated: updated, at: now.getTime() - refreshMs + 5 * 60 * 1000 }));
-      }
-    });
-    cleanupProps_(props, now);
+    flush_(props, false);
   } finally {
     lock.releaseLock();
   }
 }
 
-/** 3 日より前の「前回送った」記録を消す */
+/**
+ * 5 分ごとの見回り。
+ * - 今日・明日のシートに変更時トリガーが付いているか確かめ、無ければ付ける（翌日のシートは前日の 14 時ごろにできる）
+ * - ドライブの「最終更新」が前回送ったときから変わった日を送る（変更時トリガーの取りこぼしを拾う）
+ * - 変わっていなくても、昼（7〜20 時）は 15 分・夜は 60 分たったら送り直す
+ */
+function sync() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return; // 前の回がまだ動いている
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var days = flush_(props, true);
+    ensureChangeTriggers_(props, days);
+    cleanupProps_(props, new Date());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 今日・明日のうち、送るべき日を送る。返り値は [{ day, file }]（シートが無い日は file が null）。
+ * poll が false（変更時トリガーから）なら印（DIRTY_）の付いた日だけ。true（見回り）なら更新日時と送り直しの時刻も見る。
+ */
+function flush_(props, poll) {
+  var now = new Date();
+  var hour = Number(Utilities.formatDate(now, CONFIG.TZ, 'H'));
+  var refreshMs = (hour < 7 || hour >= 20 ? 60 : 15) * 60 * 1000;
+  return [0, 1].map(function (offset) {
+    var d = new Date(now.getTime() + offset * 24 * 3600 * 1000);
+    var day = Utilities.formatDate(d, CONFIG.TZ, 'yyyy-MM-dd');
+    var file = null;
+    try {
+      file = dayFile_(d);
+    } catch (e) {
+      Logger.log(day + ' シートを探せませんでした: ' + e);
+    }
+    var item = { day: day, file: file };
+    if (!file) return item; // まだシートが無い
+    var dirtyKey = 'DIRTY_' + day;
+    var dirty = !!props.getProperty(dirtyKey);
+    var updated = file.getLastUpdated().getTime();
+    var key = 'LAST_' + day;
+    var last = JSON.parse(props.getProperty(key) || '{}');
+    if (!dirty && (!poll || (last.updated === updated && now.getTime() - (last.at || 0) < refreshMs))) return item;
+    props.deleteProperty(dirtyKey); // 送っている間に直されたら、また印が付く
+    try {
+      // 読めなかったとき（null）も記録は syncDay_ の中で残しているので、シートが変わるまで（か送り直しの時刻まで）待つ
+      syncDay_(d, false, file);
+      props.setProperty(key, JSON.stringify({ updated: updated, at: now.getTime() }));
+    } catch (e) {
+      // 送れなかった（DB に届かない等）: 記録を残し、5 分後の見回りでもう一度
+      Logger.log(day + ' 送れませんでした: ' + e);
+      reportError_(props.getProperty('FSM_SHEET_SYNC_TOKEN'), day, e);
+      props.setProperty(key, JSON.stringify({ updated: updated, at: now.getTime() - refreshMs + 5 * 60 * 1000 }));
+    }
+    return item;
+  });
+}
+
+/** 今日・明日のシートにだけ変更時トリガーを付ける（前の日のトリガーは外す。付けられなければ見回りだけで動く） */
+function ensureChangeTriggers_(props, days) {
+  var want = {}; // スプレッドシート ID → 日付
+  days.forEach(function (x) { if (x.file) want[x.file.getId()] = x.day; });
+  var have = {};
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() !== 'onSheetChange') return;
+    var id = t.getTriggerSourceId();
+    if (want[id] && !have[id]) {
+      have[id] = true;
+      props.setProperty('TRIG_' + t.getUniqueId(), want[id]);
+    } else {
+      props.deleteProperty('TRIG_' + t.getUniqueId());
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+  Object.keys(want).forEach(function (id) {
+    if (have[id]) return;
+    try {
+      var t = ScriptApp.newTrigger('onSheetChange').forSpreadsheet(id).onChange().create();
+      props.setProperty('TRIG_' + t.getUniqueId(), want[id]);
+    } catch (e) {
+      Logger.log(want[id] + ' のシートに変更時トリガーを付けられませんでした（編集権限が無い？）: ' + e);
+    }
+  });
+}
+
+/** 3 日より前の「前回送った」記録と、残った印を消す */
 function cleanupProps_(props, now) {
   var limit = Utilities.formatDate(new Date(now.getTime() - 3 * 24 * 3600 * 1000), CONFIG.TZ, 'yyyy-MM-dd');
   Object.keys(props.getProperties()).forEach(function (k) {
-    if (k.indexOf('LAST_') === 0 && k.slice(5) < limit) props.deleteProperty(k);
+    var m = /^(LAST|DIRTY)_(\d{4}-\d{2}-\d{2})$/.exec(k);
+    if (m && m[2] < limit) props.deleteProperty(k);
   });
 }
 
@@ -137,7 +211,7 @@ function dryRunToday() {
   runDays_(todayAndTomorrow_(), true);
 }
 
-/** 今日・明日のシートを今すぐ本番に送る（定期実行を待たずに 1 回だけ） */
+/** 今日・明日のシートを今すぐ本番に送る（トリガーを待たずに 1 回だけ） */
 function syncNow() {
   runDays_(todayAndTomorrow_(), false);
 }
