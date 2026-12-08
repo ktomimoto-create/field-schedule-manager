@@ -107,7 +107,8 @@ $$;
 -- 取り込み本体。p_rows はシートの行（上から順）と 1 行目の休暇・社内予定:
 --   行:   {"kind":"row","division","type","box","unit_number","property_name","work_type","description","target_time",
 --          "staff_name","area","prefecture","transport","co_worker","request_number","result","notes","disorder_type","level","level_3"}
---   1行目: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time"}
+--   1行目: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time","note"}
+--          note はかっこ書きのうち時刻でないもの（「15時帰社」「13:00までに国際展示場」など）。備考に入れる
 -- 返り値: 件数のまとめ（試しのときも同じ形。試しでは schedules を変えない）
 create or replace function public.fsm_sync_sheet_day(
   p_token text,
@@ -151,6 +152,8 @@ declare
   v_unres text[] := '{}';
   v_samples jsonb := '[]';
   v_label text;
+  v_note text;
+  v_swap bigint;
   v_wt text;
   v_new_id bigint;
   v_run_id bigint;
@@ -170,6 +173,23 @@ begin
     v_kind := coalesce(r->>'kind', 'row');
     v_raw_staff := nullif(trim(coalesce(r->>'staff_name', '')), '');
     v_staff_id := case when v_raw_staff is null then null else fsm_resolve_staff(v_raw_staff) end;
+    v_label := coalesce(r->>'label', '');
+    v_note := nullif(trim(coalesce(r->>'note', '')), '');
+    if v_kind = 'header' and v_staff_id is null then
+      v_swap := fsm_resolve_staff(v_label);
+      if v_swap is not null then
+        -- 「吉沼：営業」（人：用務 の順）: ラベルが名簿の人なら入れ替える
+        v_label := coalesce(v_raw_staff, '');
+        v_raw_staff := nullif(trim(coalesce(r->>'label', '')), '');
+        v_staff_id := v_swap;
+      elsif v_note is not null and fsm_resolve_staff(v_note) is not null then
+        -- 「ALSOK研修：沖縄(下田)」: かっこの中が名簿の人（前は場所）
+        v_label := v_label || '（' || coalesce(v_raw_staff, '') || '）';
+        v_staff_id := fsm_resolve_staff(v_note);
+        v_raw_staff := v_note;
+        v_note := null;
+      end if;
+    end if;
     if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
@@ -177,8 +197,7 @@ begin
 
     -- シートの値 → 予定の値
     if v_kind = 'header' then
-      v_label := coalesce(r->>'label', '');
-      v_wt := case when v_label = '休暇' then '休暇' else '社内' end;
+      v_wt := case when v_label in ('休暇', '公休', '有休', '有給', '有給休暇') then '休暇' else '社内' end;
       v_new := jsonb_build_object(
         'division', case when v_staff.default_course ~ '^\d+$' and v_staff.default_course::int >= 90 then '委託' else 'FTS' end,
         'type', null, 'box', null, 'unit_number', null,
@@ -188,7 +207,7 @@ begin
         'target_time', coalesce(nullif(r->>'target_time', ''), case when v_wt = '休暇' then '終日' else '指定なし' end),
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
-        'notes', null, 'disorder_type', null, 'level', null, 'level_3', null,
+        'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
         'course', v_staff.default_course, 'status', 'confirmed');
       v_base := p_date || '|header|' || v_label || '|' || fsm_norm_name(v_raw_staff);
     else
