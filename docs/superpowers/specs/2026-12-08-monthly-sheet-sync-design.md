@@ -2,7 +2,7 @@
 
 - 作成: 2026-12-08（富本さんとの打合せをもとに。Claude Code）
 - 状態: 設計（承認済み・実装前）
-- 土台: 上田さんの `docs/sheet-sync-design.md`（日別の行動予定表の取り込み。`sql/sheet_sync.sql`・`scripts/sheet-sync/sheet-sync.gs`。本番 DB には未適用）
+- 土台: 上田さんの `docs/sheet-sync-design.md`（日別の行動予定表の取り込み。`sql/sheet_sync.sql`・`scripts/sheet-sync/sheet-sync.gs`）。**`sql/sheet_sync.sql` は 2026-12-08 に本番へ適用済み**（main f0536f0 の版）。行動予定表の同期は上田さんが始める
 - 進め方: Claude が `develop` で作り、上田さんに見てもらう。本番 SQL の実行と `main` への反映は富本さんの確認のあと
 
 ## 1. 目的
@@ -27,7 +27,7 @@
 
 ```
 Apps Script（富本さんか上田さんの Google アカウント。どちらも両シートの編集者）
-  ├ 5 分ごと : 行動予定表の今日・明日のシート  → fsm_sync_sheet_day(source='daily')   … 上田さんの既存
+  ├ 変更時＋5 分ごと: 行動予定表の今日・明日のシート → fsm_sync_sheet_day(source='daily') … 上田さんの既存（PR #11 で変更時トリガー）
   └ 10 分ごと: 月間予定表の今月から 3 か月分のタブ → fsm_sync_sheet_day(source='monthly') … 今回追加（日ごとに呼ぶ）
 本番 Supabase（関数の中だけで schedules に書く）
   └ 予定ごとに「どのシートのどの行か」「前回取り込んだ値」「どちらが管理しているか」を覚える（fsm_sheet_rows）
@@ -35,8 +35,9 @@ Apps Script（富本さんか上田さんの Google アカウント。どちら�
   └ 既存の Realtime で自動反映。最終取り込み・警告・記入待ちを出す
 ```
 
-- 夜（20 時〜翌 7 時）は 15 分・30 分ごとに間引く（上田さんの既存の決まりに合わせる）
-- 上田さんの「10 月分をさかのぼる」処理（`dryRunOctober` / `backfillOctober`）は使わない。代わりに「月間の 3 か月分を試しで流す」処理を用意する
+- 月間予定表は夜（20 時〜翌 7 時）は 30 分ごとに間引く
+- 月間予定表の取り込みは、行動予定表の同期が使う Apps Script の鍵を使わない（変更時トリガーを待たせないため）。同じ日を両方が同時に扱うときは、DB の関数が日ごとに順番待ちにする
+- 「月間の 3 か月分を試しで流す」処理（`dryRunMonthly`）を用意する
 
 ## 4. どの日をどちらのシートから読むか
 
@@ -98,7 +99,9 @@ Apps Script（富本さんか上田さんの Google アカウント。どちら�
 上の 4 つ（行動予定表に書いてください・システムで入力してください・シート記入待ち・引き継ぎました）は、月間予定の表の上の帯にまとめて出す。
 「食い違い」と「取り込みの失敗」は DB（`fsm_sheet_rows.conflicts`・`fsm_sync_runs.error`）に記録されるが、画面への表示は今回の実装計画には入れず、取り込みが動き始めてから足す。
 
-## 8. データベースの変更（`sql/sheet_sync.sql` を流す前に直す）
+## 8. データベースの変更（`sql/sheet_sync.sql` に足して、本番で流し直す）
+
+`sql/sheet_sync.sql` は 2026-12-08 に本番へ適用済み。本番に入っている表は作り直さず、列は `alter table ... add column if not exists` で足し、ファイル全体を `begin`〜`commit` で囲んで丸ごと流し直す。`fsm_sync_sheet_day` は引数 4 つの版を消して 5 つの版だけにする（両方あると呼び出しが失敗するため）。
 
 | 変更 | 中身 |
 |---|---|

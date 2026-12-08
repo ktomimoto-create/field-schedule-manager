@@ -4,7 +4,7 @@
 
 **Goal:** 東京の「月間予定表」（今月から 3 か月分）と日別の「行動予定表」（今日・明日）を、Google Apps Script から本番 Supabase の `schedules` へ自動で取り込み、スモール対象メンバーの予定はシステム管理に切り替えられるようにする。
 
-**Architecture:** 上田さんの未適用の `sql/sheet_sync.sql`（トークンで確かめる `security definer` 関数 `fsm_sync_sheet_day`）と `scripts/sheet-sync/sheet-sync.gs` を広げる。DB 側は「取り込み元（monthly/daily）」と「管理元（sheet/system）」を `fsm_sheet_rows` に持ち、名残（灰色の行）とお知らせを新しい表に入れる。Apps Script 側は月間予定表の 2 次元の値を日ごとの行に分ける純粋な関数を足し、日ごとに DB の関数を呼ぶ。アプリは担当者マスタの切り替え・名残の表示・お知らせの帯を足す。
+**Architecture:** 上田さんの `sql/sheet_sync.sql`（トークンで確かめる `security definer` 関数 `fsm_sync_sheet_day`。**2026-12-08 に本番へ適用済み**、main f0536f0 の版）と `scripts/sheet-sync/sheet-sync.gs`（変更時トリガー＋5 分ごとの見回り）を広げる。SQL は本番に入っている表を作り直さず、同じファイルに「列・表・関数を足す」文を加えて、ファイルを丸ごと流し直せば本番が新しい形になるようにする。DB 側は「取り込み元（monthly/daily）」と「管理元（sheet/system）」を `fsm_sheet_rows` に持ち、名残（灰色の行）とお知らせを新しい表に入れる。Apps Script 側は月間予定表の 2 次元の値を日ごとの行に分ける純粋な関数を足し、日ごとに DB の関数を呼ぶ。アプリは担当者マスタの切り替え・名残の表示・お知らせの帯を足す。
 
 **Tech Stack:** PostgreSQL（Supabase, plpgsql）、Google Apps Script（ES5 相当）、React 19 + TypeScript 6 + Vite 8 + Vitest、テストは Node 24 の `node --test` と PGlite（`@electric-sql/pglite` 0.6.x、WASM の Postgres）
 
@@ -22,18 +22,24 @@
 - 月間予定表のファイル ID: 2026 年 `1OTGDXa3rHkLyMZaTkeQLPOiPLcPMEQP5g2vawdrZ5mY`、2027 年 `1SU861sE1eJPU_i0AwyjV7k-fHe--RvloQIi_q1CqjVY`
 - 月間予定表は**今月から 3 か月分**を読む。過去の日付は読まない
 - 「フリー」の行は取り込まない（既存の自動の空き表示に任せる）
+- **`sql/sheet_sync.sql` は本番に適用済み（2026-12-08）。** 本番で何度流し直しても壊れないことが前提:
+  - 既存の `create table if not exists` の中身は書き換えない（本番では作り直されないので効かない）。列は `alter table ... add column if not exists` で足す
+  - ファイル全体を `begin;` 〜 `commit;` で囲み、途中で失敗したら何も変わらないようにする（関数の作り直しの間に Apps Script が呼んでも、古い関数か新しい関数のどちらかが必ず動く）
+  - `fsm_sync_sheet_day` は**常に 1 つだけ**にする。引数が 4 つの古い版を `drop` してから 5 つの版を作る（両方あると、4 つの引数での呼び出しがどちらか決められずに失敗する）。今後この関数を直すときも、この 5 つの版だけを直す
+  - 上田さんが dryRunToday の結果を見て `sql/sheet_sync.sql`・`sheet-sync.gs` を直すことがある。作業を始める前に `git fetch origin` で main を確かめ、新しければ develop に取り込んでから始める
+- `sheet-sync.gs` の上田さんの同期の仕組み（変更時トリガー `onSheetChange`・5 分ごとの見回り `sync`・`LockService`）は変えない。月間予定表の処理は足すだけにする
 
 ## File Structure
 
 | ファイル | 役割 |
 |---|---|
-| `sql/sheet_sync.sql`（変更） | 表の追加・列の追加・トリガー・`fsm_sync_sheet_day` の作り直し・`fsm_check_monthly_locked`・`fsm_resolve_notice` |
+| `sql/sheet_sync.sql`（変更） | 本番適用済みの版に足す: 列の追加（`alter table`）・表の追加・トリガー・`fsm_sync_sheet_day` の 5 引数版への作り直し・`fsm_check_monthly_locked`・`fsm_resolve_notice`。全体を `begin`/`commit` で囲む |
 | `scripts/sheet-sync/package.json`（新規） | DB と読み取りのテストを動かすための最小の設定（PGlite だけ） |
 | `scripts/sheet-sync/test/db.mjs`（新規） | PGlite に最小の `staff`・`schedules` を作り `sql/sheet_sync.sql` を流す下準備 |
 | `scripts/sheet-sync/test/sync.test.mjs`（新規） | DB 関数のテスト |
 | `scripts/sheet-sync/month-parse.gs`（新規） | 月間予定表のタブの値 → 日ごとの行・名残（純粋な関数。Apps Script と Node の両方で動く） |
 | `scripts/sheet-sync/test/month-parse.test.mjs`（新規） | 読み取りのテスト（見本の表は自作。実データは使わない） |
-| `scripts/sheet-sync/sheet-sync.gs`（変更） | 月間予定表の定期取り込み・試し実行・行動予定表の有無の確認。10 月分のさかのぼりを外す |
+| `scripts/sheet-sync/sheet-sync.gs`（変更） | 上田さんの同期（変更時トリガー・見回り）はそのままに、月間予定表の 10 分ごとの取り込み・試し実行・行動予定表の有無の確認を足す |
 | `scripts/sheet-sync/README.md`（変更） | 手順の書き直し |
 | `frontend/src/types.ts`（変更） | `Staff.system_managed` |
 | `frontend/src/components/MasterManagementView.tsx`（変更） | 担当者一覧に「システム入力」の切り替え |
@@ -54,10 +60,11 @@
 - Create: `scripts/sheet-sync/package.json`
 - Create: `scripts/sheet-sync/test/db.mjs`
 - Create: `scripts/sheet-sync/test/sync.test.mjs`
+- Create: `scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`（本番に入っている版の写し）
 - Modify: `.gitignore`（無ければ作る）
 
 **Interfaces:**
-- Produces: `freshDb(): Promise<PGlite>`（`sql/sheet_sync.sql` を流し、トークン `TOKEN` を登録済み）、`TOKEN`、`addStaff(db, name, { systemManaged }): Promise<number>`、`schedulesOn(db, date): Promise<object[]>`、`syncDay(db, date, rows, opts)`（Task 3 で引数が増える）、`row(fields): object`
+- Produces: `freshDb(): Promise<PGlite>`（`sql/sheet_sync.sql` を流し、トークン `TOKEN` を登録済み）、`appliedDb(): Promise<PGlite>`（本番に入っている版だけを流した DB）、`applyCurrent(db)`（今の版を流し直す）、`TOKEN`、`addStaff(db, name, { systemManaged }): Promise<number>`、`schedulesOn(db, date): Promise<object[]>`、`syncDay(db, date, rows, opts)`（Task 3 で引数が増える）、`row(fields): object`
 
 - [ ] **Step 1: package.json を作る**
 
@@ -86,7 +93,11 @@ scripts/sheet-sync/node_modules/
 Run: `cd scripts/sheet-sync; npm install --no-audit --no-fund`
 Expected: `added 1 package`（package-lock.json ができる。コミットに含める）
 
-- [ ] **Step 2: 下準備のファイルを作る**
+- [ ] **Step 2: 本番に入っている版の写しを置き、下準備のファイルを作る**
+
+本番に入っている版（main f0536f0。2026-12-08 に富本さんが流したもの）をそのまま写す。以後このファイルは直さない:
+
+Run: `git show f0536f0:sql/sheet_sync.sql > scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`（PowerShell なら `git show f0536f0:sql/sheet_sync.sql | Out-File -Encoding utf8NoBOM scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`。PowerShell 5.1 で `utf8NoBOM` が無ければ Git Bash で実行）
 
 `scripts/sheet-sync/test/db.mjs`:
 
@@ -99,9 +110,37 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
 const SQL = readFileSync(new URL('../../../sql/sheet_sync.sql', import.meta.url), 'utf8')
+// 2026-12-08 に本番へ流した版（main f0536f0）。本番に流し直したときに壊れないかを試すためだけに使う
+const APPLIED_SQL = readFileSync(new URL('./fixtures/sheet_sync_applied_2026-12-08.sql', import.meta.url), 'utf8')
 export const TOKEN = 'test-token-for-pglite'
 
+/** 今の sql/sheet_sync.sql を流した DB */
 export async function freshDb() {
+  const db = await baseDb()
+  await db.exec(SQL)
+  await registerToken(db)
+  return db
+}
+
+/** 本番に入っている版だけを流した DB（このあと applyCurrent で今の版を流し直す） */
+export async function appliedDb() {
+  const db = await baseDb()
+  await db.exec(APPLIED_SQL)
+  await registerToken(db)
+  return db
+}
+
+/** 今の sql/sheet_sync.sql を流し直す（本番での流し直しと同じ） */
+export async function applyCurrent(db) {
+  await db.exec(SQL)
+}
+
+async function registerToken(db) {
+  const hash = createHash('sha256').update(TOKEN).digest('hex')
+  await db.query(`insert into fsm_ingest_tokens (name, token_hash) values ('test', $1) on conflict (name) do nothing`, [hash])
+}
+
+async function baseDb() {
   const db = new PGlite({ extensions: { pgcrypto } })
   await db.exec(`
     create role anon;
@@ -122,9 +161,6 @@ export async function freshDb() {
       is_transferred integer not null default 0, created_by text, updated_by text, updated_at timestamptz
     );
   `)
-  await db.exec(SQL)
-  const hash = createHash('sha256').update(TOKEN).digest('hex')
-  await db.query(`insert into fsm_ingest_tokens (name, token_hash) values ('test', $1)`, [hash])
   return db
 }
 
@@ -186,7 +222,7 @@ Expected: PASS（1 件）。もし `create role` や `pgcrypto` で失敗した�
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .gitignore scripts/sheet-sync/package.json scripts/sheet-sync/package-lock.json scripts/sheet-sync/test/db.mjs scripts/sheet-sync/test/sync.test.mjs
+git add .gitignore scripts/sheet-sync/package.json scripts/sheet-sync/package-lock.json scripts/sheet-sync/test/db.mjs scripts/sheet-sync/test/sync.test.mjs scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql
 git commit -m "test: シート取り込みの DB 関数を PGlite で試す土台を追加"
 ```
 
@@ -209,7 +245,7 @@ git commit -m "test: シート取り込みの DB 関数を PGlite で試す土�
 
 - [ ] **Step 1: 失敗するテストを書く**
 
-`scripts/sheet-sync/test/sync.test.mjs` の末尾に足す:
+`scripts/sheet-sync/test/sync.test.mjs` の `./db.mjs` からの `import` の行を `import { freshDb, appliedDb, applyCurrent, TOKEN, addStaff, schedulesOn, syncDay, row } from './db.mjs'` に変え、末尾に足す:
 
 ```js
 async function openNotices(db, kind) {
@@ -245,6 +281,21 @@ test('アプリで対象外の人の予定を新しく作っても「シート�
   assert.match(notices[0].message, /東京の物件/)
 })
 
+test('本番に入っている版の上に今の版を流し直しても、取り込み済みの行が残り、2 回流しても壊れない', async () => {
+  const db = await appliedDb()
+  await addStaff(db, '鈴木 一郎')
+  // 本番の今の形（引数 4 つ）で 1 日分を取り込んでおく
+  await db.query(`select fsm_sync_sheet_day($1, $2, $3::jsonb, false)`,
+    [TOKEN, D, JSON.stringify([row({ unit: '1001', property: '物件A', staff: '鈴木' })])])
+  await applyCurrent(db)
+  await applyCurrent(db)
+  const map = await db.query(`select source, owner from fsm_sheet_rows`)
+  assert.deepEqual(map.rows, [{ source: 'daily', owner: 'sheet' }])
+  const col = await db.query(`select system_managed from staff`)
+  assert.equal(col.rows[0].system_managed, false)
+  assert.equal((await schedulesOn(db, D)).length, 1)
+})
+
 test('fsm_resolve_notice でお知らせを確認済みにできる', async () => {
   const db = await freshDb()
   await db.query(`select fsm_notice('2099-01-10', 'write_in_daily', null, 'テスト', 'k1')`)
@@ -261,40 +312,31 @@ Expected: FAIL（`column "system_managed" ... does not exist` など）
 
 - [ ] **Step 3: `sql/sheet_sync.sql` を直す**
 
-(a) `fsm_sheet_rows` の `create table` を次に置き換える（`last_seen_at` の後ろに 2 列）:
+本番に入っている表（`fsm_ingest_tokens`・`fsm_sheet_rows`・`fsm_sync_runs`）の `create table` の中身は**書き換えない**（本番では作り直されないため）。列はすべて `alter table ... add column if not exists` で足す。
+
+(a) ファイルのいちばん上のコメントの段落の直後（`create extension if not exists pgcrypto ...` の前）に `begin;` を 1 行、ファイルのいちばん最後に `commit;` を 1 行足す（以後のタスクで足す文は、すべてこの `commit;` より前に置く）。上のコメントの「流し方」の段落に、次の 1 行を足す:
 
 ```sql
-create table if not exists public.fsm_sheet_rows (
-  schedule_id bigint primary key references public.schedules(id) on delete cascade,
-  work_date text not null,
-  row_key text not null,
-  kind text not null default 'row' check (kind in ('row', 'header')),
-  synced jsonb not null,
-  missing_since timestamptz,
-  conflicts text[] not null default '{}',
-  last_seen_at timestamptz not null default now(),
-  -- どちらのシートの行か（月間予定表 / 行動予定表）
-  source text not null default 'daily' check (source in ('monthly', 'daily')),
-  -- どちらが管理しているか（シート / システム。スモール対象メンバーの予定はシステム）
-  owner text not null default 'sheet' check (owner in ('sheet', 'system'))
-);
+--   2026-12-08 に本番へ適用済み。そのあとの変更は「列・表・関数を足す」形で書いてあるので、丸ごと流し直せば新しい形になる。
 ```
 
-(b) `fsm_sync_runs` の `create table` の `detail jsonb` の後ろに 1 列足す:
-
-```sql
-  detail jsonb,
-  source text not null default 'daily'
-```
-
-(c) `create extension if not exists pgcrypto ...` の直後に足す:
+(b) `create extension if not exists pgcrypto ...` の直後に足す:
 
 ```sql
 -- 0) スモール対象メンバー（この印のある人の予定はシステムで入力し、シートからは取り込まない）
 alter table public.staff add column if not exists system_managed boolean not null default false;
 ```
 
-(d) `fsm_sync_runs` の `create index` の直後に足す:
+(c) `fsm_sync_runs` の `create index` の直後に足す（本番に入っている表への列の追加。既にある行は「行動予定表・シート管理」になる）:
+
+```sql
+-- 2026-12-08 以降の追加: どちらのシートの行か（月間予定表 / 行動予定表）・どちらが管理しているか（シート / システム）
+alter table public.fsm_sheet_rows add column if not exists source text not null default 'daily' check (source in ('monthly', 'daily'));
+alter table public.fsm_sheet_rows add column if not exists owner text not null default 'sheet' check (owner in ('sheet', 'system'));
+alter table public.fsm_sync_runs add column if not exists source text not null default 'daily';
+```
+
+(d) (c) の直後に足す:
 
 ```sql
 -- 4) 名残（月間予定表の灰色の行。「12/7へ」「戻し」「キャンセル」）。予定ではないので schedules に入れず、
@@ -436,7 +478,7 @@ grant execute on function public.fsm_resolve_notice(bigint) to authenticated;
 - [ ] **Step 4: テストを動かす**
 
 Run: `cd scripts/sheet-sync; npm test`
-Expected: PASS（4 件）。`at time zone 'Asia/Tokyo'` で失敗する場合は PGlite の時刻帯の問題なので、`db.mjs` の `freshDb` の最初に `await db.exec("set timezone = 'UTC'")` を足して試す（SQL は変えない）
+Expected: PASS（5 件）。`at time zone 'Asia/Tokyo'` で失敗する場合は PGlite の時刻帯の問題なので、`db.mjs` の `baseDb` の最後に `await db.exec("set timezone = 'UTC'")` を足して試す（SQL は変えない）
 
 - [ ] **Step 5: Commit**
 
@@ -457,7 +499,7 @@ git commit -m "feat(sql): シート取り込みに管理元・名残・お知ら
 **Interfaces:**
 - Consumes: Task 2 の表・列・`fsm_check_token`・`fsm_notice`
 - Produces: `fsm_sync_sheet_day(p_token text, p_date text, p_rows jsonb, p_dry_run boolean default false, p_source text default 'daily') returns jsonb`
-  - `p_rows` の要素: `{"kind":"row", ...}`（上田さんの既存の形）、`{"kind":"header","label":"休暇","staff_name","target_time"}`、`{"kind":"remnant","label":"移動済み"|"キャンセル"|"戻し","moved_to","unit_number","property_name","work_type","staff_name"}`
+  - `p_rows` の要素: `{"kind":"row", ...}`（上田さんの既存の形）、`{"kind":"header","label":"休暇","staff_name","target_time","note"}`、`{"kind":"remnant","label":"移動済み"|"キャンセル"|"戻し","moved_to","unit_number","property_name","work_type","staff_name"}`
   - 返り値に上田さんの既存の項目に加えて `source`・`handed_over`・`system_owned`・`moved_to_daily`・`remnants` を返す
 
 - [ ] **Step 1: `db.mjs` の `syncDay` を 5 引数にする**
@@ -588,6 +630,36 @@ test('試し（dry run）では schedules も名残も変えない', async () =>
   const rem = await db.query(`select * from fsm_sheet_remnants`)
   assert.equal(rem.rows.length, 0)
 })
+
+test('上田さんの Apps Script の今の呼び方（引数 4 つ・名前付き）でも動き、取り込み元は daily になる', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  const res = await db.query(
+    `select fsm_sync_sheet_day(p_token => $1, p_date => $2, p_rows => $3::jsonb, p_dry_run => false) as res`,
+    [TOKEN, D, JSON.stringify([row({ unit: '1001', property: '物件A', staff: '鈴木' })])])
+  assert.equal(res.rows[0].res.source, 'daily')
+  const fns = await db.query(`select count(*)::int as n from pg_proc where proname = 'fsm_sync_sheet_day'`)
+  assert.equal(fns.rows[0].n, 1) // 古い 4 引数の版が残っていない
+})
+
+test('1 行目の読み方（上田さんの PR #11）が残っている: 「吉沼：営業」は入れ替え、かっこの中の名簿の人・時刻でない備考', async () => {
+  const db = await freshDb()
+  await addStaff(db, '吉沼 一郎')
+  await addStaff(db, '下田 二郎')
+  await addStaff(db, '畦崎 三郎')
+  await syncDay(db, D, [
+    { kind: 'header', label: '吉沼', staff_name: '営業', target_time: '', note: '' },
+    { kind: 'header', label: 'ALSOK研修', staff_name: '沖縄', target_time: '', note: '下田' },
+    { kind: 'header', label: 'フォローアップ面談', staff_name: '畦崎', target_time: '', note: '15時帰社' },
+    { kind: 'header', label: '有休', staff_name: '下田', target_time: '', note: '' },
+  ])
+  const rows = await schedulesOn(db, D)
+  const by = (name, wt) => rows.find(s => s.staff_name === name && s.work_type === wt)
+  assert.equal(by('吉沼 一郎', '社内').description, '営業')
+  assert.equal(by('下田 二郎', '社内').description, 'ALSOK研修（沖縄）')
+  assert.equal(by('畦崎 三郎', '社内').notes, '15時帰社')
+  assert.ok(by('下田 二郎', '休暇'))
+})
 ```
 
 - [ ] **Step 3: テストを動かして失敗を確かめる**
@@ -597,14 +669,14 @@ Expected: FAIL（`function fsm_sync_sheet_day(..., text) does not exist` など�
 
 - [ ] **Step 4: `fsm_sync_sheet_day` を置き換える**
 
-`sql/sheet_sync.sql` の `-- 取り込み本体。p_rows は...` のコメントから `create or replace function public.fsm_sync_sheet_day(...)` の `$$;` までを、次で丸ごと置き換える:
+`sql/sheet_sync.sql` の `-- 取り込み本体。p_rows は...` のコメントから `create or replace function public.fsm_sync_sheet_day(...)` の `$$;` までを、次で丸ごと置き換える。上田さんの PR #11 の 1 行目の読み方（人とラベルの入れ替え・かっこの中の名簿の人・休暇のラベル・備考の note）はそのまま入れてある。足したのは、取り込み元・管理元・名残・日ごとの順番待ち:
 
 ```sql
 -- 取り込み本体。日ごとに 1 回呼ぶ。p_source = 'daily'（行動予定表）/ 'monthly'（月間予定表）
 -- p_rows はシートの行（上から順）:
 --   行:   {"kind":"row","division","type","box","unit_number","property_name","work_type","description","target_time",
 --          "staff_name","area","prefecture","transport","co_worker","request_number","result","notes","disorder_type","level","level_3"}
---   休暇・社内予定: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time"}
+--   休暇・社内予定: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time","note"}（note はかっこ書きのうち時刻でないもの。備考に入れる）
 --   名残（月間の灰色の行）: {"kind":"remnant","label":"移動済み"|"キャンセル"|"戻し","moved_to","unit_number","property_name","work_type","staff_name"}
 -- 返り値: 件数のまとめ（試しのときも同じ形。試しでは schedules・名残・お知らせを変えない）
 drop function if exists public.fsm_sync_sheet_day(text, text, jsonb, boolean);
@@ -654,6 +726,8 @@ declare
   v_samples jsonb := '[]';
   v_remnants jsonb := '[]';
   v_label text;
+  v_note text;
+  v_swap bigint;
   v_wt text;
   v_new_id bigint;
   v_run_id bigint;
@@ -666,6 +740,10 @@ begin
   if p_source not in ('monthly', 'daily') then
     raise exception '取り込み元が正しくありません: %', p_source using errcode = '22023';
   end if;
+  -- 同じ日を月間予定表と行動予定表の取り込みが同時に扱うと二重に入るので、日ごとに順番待ちにする（終わると自動で外れる）
+  if not p_dry_run then
+    perform pg_advisory_xact_lock(hashtext('fsm_sync_sheet_day|' || p_date));
+  end if;
 
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
     v_kind := coalesce(r->>'kind', 'row');
@@ -677,6 +755,24 @@ begin
     i := i + 1;
     v_raw_staff := nullif(trim(coalesce(r->>'staff_name', '')), '');
     v_staff_id := case when v_raw_staff is null then null else fsm_resolve_staff(v_raw_staff) end;
+    -- 1 行目の読み方（上田さんの PR #11 のまま）
+    v_label := coalesce(r->>'label', '');
+    v_note := nullif(trim(coalesce(r->>'note', '')), '');
+    if v_kind = 'header' and v_staff_id is null then
+      v_swap := fsm_resolve_staff(v_label);
+      if v_swap is not null then
+        -- 「吉沼：営業」（人：用務 の順）: ラベルが名簿の人なら入れ替える
+        v_label := coalesce(v_raw_staff, '');
+        v_raw_staff := nullif(trim(coalesce(r->>'label', '')), '');
+        v_staff_id := v_swap;
+      elsif v_note is not null and fsm_resolve_staff(v_note) is not null then
+        -- 「ALSOK研修：沖縄(下田)」: かっこの中が名簿の人（前は場所）
+        v_label := v_label || '（' || coalesce(v_raw_staff, '') || '）';
+        v_staff_id := fsm_resolve_staff(v_note);
+        v_raw_staff := v_note;
+        v_note := null;
+      end if;
+    end if;
     if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
@@ -686,8 +782,7 @@ begin
 
     -- シートの値 → 予定の値（上田さんの既存のまま）
     if v_kind = 'header' then
-      v_label := coalesce(r->>'label', '');
-      v_wt := case when v_label = '休暇' then '休暇' else '社内' end;
+      v_wt := case when v_label in ('休暇', '公休', '有休', '有給', '有給休暇') then '休暇' else '社内' end;
       v_new := jsonb_build_object(
         'division', case when v_staff.default_course ~ '^\d+$' and v_staff.default_course::int >= 90 then '委託' else 'FTS' end,
         'type', null, 'box', null, 'unit_number', null,
@@ -697,7 +792,7 @@ begin
         'target_time', coalesce(nullif(r->>'target_time', ''), case when v_wt = '休暇' then '終日' else '指定なし' end),
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
-        'notes', null, 'disorder_type', null, 'level', null, 'level_3', null,
+        'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
         'course', v_staff.default_course, 'status', 'confirmed');
       v_base := p_date || '|header|' || v_label || '|' || fsm_norm_name(v_raw_staff);
     else
@@ -982,7 +1077,7 @@ grant execute on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, 
 - [ ] **Step 5: テストを動かす**
 
 Run: `cd scripts/sheet-sync; npm test`
-Expected: PASS（11 件。Task 1 の「行動予定表の 1 行が予定として入る」も `source` を省いて `daily` のまま通る）
+Expected: PASS（14 件。Task 1 の「行動予定表の 1 行が予定として入る」も `source` を省いて `daily` のまま通る）
 
 - [ ] **Step 6: Commit**
 
@@ -1082,7 +1177,7 @@ grant execute on function public.fsm_check_monthly_locked(text, text, jsonb) to 
 - [ ] **Step 4: テストを動かす**
 
 Run: `cd scripts/sheet-sync; npm test`
-Expected: PASS（12 件）
+Expected: PASS（15 件）
 
 - [ ] **Step 5: Commit**
 
@@ -1097,7 +1192,6 @@ git commit -m "feat(sql): 行動予定表ができた日に月間予定表へ後
 
 **Files:**
 - Create: `scripts/sheet-sync/month-parse.gs`
-- Modify: `scripts/sheet-sync/sheet-sync.gs`（`COLUMNS` に `'コース': 'course'` を足す）
 - Test: `scripts/sheet-sync/test/month-parse.test.mjs`
 
 **Interfaces:**
@@ -1196,15 +1290,9 @@ test('日にちの無い枠（前の月の日）は読まず、予定の無い�
 Run: `cd scripts/sheet-sync; npm test`
 Expected: FAIL（`month-parse.gs` が無い）
 
-- [ ] **Step 3: `sheet-sync.gs` の `COLUMNS` に 1 行足す**
+（シートの「コース」の列は読まない。コース番号は DB の関数が担当者マスタの番号から入れる。2026-12-08 にコース番号は画面から外した）
 
-`'備考': 'notes',` の前に:
-
-```js
-  'コース': 'course',
-```
-
-- [ ] **Step 4: `month-parse.gs` を作る**
+- [ ] **Step 3: `month-parse.gs` を作る**
 
 `scripts/sheet-sync/month-parse.gs`:
 
@@ -1221,6 +1309,8 @@ Expected: FAIL（`month-parse.gs` が無い）
  */
 
 var MONTH_BLOCK_WIDTH = 17;
+// メモの欄で休暇として読むラベル（DB の関数が休暇にするラベルと同じ）
+var VACATION_LABELS = ['休暇', '公休', '有休', '有給', '有給休暇'];
 var MOVED_RE = /^(\d{1,2})\s*[\/／]\s*(\d{1,2})\s*へ/;
 
 /** セルの文字をそろえる: 全角コロン→半角、前後の空白・タブを取る */
@@ -1283,10 +1373,10 @@ function parseMonthGrid_(values, year, month) {
       }
       var day = out[date] || (out[date] = { rows: [], remnants: [] });
 
-      // メモの欄: 休暇だけを読む（障害の当番・同行の並びなどは読まない）
+      // メモの欄: 休暇だけを読む（障害の当番・同行の並び・研修などは読まない）
       String((values[sec.noteRow] || [])[c0] || '').split(/\r?\n/).forEach(function (line) {
         parseHeader_(line).forEach(function (h) {
-          if (h.label === '休暇') day.rows.push(h);
+          if (VACATION_LABELS.indexOf(h.label) >= 0) day.rows.push(h);
         });
       });
 
@@ -1298,7 +1388,7 @@ function parseMonthGrid_(values, year, month) {
         if (kind === 'skip') continue;
         if (kind === 'remnant') { day.remnants.push(remnantOf_(item)); continue; }
         if (kind === 'vacation') {
-          day.rows.push({ kind: 'header', label: '休暇', staff_name: item.staff_name, target_time: '' });
+          day.rows.push({ kind: 'header', label: '休暇', staff_name: item.staff_name, target_time: '', note: '' });
           continue;
         }
         item.kind = 'row';
@@ -1313,15 +1403,15 @@ function parseMonthGrid_(values, year, month) {
 }
 ```
 
-- [ ] **Step 5: テストを動かす**
+- [ ] **Step 4: テストを動かす**
 
 Run: `cd scripts/sheet-sync; npm test`
-Expected: PASS（DB 12 件 ＋ 読み取り 4 件）
+Expected: PASS（DB 15 件 ＋ 読み取り 4 件）
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add scripts/sheet-sync/month-parse.gs scripts/sheet-sync/sheet-sync.gs scripts/sheet-sync/test/month-parse.test.mjs
+git add scripts/sheet-sync/month-parse.gs scripts/sheet-sync/test/month-parse.test.mjs
 git commit -m "feat(sheet-sync): 月間予定表のタブを日ごとの予定・休暇・名残に分ける読み取りを追加"
 ```
 
@@ -1335,9 +1425,9 @@ git commit -m "feat(sheet-sync): 月間予定表のタブを日ごとの予定�
 
 **Interfaces:**
 - Consumes: `parseMonthGrid_`（Task 5）、DB の `fsm_sync_sheet_day(..., p_source)`（Task 3）、`fsm_check_monthly_locked`（Task 4）
-- Produces: Apps Script の関数 `syncMonthly()`（定期実行）、`dryRunMonthly()`（試し）、`startSchedule()` / `stopSchedule()`（両方の定期実行）
+- Produces: Apps Script の関数 `syncMonthly()`（10 分ごと）、`dryRunMonthly()`（試し）。`startSchedule()` / `stopSchedule()` は上田さんの版に月間のトリガーを足すだけ
 
-Apps Script は Node で動かせないため、このタスクは手で確かめる（Step 4）。
+Apps Script は Node で動かせないため、このタスクは手で確かめる（Step 5）。
 
 - [ ] **Step 1: `CONFIG` を足す**
 
@@ -1353,40 +1443,47 @@ Apps Script は Node で動かせないため、このタスクは手で確か�
   MONTHS_AHEAD: 3,
 ```
 
-- [ ] **Step 2: 定期実行・月間の取り込みを足し、10 月分のさかのぼりを外す**
+- [ ] **Step 2: 定期実行に月間予定表を足す（上田さんの同期の仕組みはそのまま）**
 
-`startSchedule` と `stopSchedule` を次に置き換える:
+`startSchedule` の `ScriptApp.newTrigger('sync').timeBased().everyMinutes(5).create();` の次の行に足す:
 
 ```js
-/** 定期実行を始める（行動予定表は 5 分ごと、月間予定表は 10 分ごと。夜は間引く） */
-function startSchedule() {
-  stopSchedule();
-  ScriptApp.newTrigger('sync').timeBased().everyMinutes(5).create();
   ScriptApp.newTrigger('syncMonthly').timeBased().everyMinutes(10).create();
-  Logger.log('行動予定表 5 分ごと・月間予定表 10 分ごとの取り込みを始めました');
-}
-
-/** 定期実行を止める */
-function stopSchedule() {
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    var h = t.getHandlerFunction();
-    if (h === 'sync' || h === 'syncMonthly') ScriptApp.deleteTrigger(t);
-  });
-}
 ```
 
-`/* ---------------- 10 月分のさかのぼり ---------------- */` から `runMonth_` の終わりの `}` までを、次で置き換える:
+同じ関数の `Logger.log('同期を始めました。…')` の文の最後の `'＋ 5 分ごとの見回り'` を `'＋ 5 分ごとの見回り ＋ 10 分ごとの月間予定表'` に変える。
+
+`stopSchedule` の `if (h === 'sync' || h === 'onSheetChange') {` を次に変える（`TRIG_` の後片付けはそのまま。月間のトリガーには `TRIG_` が無いので消しても何も起きない）:
+
+```js
+    if (h === 'sync' || h === 'onSheetChange' || h === 'syncMonthly') {
+```
+
+- [ ] **Step 3: 月間予定表の取り込みを足す**
+
+`/* ---------------- 1 日分 ---------------- */` の行の直前に、次を足す:
 
 ```js
 /* ---------------- 月間予定表 ---------------- */
 
-/** 月間予定表の今月から 3 か月分を取り込む（10 分ごと。夜 20 時〜翌 7 時は 30 分ごと） */
+/**
+ * 月間予定表の今月から 3 か月分を取り込む（10 分ごと。夜 20 時〜翌 7 時は 30 分ごと）。
+ * 行動予定表の同期（sync・onSheetChange）が使うスクリプトの鍵（getScriptLock）は使わない:
+ * 月間は 1〜2 分かかるので、使うと行動予定表の変更時トリガーが待たされて取りこぼす。
+ * 月間どうしの重なりだけを別の鍵（getUserLock）で防ぐ。同じ日の月間・行動予定表が同時に送られても、DB の関数が日ごとに順番待ちにする。
+ */
 function syncMonthly() {
   var now = new Date();
   var hour = Number(Utilities.formatDate(now, CONFIG.TZ, 'H'));
   var minute = Number(Utilities.formatDate(now, CONFIG.TZ, 'm'));
   if ((hour < 7 || hour >= 20) && minute % 30 >= 10) return;
-  runMonthly_(false);
+  var lock = LockService.getUserLock();
+  if (!lock.tryLock(1000)) return; // 前の回がまだ動いている
+  try {
+    runMonthly_(false);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** 月間予定表を「試し」で流す（DB は変わらない）。日ごとの件数を実行ログに出す */
@@ -1455,7 +1552,7 @@ function readMonthTab_(year, month) {
   return parseMonthGrid_(sheet.getDataRange().getDisplayValues(), year, month);
 }
 
-/** その日の行動予定表のファイル（1．行動予定表/YYYY年/M月/MMDD）があるか。月ごとに一覧を覚えておく */
+/** その日の行動予定表のファイル（1．行動予定表/YYYY年/M月/MMDD）があるか。月ごとに一覧を 1 回だけ読む（dayFile_ と同じ決まり） */
 function dailyExists_(date, cache) {
   var y = Number(date.slice(0, 4));
   var m = Number(date.slice(5, 7));
@@ -1467,7 +1564,7 @@ function dailyExists_(date, cache) {
       var it = folder.getFiles();
       while (it.hasNext()) {
         var f = it.next();
-        if (f.getMimeType() === MimeType.GOOGLE_SHEETS) cache[k][f.getName()] = true;
+        if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) cache[k][f.getName()] = true;
       }
     }
   }
@@ -1475,84 +1572,64 @@ function dailyExists_(date, cache) {
 }
 ```
 
-`syncDay_` の `rpc_('fsm_sync_sheet_day', ...)` の行を、取り込み元を明示する形にする:
+`syncDay_` の `var res = rpc_('fsm_sync_sheet_day', ...)` の行を、取り込み元を明示する形にする（DB の関数は `p_source` を省くと `daily` なので、本番の Apps Script を貼り替える前でも動く）:
 
 ```js
   var res = rpc_('fsm_sync_sheet_day', { p_token: token, p_date: day, p_rows: rows, p_dry_run: dryRun, p_source: 'daily' });
 ```
 
-ファイル冒頭の「使い方」のコメントの 3・4 を次に置き換える:
+ファイル冒頭の「使い方」のコメントの 4 の後ろに足す:
 
 ```js
- *   3. dryRunMonthly() で月間予定表の 3 か月分を「試し」に流し、件数を確かめる（DB は変わらない）
- *   4. 件数に問題なければ startSchedule() で定期実行を始める（行動予定表 5 分ごと・月間予定表 10 分ごと）
+ *   5. 月間予定表: dryRunMonthly() で今月から 3 か月分を「試し」に流して件数を確かめる。startSchedule() で 10 分ごとの取り込みも始まる
+ *      （同じプロジェクトに month-parse.gs も貼ること）
 ```
 
-- [ ] **Step 3: README を書き直す**
+- [ ] **Step 4: README に月間予定表の段落を足す**
 
-`scripts/sheet-sync/README.md` を次に置き換える:
+`scripts/sheet-sync/README.md` は上田さんの今の文（変更時トリガー・見回りの説明）を残し、次だけ直す。
+
+(a) 1 行目の見出しを `# 行動予定表・月間予定表の自動取り込み（Google Apps Script・PC 不要）` にする。
+
+(b) `## 0. 先に DB（富本さん）` の本文の後ろに足す:
+
+```markdown
+2026-12-08 に 1 回目を流した。月間予定表・スモール対象メンバーの対応（`staff.system_managed` の列、`fsm_sheet_rows` の `source`/`owner` の列、名残・お知らせの表、関数の作り直し、`schedules` のトリガー）を入れたあとは、同じファイルをもう一度丸ごと流す（全体が 1 つのまとまりなので、途中で失敗したら何も変わらない）。
+```
+
+(c) `## 1. Apps Script を用意する（上田さん）` の 2 の後ろに足す:
+
+```markdown
+   - 月間予定表も取り込むときは、同じプロジェクトにファイル `month-parse.gs` を足して中身を貼る（`sheet-sync.gs` と同じプロジェクトでないと動かない）
+```
+
+(d) `## 注意` の見出しの直前に足す:
 
 ````markdown
-# 行動予定表・月間予定表の自動取り込み（Google Apps Script・PC 不要）
+## 月間予定表（2026-12-08 追加）
 
-- 行動予定表: Google ドライブ「1．行動予定表/YYYY年/M月/MMDD」の今日と明日のシートを 5 分ごと（夜 20 時〜翌 7 時は 15 分ごと）
-- 月間予定表: 「2026　月間予定表」など年ごとのファイルの、今月から 3 か月分のタブを 10 分ごと（夜は 30 分ごと）
-- シートは読むだけで書き換えない。取り込みは東京の予定だけ
-- 設計: `docs/sheet-sync-design.md`（行動予定表）、`docs/superpowers/specs/2026-12-08-monthly-sheet-sync-design.md`（月間予定表・スモール対象メンバー）
-
-## 0. 先に DB（富本さん）
-
-Supabase の SQL Editor で `sql/sheet_sync.sql` を丸ごと実行する（新しい表・関数・トリガーと、`staff` への列 `system_managed` の追加）。
-
-## 1. Apps Script を用意する
-
-富本さんか上田さんの Google アカウント（両方のシートの編集者）で:
-
-1. https://script.google.com で「新しいプロジェクト」（名前は「予定管理 シートの取り込み」など）
-2. ファイルを 2 つ作り、`sheet-sync.gs` と `month-parse.gs` の中身をそれぞれ貼って保存
-3. 関数 `setup` を選んで実行 → 権限を許可（ドライブ・スプレッドシートの閲覧、外部への接続）
-4. 実行ログに出る SQL（`insert into public.fsm_ingest_tokens …`）を、富本さんが SQL Editor で実行する
-
-## 2. 「試し」で流す（DB の予定は変わらない）
-
-関数 `dryRunMonthly` を実行 → 実行ログに日ごとの件数が出る。
-
-| 列 | 意味 |
-|---|---|
-| 行 | 月間予定表の予定の行 ＋ 休暇の人数 |
-| 追加 | 本番に新しく入る予定 |
-| 結び付け | すでに本番にある予定（手で取り込んだもの）と同じと判断して、二重にせず結び付ける |
-| 更新 / キャンセル | 2 回目以降の取り込みで使う |
-| 名残 | 灰色の行（「12/7へ」「戻し」「キャンセル」）。元の日のいちばん下に出す |
-| 引き継ぎ | スモール対象メンバーに振り替えられて、システム管理にした予定 |
-
-## 3. 本番の定期実行を始める
-
-1. 試しの件数を富本さん・上田さんで確かめる
-2. `startSchedule` を実行（以後、行動予定表 5 分ごと・月間予定表 10 分ごと）
-3. 止めるときは `stopSchedule`
-
-## 決まりごと
-
-- 行動予定表ができた日は、その日の月間予定表を読まない。月間予定表に後から足された行は取り込まず、アプリに「行動予定表に書いてください」と出す
-- 月間予定表の「フリー」の行は読まない（アプリが予定の無い人を自動で空きと出す）
+- 「2026　月間予定表」など年ごとのファイルの、今月から 3 か月分のタブを 10 分ごと（夜 20 時〜翌 7 時は 30 分ごと）に読む。ファイル ID は `CONFIG.MONTHLY_FILE_IDS`
+- **行動予定表のファイルがまだ無い日だけ**取り込む。行動予定表ができた日は月間を読まず、後から足された行はアプリに「行動予定表に書いてください」と出す
+- 行動予定表ができると、月間から入れた予定は同じ予定のまま行動予定表の管理に移る。行動予定表に写されなかった予定はキャンセルになる
+- 「フリー」の行は読まない。休暇は行・メモの欄の両方から読む。灰色の行（「12/7へ」「戻し」「キャンセル」）は予定にせず、元の日のいちばん下に名残として出す
 - 担当者マスタで「システム入力」の印を付けた人（スモール対象メンバー）の予定は、シートから取り込まずシステムで管理する
-- 自動を始めたら、アプリの「スプレッドシートから貼り付け」での手での取り込みはやめる（運用している人と合意してから）
-- 取り込みの記録は DB の `fsm_sync_runs`（試しも残る）。失敗したときは `error` に理由が入る
+- 試し: `dryRunMonthly`（DB は変わらない）。実行ログの列は 行・追加・結び付け・更新・キャンセル・名残・引き継ぎ
 - 年が変わる前に、翌年の月間予定表のファイル ID を `CONFIG.MONTHLY_FILE_IDS` に足す
+- 設計: `docs/superpowers/specs/2026-12-08-monthly-sheet-sync-design.md`
+
 ````
 
-- [ ] **Step 4: 手で確かめる（構文と読み取り）**
+- [ ] **Step 5: 手で確かめる（構文と読み取り）**
 
 1. Run: `cd scripts/sheet-sync; npm test` → Expected: PASS（`sheet-sync.gs` を vm で読み込むので、構文の誤りがあればここで落ちる）
 2. Run: `node -e "require('vm').createContext({}); new (require('vm').Script)(require('fs').readFileSync('scripts/sheet-sync/sheet-sync.gs','utf8'))"`（リポジトリの直下で） → Expected: 何も出ない
 3. 本番の Apps Script での確認は、富本さんが SQL を流したあとの「始める前の作業」（Task 9）で行う
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add scripts/sheet-sync/sheet-sync.gs scripts/sheet-sync/README.md
-git commit -m "feat(sheet-sync): 月間予定表 3 か月分の定期取り込みと試し実行を追加し、10 月分のさかのぼりを外す"
+git commit -m "feat(sheet-sync): 月間予定表 3 か月分の定期取り込みと試し実行を追加"
 ```
 
 ---
@@ -1560,7 +1637,7 @@ git commit -m "feat(sheet-sync): 月間予定表 3 か月分の定期取り込�
 ### Task 7: 担当者マスタに「システム入力」の切り替え
 
 **Files:**
-- Modify: `frontend/src/types.ts:23-33`（`Staff`）
+- Modify: `frontend/src/types.ts`（`export interface Staff`。2026-12-08 時点で 45〜55 行目）
 - Modify: `frontend/src/components/MasterManagementView.tsx`（ハンドラーは `handleDeleteStaff` の前、表は `<th>状態</th>` の後ろと各行の状態のセルの後ろ）
 
 **Interfaces:**
@@ -1568,7 +1645,7 @@ git commit -m "feat(sheet-sync): 月間予定表 3 か月分の定期取り込�
 
 - [ ] **Step 1: 型を足す**
 
-`frontend/src/types.ts` の `Staff` の `branch?: Branch;` の後ろに:
+`frontend/src/types.ts` の `export interface Staff {` の中の `branch?: Branch; // 所属拠点 (tokyo / osaka)` の後ろに（同じ行がほかの interface にもあるので、`Staff` の中のものを直す）:
 
 ```ts
   system_managed?: boolean; // スモール対象メンバー（予定をシステムで入力し、シートから取り込まない）
@@ -2018,7 +2095,7 @@ git commit -m "feat: 月間予定の表に名残（移動済み・キャンセ�
 
 - [ ] **Step 1: `specification.md` に章を足す**
 
-末尾に「月間予定表・行動予定表の自動取り込み（スモール期間）」の章を足し、次を書く: 背景（スモール期間のシート併用・東京だけ）、どの日をどちらのシートから読むか、行の種類ごとの扱い（予定・休暇・フリーは読まない・名残）、スモール対象メンバーと管理元の行き来、DB の変更（`staff.system_managed`・`fsm_sheet_rows.source/owner`・`fsm_sheet_remnants`・`fsm_sheet_notices`・トリガー・関数）、アプリの変更（担当者マスタ・名残・お知らせの帯）、影響範囲（本番 DB は未適用。`schedules` への書き込みは関数の中だけ・トリガーは `staff_id` の変更と追加のときにお知らせを足すだけ）。設計書 `docs/superpowers/specs/2026-12-08-monthly-sheet-sync-design.md` へのリンクを付ける。
+末尾に「月間予定表・行動予定表の自動取り込み（スモール期間）」の章を足し、次を書く: 背景（スモール期間のシート併用・東京だけ）、どの日をどちらのシートから読むか、行の種類ごとの扱い（予定・休暇・フリーは読まない・名残）、スモール対象メンバーと管理元の行き来、DB の変更（`staff.system_managed`・`fsm_sheet_rows.source/owner`・`fsm_sheet_remnants`・`fsm_sheet_notices`・トリガー・関数）、アプリの変更（担当者マスタ・名残・お知らせの帯）、影響範囲（`sql/sheet_sync.sql` の 1 回目は 2026-12-08 に本番へ適用済みで、今回の分は流し直しを待つ状態。`schedules` への書き込みは関数の中だけ・トリガーは `staff_id` の変更と追加のときにお知らせを足すだけ）。設計書 `docs/superpowers/specs/2026-12-08-monthly-sheet-sync-design.md` へのリンクを付ける。
 
 - [ ] **Step 2: `walkthrough.md` に追記する**
 
@@ -2027,7 +2104,7 @@ git commit -m "feat: 月間予定の表に名残（移動済み・キャンセ�
 - [ ] **Step 3: 全体を確かめる**
 
 Run: `cd scripts/sheet-sync; npm test`
-Expected: PASS（16 件）
+Expected: PASS（19 件）
 
 Run: `cd frontend; npm run build; npx vitest run`
 Expected: 型エラー 0 件、すべて PASS
@@ -2037,9 +2114,9 @@ Expected: 型エラー 0 件、すべて PASS
 `walkthrough.md` の 4 に、次をそのまま書く（どれも富本さんの確認のあとで行う）:
 
 1. 上田さんに `develop` の変更を見てもらう（`sql/sheet_sync.sql`・`scripts/sheet-sync/`）
-2. 富本さんが Supabase の SQL Editor で `sql/sheet_sync.sql` を流す
-3. Apps Script のプロジェクトを作り、`setup()` → トークンのハッシュを登録 → `dryRunMonthly()` で件数を富本さん・上田さんで確かめる
-4. 手での「スプレッドシートから貼り付け」をやめる合意を取ってから `startSchedule()`
+2. 富本さんが Supabase の SQL Editor で `sql/sheet_sync.sql` を**もう一度丸ごと**流す（2026-12-08 の 1 回目に、列・表・関数・トリガーが足される。全体が 1 つのまとまりなので、失敗したら何も変わらない）
+3. 上田さんの Apps Script のプロジェクト（トークンは登録済み）に `month-parse.gs` を足し、`sheet-sync.gs` を新しい版に貼り替える → `dryRunMonthly()` で件数を富本さん・上田さんで確かめる
+4. 件数に問題なければ `startSchedule()` を実行し直す（行動予定表の同期に、10 分ごとの月間予定表が加わる）
 5. スモール対象メンバーが決まったら、担当者マスタで「システム入力」に印を付ける
 6. `main` への反映は富本さんの「本番に適用」の指示のあと
 
