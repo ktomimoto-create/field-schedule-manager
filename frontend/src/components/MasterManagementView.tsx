@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import type { Staff, WorkType, UserRole } from '../types';
+import type { Staff, WorkType, UserRole, Branch } from '../types';
 import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2 } from 'lucide-react';
@@ -527,6 +527,17 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     });
   }, [staff]);
 
+  // 名簿を拠点（東／西）で絞り込む。件数はボタンに出す
+  const [branchFilter, setBranchFilter] = useState<'all' | Branch>('all');
+  const branchCounts = React.useMemo(() => {
+    const c = { all: staff.length, tokyo: 0, osaka: 0 };
+    staff.forEach(st => { c[resolveStaffBranch(st)] += 1; });
+    return c;
+  }, [staff]);
+  const visibleStaff = branchFilter === 'all'
+    ? sortedStaff
+    : sortedStaff.filter(st => resolveStaffBranch(st) === branchFilter);
+
   return (
 
     <div className="master-mgmt-container">
@@ -694,6 +705,23 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
               </div>
             </form>
 
+            {/* 拠点で絞り込み */}
+            <div className="branch-filter" role="group" aria-label="拠点で絞り込み">
+              {(['all', 'tokyo', 'osaka'] as const).map(b => (
+                <button
+                  key={b}
+                  type="button"
+                  className={`branch-filter-btn is-${b}${branchFilter === b ? ' active' : ''}`}
+                  aria-pressed={branchFilter === b}
+                  title={b === 'all' ? '全員を表示' : `${BRANCH_NAMES[b]}の人だけ表示`}
+                  onClick={() => setBranchFilter(b)}
+                >
+                  <span className="branch-filter-label">{b === 'all' ? '全員' : BRANCH_SHORT[b]}</span>
+                  <span className="branch-filter-count">{branchCounts[b]}</span>
+                </button>
+              ))}
+            </div>
+
             {/* スタッフ一覧テーブル */}
             <div className="master-table-wrapper card">
               <table className="master-table">
@@ -710,7 +738,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedStaff.map((st) => {
+                  {visibleStaff.map((st) => {
                     const isEditing = editingStaffId === st.id;
 
                     const isActive = st.is_active !== 0;

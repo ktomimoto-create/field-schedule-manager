@@ -20,7 +20,8 @@ import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
-import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, branchFromDepartment, ENG_DEPARTMENTS } from './types';
+import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch } from './types';
+import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -865,8 +866,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
         talkScriptSupabase
           .from('profiles')
-          .select('email, avatar_url, employee_id, department')
-          .in('department', [...ENG_DEPARTMENTS])
+          .select('email, avatar_url, employee_id, department, display_name')
       ]);
 
       if (schedulesRes.error || staffRes.error || workTypesRes.error) {
@@ -876,16 +876,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       // 外部プロフィール情報のマップ作成（エラー時は単にスキップ）
       const profilesMapByEmail = new Map<string, string>();
       const profilesMapByEmpCode = new Map<string, string>();
-      // 拠点（東／西）はエンジ名簿の部署で決める（エンジニアリング事業部＝東、エンジニアリング事業部（大阪）＝西）
-      const branchByEmail = new Map<string, Branch>();
-      const branchByEmpCode = new Map<string, Branch>();
+      // 拠点（東／西）はエンジ名簿の部署で決める（大阪・福岡・広島が付く部署＝西、エンジニアリング事業部＝東）。
+      // 社員番号 → メール → 氏名の順で照合する（utils/staffBranch.ts）
+      const matchProfile = makeProfileMatcher(!profilesRes.error && profilesRes.data ? profilesRes.data : []);
       if (!profilesRes.error && profilesRes.data) {
         profilesRes.data.forEach((p: any) => {
-          const branch = branchFromDepartment(p.department);
-          if (branch) {
-            if (p.email) branchByEmail.set(p.email.toLowerCase().trim(), branch);
-            if (p.employee_id) branchByEmpCode.set(String(p.employee_id).trim(), branch);
-          }
           if (p.avatar_url) {
             if (p.email) {
               profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
@@ -917,7 +912,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           matchedAvatar = profilesMapByEmail.get(staffEmail);
         }
 
-        const matchedBranch = (empCode && branchByEmpCode.get(empCode)) || (staffEmail && branchByEmail.get(staffEmail)) || undefined;
+        const matchedBranch = staffBranchFromProfiles(st, matchProfile);
 
         return {
           ...st,

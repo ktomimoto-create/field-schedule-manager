@@ -18,11 +18,17 @@ export const BRANCH_SHORT: Record<Branch, string> = {
 // エンジ名簿（Employee Master の profiles）で現地対応者がいる部署。東西は部署で分かれている
 export const ENG_DEPARTMENTS = ['エンジニアリング事業部', 'エンジニアリング事業部（大阪）'] as const;
 
-// エンジ名簿の部署から拠点を決める。「（大阪）」が付く部署は西、それ以外のエンジニアリング事業部は東、他の部署は判定しない
+// 西日本の拠点とみなす地名（エンジ名簿の部署名に入っていれば西）
+export const WEST_DEPARTMENT_KEYWORDS = ['大阪', '福岡', '広島'] as const;
+
+// エンジ名簿の部署から拠点を決める。
+// 部署名に西日本の地名（大阪・福岡・広島）が入っていれば西、それ以外のエンジニアリング事業部は東、他の部署は判定しない
 export const branchFromDepartment = (department: string | null | undefined): Branch | undefined => {
   const dep = (department || '').trim();
-  if (!dep.startsWith('エンジニアリング事業部')) return undefined;
-  return /[（(]大阪[）)]/.test(dep) ? 'osaka' : 'tokyo';
+  if (!dep) return undefined;
+  if (WEST_DEPARTMENT_KEYWORDS.some(k => dep.includes(k))) return 'osaka';
+  if (dep.startsWith('エンジニアリング事業部')) return 'tokyo';
+  return undefined;
 };
 
 // DB の role 文字列を UserRole に正規化（旧値 admin/user もマッピング）

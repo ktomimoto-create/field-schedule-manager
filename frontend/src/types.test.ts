@@ -62,8 +62,13 @@ describe('名簿の拠点（東／西）', () => {
     expect(branchFromDepartment('エンジニアリング事業部(大阪)')).toBe('osaka')
   })
 
-  it('エンジニアリング事業部以外・空は判定しない', () => {
-    expect(branchFromDepartment('大阪支店お客さま儲かる営業部')).toBeUndefined()
+  it('福岡・広島の支店も西', () => {
+    expect(branchFromDepartment('福岡支店')).toBe('osaka')
+    expect(branchFromDepartment('広島支店')).toBe('osaka')
+  })
+
+  it('西日本の地名が無いエンジニアリング事業部以外・空は判定しない', () => {
+    expect(branchFromDepartment('名古屋支店')).toBeUndefined()
     expect(branchFromDepartment(null)).toBeUndefined()
     expect(branchFromDepartment('')).toBeUndefined()
   })

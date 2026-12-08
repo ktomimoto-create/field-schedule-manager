@@ -207,6 +207,57 @@
   --bc: #059669;
 }
 
+/* 名簿の拠点の絞り込み（全員／東／西）。選んだボタンだけ拠点の色で淡く塗る */
+.branch-filter {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 0.35rem;
+}
+
+.branch-filter-btn {
+  --bc: var(--primary);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-glass);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.branch-filter-btn.is-tokyo { --bc: #dc2626; }
+.branch-filter-btn.is-osaka { --bc: #059669; }
+
+.branch-filter-btn:hover {
+  filter: brightness(1.12);
+  border-color: color-mix(in srgb, var(--bc) 35%, transparent);
+}
+
+.branch-filter-btn:active {
+  transform: translateY(1px);
+}
+
+.branch-filter-btn.active {
+  color: var(--bc);
+  border-color: color-mix(in srgb, var(--bc) 45%, transparent);
+  background: color-mix(in srgb, var(--bc) 12%, transparent);
+}
+
+.branch-filter-count {
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
 .badge-inactive {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.25);
