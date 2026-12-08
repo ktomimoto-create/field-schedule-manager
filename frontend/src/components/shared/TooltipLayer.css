@@ -4,20 +4,28 @@
   z-index: 3000;
   /* 画面の右端で置き場の幅が縮み、1 文字ずつ縦に折り返さないよう、幅は中身で決める */
   width: max-content;
-  max-width: 320px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-glass);
+  max-width: 360px;
+  padding: 7px 11px;
+  /* 表や画面の白地に溶け込まないよう、地の色と逆の濃い色にする（明るいテーマ） */
+  border: 1px solid #0f172a;
   border-radius: 8px;
-  background: var(--bg-secondary);
-  box-shadow: var(--shadow-md);
-  color: var(--text-primary);
+  background: #1e293b;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.28);
+  color: #f8fafc;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.5;
   white-space: pre-line;
   pointer-events: none;
   transform: translateX(-50%);
   animation: app-tooltip-in 0.12s ease-out;
+}
+/* 暗いテーマでは画面より一段明るい紺にし、縁取りで浮かせる */
+.dark-theme .app-tooltip {
+  border-color: #475569;
+  background: #334155;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: #f8fafc;
 }
 .app-tooltip.is-above {
   transform: translate(-50%, -100%);
