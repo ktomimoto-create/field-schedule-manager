@@ -4,7 +4,7 @@
 --   手で取り込んであった予定（原 悠介・佐藤 健文・塙 達也、状況フリー）と結び付かずに、
 --   担当なしの予定が別に 7 件できた。
 -- 何をするか: 取り込みの記録（fsm_sheet_rows）を元の予定へ付け替え、取り込みで足した 7 件を消す。
---   元の予定（担当・状況フリー）はそのまま残る。
+--   元の予定は担当をそのまま残し、状況はフリー → 確定にそろえる（取り込みの予定は確定・2026-12-08 上田さん）。
 -- 先に sql/sheet_sync.sql（名寄せを直した版）を流しておくこと（同じ二重が次の日に起きないように）。
 -- 想定と違う状態（誰かが足した 7 件を直した・すでに片付けた等）なら、何も変えずにエラーで止まる。
 
@@ -34,10 +34,13 @@ end $$;
 
 update fsm_sheet_rows m set schedule_id = p.old_id from fsm_dup_pairs p where m.schedule_id = p.new_id;
 delete from schedules s using fsm_dup_pairs p where s.id = p.new_id;
+update schedules s set status = 'confirmed', updated_by = 'シート取り込み', updated_at = now()
+  from fsm_dup_pairs p where s.id = p.old_id and s.status = 'free';
 
 commit;
 
--- 確認: 7 件とも元の予定に付け替わり、足した 7 件が無いこと（old_linked = 7, new_left = 0）
+-- 確認: 7 件とも元の予定に付け替わって確定になり、足した 7 件が無いこと（old_linked = 7, old_confirmed = 7, new_left = 0）
 select
   (select count(*) from fsm_sheet_rows where schedule_id in (4033, 4039, 4040, 4041, 4074, 4075, 4076)) as old_linked,
+  (select count(*) from schedules where id in (4033, 4039, 4040, 4041, 4074, 4075, 4076) and status = 'confirmed') as old_confirmed,
   (select count(*) from schedules where id in (4129, 4130, 4131, 4132, 4138, 4139, 4140)) as new_left;
