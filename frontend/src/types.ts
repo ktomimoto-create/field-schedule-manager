@@ -9,6 +9,16 @@ export const BRANCH_NAMES: Record<Branch, string> = {
   osaka: '大阪 (西日本)'
 };
 
+// 名簿などで使う 1 文字の表記
+export const BRANCH_SHORT: Record<Branch, string> = {
+  tokyo: '東',
+  osaka: '西'
+};
+
+// 名簿（staff）に拠点の列（branch）があるか。列が無い DB では select('*') の結果に branch のキーが出ない
+export const staffHasBranchColumn = (staff: { branch?: unknown }[]): boolean =>
+  staff.some(st => Object.prototype.hasOwnProperty.call(st, 'branch'));
+
 // DB の role 文字列を UserRole に正規化（旧値 admin/user もマッピング）
 export const normalizeRole = (role: string | null | undefined): UserRole => {
   if (role === 'developer' || role === 'admin') return 'developer';

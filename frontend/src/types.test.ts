@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findScheduleStaff, findStaffByName, type Staff } from './types'
+import { findScheduleStaff, findStaffByName, resolveStaffBranch, staffHasBranchColumn, type Staff } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -52,5 +52,21 @@ describe('findScheduleStaff', () => {
 
   it('担当の ID があればそれを使う', () => {
     expect(findScheduleStaff(roster, { staff_id: 22, staff_name: '清水', division: '委託' })?.id).toBe(22)
+  })
+})
+
+describe('名簿の拠点（東／西）', () => {
+  it('branch の列が無い名簿（select * の結果にキーが無い）は false', () => {
+    expect(staffHasBranchColumn([{ id: 1, name: 'A' } as Staff])).toBe(false)
+  })
+
+  it('branch の列があれば true（値が null の人がいても）', () => {
+    expect(staffHasBranchColumn([{ id: 1, name: 'A', branch: null } as unknown as Staff])).toBe(true)
+  })
+
+  it('列の値を優先し、無ければ東（黒川さんだけ西）', () => {
+    expect(resolveStaffBranch({ id: 1, name: 'A', branch: 'osaka' })).toBe('osaka')
+    expect(resolveStaffBranch({ id: 2, name: 'B' })).toBe('tokyo')
+    expect(resolveStaffBranch({ id: 3, name: '黒川', email: 'h_kurokawa@fts.co.jp' })).toBe('osaka')
   })
 })

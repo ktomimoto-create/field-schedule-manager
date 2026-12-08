@@ -185,6 +185,28 @@
   display: inline-block;
 }
 
+/* 拠点（東／西）。色はヘッダーのアバターの拠点の印と同じ（東＝赤・西＝緑） */
+.badge-branch {
+  --bc: #dc2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 22px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--bc) 35%, transparent);
+  background: color-mix(in srgb, var(--bc) 12%, transparent);
+  color: var(--bc);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.badge-branch.is-osaka {
+  --bc: #059669;
+}
+
 .badge-inactive {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.25);
