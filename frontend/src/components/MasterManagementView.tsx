@@ -8,6 +8,7 @@ import { supabase, talkScriptSupabase } from '../supabaseClient';
 import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
+import { compareStaffByCode } from '../utils/laneOrder';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -520,27 +521,8 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   const fieldTypes = workTypes.filter(t => t.is_internal === 0);
 
   // スタッフをコース番号の数値昇順でソート
-  const sortedStaff = React.useMemo(() => {
-    return [...staff].sort((a, b) => {
-      const aCourse = a.default_course ? parseInt(a.default_course, 10) : NaN;
-      const bCourse = b.default_course ? parseInt(b.default_course, 10) : NaN;
-      
-      const aIsNan = isNaN(aCourse);
-      const bIsNan = isNaN(bCourse);
-      
-      // 両方とも数値でない（または設定なし）場合は、文字列順で比較
-      if (aIsNan && bIsNan) {
-        const aVal = a.default_course || '';
-        const bVal = b.default_course || '';
-        return aVal.localeCompare(bVal);
-      }
-      // 片方だけ数値でない場合は、数値でない方を後ろに並べる
-      if (aIsNan) return 1;
-      if (bIsNan) return -1;
-      
-      return aCourse - bCourse;
-    });
-  }, [staff]);
+  // 社員は社員番号順（追加した順ではなく）、そのあと委託（コース順）
+  const sortedStaff = React.useMemo(() => [...staff].sort(compareStaffByCode), [staff]);
 
   // 名簿を拠点（東／西）で絞り込む。件数はボタンに出す
   const [branchFilter, setBranchFilter] = useState<'all' | Branch>('all');

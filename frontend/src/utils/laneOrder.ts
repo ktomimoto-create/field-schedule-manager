@@ -41,3 +41,20 @@ export const compareLanes = (unassigned: string) => (a: LaneLike, b: LaneLike): 
   }
   return a.course - b.course || a.name.localeCompare(b.name, 'ja');
 };
+
+const courseOf = (m: Staff) => {
+  const n = Number(m.default_course);
+  return String(m.default_course ?? '').trim() !== '' && Number.isFinite(n) ? n : Infinity;
+};
+
+/** 名簿（マスタ管理）の並び: 社員は社員番号順（追加した順ではなく）、そのあと委託をコース順→名前順 */
+export const compareStaffByCode = (a: Staff, b: Staff): number => {
+  const oa = isOutsourceStaff(a) ? 1 : 0;
+  const ob = isOutsourceStaff(b) ? 1 : 0;
+  if (oa !== ob) return oa - ob;
+  if (!oa) {
+    const c = compareCode((a.employee_code || '').trim(), (b.employee_code || '').trim());
+    if (c !== 0) return c;
+  }
+  return courseOf(a) - courseOf(b) || a.name.localeCompare(b.name, 'ja');
+};

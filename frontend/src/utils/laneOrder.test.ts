@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Staff } from '../types';
-import { compareLanes, isOutsourceStaff, laneRank, type LaneLike } from './laneOrder';
+import { compareLanes, compareStaffByCode, isOutsourceStaff, laneRank, type LaneLike } from './laneOrder';
 
 const UN = '担当未定';
 const staff = (id: number, name: string, p: Partial<Staff> = {}): Staff => ({ id, name, ...p });
@@ -37,5 +37,17 @@ describe('laneOrder', () => {
     const okazaki = lane('FR岡崎', staff(29, 'FR岡崎', { default_course: '92' }), 92);
     const takeda = lane('FE武田', staff(27, 'FE武田', { default_course: '90' }), 90);
     expect([kanaya, okazaki, takeda].sort(compareLanes(UN)).map(l => l.name)).toEqual(['FE武田', 'FR岡崎', 'FR金谷']);
+  });
+
+  it('名簿は社員番号順（コースの有無や追加順ではなく）→ 委託はコース順', () => {
+    const list: Staff[] = [
+      staff(45, '高倉 大地', { employee_code: '000984' }),
+      staff(29, 'FR岡崎', { default_course: '92' }),
+      staff(1, '平本 篤', { employee_code: '000828', default_course: '1' }),
+      staff(47, '村木政雪', { employee_code: '000015', is_active: 0 }),
+      staff(27, 'FE武田', { default_course: '90' }),
+      staff(17, '中川 利之', { employee_code: '500001', default_course: '17' }),
+    ];
+    expect([...list].sort(compareStaffByCode).map(s => s.name)).toEqual(['村木政雪', '平本 篤', '高倉 大地', '中川 利之', 'FE武田', 'FR岡崎']);
   });
 });
