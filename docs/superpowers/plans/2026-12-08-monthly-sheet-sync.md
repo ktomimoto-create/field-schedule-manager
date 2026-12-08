@@ -238,7 +238,7 @@ git commit -m "test: シート取り込みの DB 関数を PGlite で試す土�
 - Produces:
   - `staff.system_managed boolean not null default false`
   - `fsm_sheet_rows.source text`（`'monthly'|'daily'`）、`fsm_sheet_rows.owner text`（`'sheet'|'system'`）、`fsm_sync_runs.source text`
-  - 表 `fsm_sheet_remnants(id, work_date, source, label, moved_to, unit_number, property_name, work_type, staff_text, sort_order, synced_at)`
+  - 表 `fsm_sheet_remnants(id, work_date, source, label, moved_to, unit_number, property_name, work_type, staff_text, cells, sort_order, synced_at)`（`cells` はシートの行の各欄の jsonb）
   - 表 `fsm_sheet_notices(id, created_at, work_date, kind, schedule_id, message, dedupe_key unique, resolved_at)`。`kind` は `'write_in_daily'|'enter_in_system'|'handed_over'|'sheet_entry_needed'`
   - 関数 `fsm_check_token(p_token text) returns text`、`fsm_notice(p_date text, p_kind text, p_schedule_id bigint, p_message text, p_dedupe text) returns void`、`fsm_resolve_notice(p_id bigint) returns void`（ログインした人が呼べる）
   - トリガー `fsm_schedules_staff_change`（`schedules` の追加・`staff_id` の変更で「シート記入待ち」を出す）
@@ -351,6 +351,7 @@ create table if not exists public.fsm_sheet_remnants (
   property_name text,
   work_type text,
   staff_text text,                -- 対応者の欄の文字（「12/7へ」など）
+  cells jsonb,                    -- シートの行の各欄（予定表と同じ列の灰色の行として出すため）
   sort_order int not null default 0,
   synced_at timestamptz not null default now()
 );
@@ -561,8 +562,8 @@ test('灰色の行は名残として覚え、取り込みのたびに入れ替�
   const res = await syncDay(db, D, [remnant], { source: 'monthly' })
   assert.equal(res.remnants, 1)
   assert.equal(res.cancelled, 1)
-  let rem = await db.query(`select label, moved_to, staff_text from fsm_sheet_remnants where work_date = $1`, [D])
-  assert.deepEqual(rem.rows, [{ label: '移動済み', moved_to: '1/12', staff_text: '1/12へ' }])
+  let rem = await db.query(`select label, moved_to, staff_text, cells->>'property_name' as property from fsm_sheet_remnants where work_date = $1`, [D])
+  assert.deepEqual(rem.rows, [{ label: '移動済み', moved_to: '1/12', staff_text: '1/12へ', property: '物件A' }])
   await syncDay(db, D, [], { source: 'monthly' })
   rem = await db.query(`select * from fsm_sheet_remnants where work_date = $1`, [D])
   assert.equal(rem.rows.length, 0)
@@ -1043,10 +1044,10 @@ begin
   -- 名残を日ごとに入れ替える
   if not p_dry_run then
     delete from fsm_sheet_remnants where work_date = p_date and source = p_source;
-    insert into fsm_sheet_remnants (work_date, source, label, moved_to, unit_number, property_name, work_type, staff_text, sort_order)
+    insert into fsm_sheet_remnants (work_date, source, label, moved_to, unit_number, property_name, work_type, staff_text, cells, sort_order)
       select p_date, p_source, coalesce(nullif(x.value->>'label', ''), '移動済み'), nullif(x.value->>'moved_to', ''),
              nullif(x.value->>'unit_number', ''), nullif(x.value->>'property_name', ''), nullif(x.value->>'work_type', ''),
-             nullif(x.value->>'staff_name', ''), x.ord::int
+             nullif(x.value->>'staff_name', ''), x.value, x.ord::int
       from jsonb_array_elements(v_remnants) with ordinality as x(value, ord);
   end if;
 
@@ -1343,18 +1344,16 @@ function classifyMonthRow_(item) {
   return 'skip';
 }
 
+/** 名残: 行の各欄（号機・物件名・作業内容・時間・対応者…）をそのまま持たせ、種類と移した先を足す。予定表で同じ列の灰色の行として出す */
 function remnantOf_(item) {
   var m = MOVED_RE.exec(item.staff_name) || MOVED_RE.exec(item.result);
   var label = item.staff_name === 'キャンセル' ? 'キャンセル' : item.staff_name === '戻し' ? '戻し' : '移動済み';
-  return {
-    kind: 'remnant',
-    label: label,
-    moved_to: label === '移動済み' && m ? Number(m[1]) + '/' + Number(m[2]) : '',
-    unit_number: item.unit_number || '',
-    property_name: item.property_name || '',
-    work_type: item.work_type || '',
-    staff_name: item.staff_name || '',
-  };
+  var out = {};
+  Object.keys(item).forEach(function (k) { out[k] = item[k] || ''; });
+  out.kind = 'remnant';
+  out.label = label;
+  out.moved_to = label === '移動済み' && m ? Number(m[1]) + '/' + Number(m[2]) : '';
+  return out;
 }
 
 /** タブの値（getDisplayValues の 2 次元配列）→ { 'YYYY-MM-DD': { rows: [...], remnants: [...] } } */
@@ -1714,7 +1713,7 @@ git commit -m "feat: 担当者マスタにスモール対象メンバー（シ�
 
 ---
 
-### Task 8: 名残の表示とお知らせの帯
+### Task 8: 名残（灰色の行）の表示とお知らせの帯
 
 **Files:**
 - Create: `frontend/src/utils/sheetSync.ts`
@@ -1723,14 +1722,14 @@ git commit -m "feat: 担当者マスタにスモール対象メンバー（シ�
 - Create: `frontend/src/components/shared/SheetSync.tsx`
 - Create: `frontend/src/components/shared/SheetSync.css`
 - Create: `frontend/src/components/shared/SheetSync.test.tsx`
-- Modify: `frontend/src/components/CalendarView.tsx`（import、`currentDate` の state の後ろ、`weeks` の描画の前、日ごとの `</table>` の後ろ）
+- Modify: `frontend/src/components/CalendarView.tsx`（import、`currentDate` の state の後ろ、`weeks` の描画の前、週ごとの `maxRows`、日ごとの `<tbody>` の行）
 
 **Interfaces:**
 - Consumes: DB の `fsm_sheet_remnants`・`fsm_sheet_notices`（読むだけ）・`fsm_resolve_notice(p_id)`（Task 2）
 - Produces:
-  - `SheetRemnant`・`SheetNotice` 型、`groupRemnantsByDate(items)`、`remnantLabel(r)`、`fetchRemnants(from, to)`、`fetchOpenNotices()`、`resolveNotice(id)`
+  - `SheetRemnant`・`SheetNotice` 型、`groupRemnantsByDate(items)`、`remnantNote(r)`、`remnantCell(r, field)`、`fetchRemnants(from, to)`、`fetchOpenNotices()`、`resolveNotice(id)`
   - `useSheetSync(from: string, to: string): { remnantsByDate: Record<string, SheetRemnant[]>; notices: SheetNotice[]; resolve: (id: number) => Promise<void> }`
-  - `<SheetRemnants items?: SheetRemnant[] />`、`<SheetNoticeBar notices: SheetNotice[] onResolve: (id: number) => void />`
+  - `<SheetRemnantRow item: SheetRemnant fields: string[] cellClassName?: string />`（表の 1 行 `<tr>`）、`<SheetNoticeBar notices: SheetNotice[] onResolve: (id: number) => void />`
 
 - [ ] **Step 1: 失敗するテストを書く**
 
@@ -1739,11 +1738,13 @@ git commit -m "feat: 担当者マスタにスモール対象メンバー（シ�
 ```ts
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
-import { groupRemnantsByDate, remnantLabel, type SheetRemnant } from './sheetSync'
+import { groupRemnantsByDate, remnantNote, remnantCell, type SheetRemnant } from './sheetSync'
 
 const rem = (over: Partial<SheetRemnant>): SheetRemnant => ({
   id: 1, work_date: '2026-12-09', label: '移動済み', moved_to: '12/7', unit_number: '932',
-  property_name: '物件G', work_type: '障害', staff_text: '12/7へ', sort_order: 1, ...over,
+  property_name: '物件G', work_type: '障害', staff_text: '12/7へ', sort_order: 1,
+  cells: { unit_number: '932', property_name: '物件G', work_type: '障害', description: '扉の確認', staff_name: '12/7へ', notes: '鍵は管理人室' },
+  ...over,
 })
 
 describe('groupRemnantsByDate', () => {
@@ -1756,11 +1757,21 @@ describe('groupRemnantsByDate', () => {
   })
 })
 
-describe('remnantLabel', () => {
-  it('移動済みは移した先を付ける。キャンセル・戻しはそのまま', () => {
-    expect(remnantLabel(rem({}))).toBe('移動済み（→12/7）')
-    expect(remnantLabel(rem({ label: 'キャンセル', moved_to: null }))).toBe('キャンセル')
-    expect(remnantLabel(rem({ label: '戻し', moved_to: null }))).toBe('戻し')
+describe('remnantNote', () => {
+  it('移動済みは「12/7へ移動」、キャンセル・戻しはそのまま', () => {
+    expect(remnantNote(rem({}))).toBe('12/7へ移動')
+    expect(remnantNote(rem({ label: 'キャンセル', moved_to: null }))).toBe('キャンセル')
+    expect(remnantNote(rem({ label: '戻し', moved_to: null }))).toBe('戻し')
+  })
+})
+
+describe('remnantCell', () => {
+  it('各欄はシートの文字。備考は「12/7へ移動」を先頭に、元の備考を後ろに付ける。所要時間は空', () => {
+    expect(remnantCell(rem({}), 'property_name')).toBe('物件G')
+    expect(remnantCell(rem({}), 'staff_name')).toBe('12/7へ')
+    expect(remnantCell(rem({}), 'notes')).toBe('12/7へ移動　鍵は管理人室')
+    expect(remnantCell(rem({}), 'time_limit')).toBe('')
+    expect(remnantCell(rem({ cells: null }), 'notes')).toBe('12/7へ移動')
   })
 })
 ```
@@ -1771,18 +1782,19 @@ describe('remnantLabel', () => {
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 vi.mock('../../supabaseClient', () => ({ supabase: {} }))
-import { SheetRemnants, SheetNoticeBar } from './SheetSync'
+import { SheetRemnantRow, SheetNoticeBar } from './SheetSync'
 import type { SheetNotice } from '../../utils/sheetSync'
 
-describe('SheetRemnants', () => {
-  it('何も無ければ何も出さない', () => {
-    const { container } = render(<SheetRemnants items={[]} />)
-    expect(container.firstChild).toBeNull()
-  })
-  it('名残を「移動済み（→12/7）」の形で出す', () => {
-    render(<SheetRemnants items={[{ id: 1, work_date: '2026-12-09', label: '移動済み', moved_to: '12/7', unit_number: '932', property_name: '物件G', work_type: '障害', staff_text: '12/7へ', sort_order: 1 }]} />)
-    expect(screen.getByText('移動済み（→12/7）')).toBeInTheDocument()
-    expect(screen.getByText(/物件G/)).toBeInTheDocument()
+describe('SheetRemnantRow', () => {
+  it('予定表と同じ列の灰色の行を出し、備考の列に「12/7へ移動」を入れる', () => {
+    const item = { id: 1, work_date: '2026-12-09', label: '移動済み', moved_to: '12/7', unit_number: '932', property_name: '物件G', work_type: '障害', staff_text: '12/7へ', sort_order: 1, cells: { unit_number: '932', property_name: '物件G', work_type: '障害', staff_name: '12/7へ' } }
+    const { container } = render(
+      <table><tbody><SheetRemnantRow item={item} fields={['unit_number', 'property_name', 'staff_name', 'notes']} /></tbody></table>
+    )
+    const row = container.querySelector('tr.sheet-remnant-row')
+    expect(row).not.toBeNull()
+    const cells = Array.from(row!.querySelectorAll('td')).map(td => td.textContent)
+    expect(cells).toEqual(['932', '物件G', '12/7へ', '12/7へ移動'])
   })
 })
 
@@ -1818,7 +1830,7 @@ Expected: FAIL（モジュールが無い）
 ```ts
 import { supabase } from '../supabaseClient'
 
-/** 月間予定表の灰色の行の名残（予定ではない。元の日のいちばん下に出す） */
+/** 月間予定表の灰色の行の名残（予定ではない。元の日のいちばん下に灰色の行で出す） */
 export interface SheetRemnant {
   id: number
   work_date: string
@@ -1829,6 +1841,7 @@ export interface SheetRemnant {
   work_type: string | null
   staff_text: string | null
   sort_order: number
+  cells: Record<string, string> | null // シートの行の各欄（列の名前は schedules と同じ）
 }
 
 export type SheetNoticeKind = 'write_in_daily' | 'enter_in_system' | 'handed_over' | 'sheet_entry_needed'
@@ -1850,8 +1863,16 @@ export function groupRemnantsByDate(items: SheetRemnant[]): Record<string, Sheet
   return out
 }
 
-export function remnantLabel(r: SheetRemnant): string {
-  return r.label === '移動済み' && r.moved_to ? `移動済み（→${r.moved_to}）` : r.label
+/** 備考の列に入れる文: 「12/7へ移動」/「キャンセル」/「戻し」 */
+export function remnantNote(r: SheetRemnant): string {
+  return r.label === '移動済み' && r.moved_to ? `${r.moved_to}へ移動` : r.label
+}
+
+/** 灰色の行の 1 つの欄の文字。備考は remnantNote を先頭に、元の備考を後ろに付ける。所要時間（シートに無い）は空 */
+export function remnantCell(r: SheetRemnant, field: string): string {
+  if (field === 'notes') return [remnantNote(r), r.cells?.notes].filter(Boolean).join('　')
+  if (field === 'time_limit') return ''
+  return r.cells?.[field] ?? ''
 }
 
 export async function fetchRemnants(from: string, to: string): Promise<SheetRemnant[]> {
@@ -1923,7 +1944,7 @@ export function useSheetSync(from: string, to: string) {
 
 ```tsx
 import { useState } from 'react'
-import { remnantLabel, type SheetNotice, type SheetNoticeKind, type SheetRemnant } from '../../utils/sheetSync'
+import { remnantCell, type SheetNotice, type SheetNoticeKind, type SheetRemnant } from '../../utils/sheetSync'
 import './SheetSync.css'
 
 const KIND_LABEL: Record<SheetNoticeKind, string> = {
@@ -1933,22 +1954,19 @@ const KIND_LABEL: Record<SheetNoticeKind, string> = {
   sheet_entry_needed: 'シート記入待ち',
 }
 
-/** 日のいちばん下に出す名残（移動済み・キャンセル・戻し）。件数・FE 画面には含めない */
-export function SheetRemnants({ items }: { items?: SheetRemnant[] }) {
-  if (!items || items.length === 0) return null
+/**
+ * 日のいちばん下に出す名残（移動済み・キャンセル・戻し）の 1 行。予定表と同じ列で灰色に塗る。
+ * 予定ではないので、選択・編集・コピーの対象にせず、件数・FE 画面にも含めない
+ */
+export function SheetRemnantRow({ item, fields, cellClassName = '' }: { item: SheetRemnant; fields: string[]; cellClassName?: string }) {
   return (
-    <div className="sheet-remnants" aria-label="移動済み・キャンセルの予定">
-      {items.map(r => (
-        <div key={r.id} className="sheet-remnant-row">
-          <span className={`sheet-remnant-badge is-${r.label === 'キャンセル' ? 'cancel' : r.label === '戻し' ? 'back' : 'moved'}`}>
-            {remnantLabel(r)}
-          </span>
-          <span className="sheet-remnant-text">
-            {[r.unit_number, r.property_name, r.work_type].filter(Boolean).join('　')}
-          </span>
-        </div>
+    <tr className="sheet-remnant-row" aria-label={`${item.label}の名残`}>
+      {fields.map(f => (
+        <td key={f} className={`sheet-remnant-cell ${f === 'notes' ? 'is-note' : ''} ${cellClassName}`}>
+          {remnantCell(item, f)}
+        </td>
       ))}
-    </div>
+    </tr>
   )
 }
 
@@ -1982,26 +2000,19 @@ export function SheetNoticeBar({ notices, onResolve }: { notices: SheetNotice[];
 `SheetSync.css`（色はテーマの変数を使う。`index.css` に無い変数を使わない）:
 
 ```css
-.sheet-remnants {
-  border-top: 1px dashed var(--border-color, #d0d5dd);
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--text-muted, #667085);
+/* 名残の行: 予定表と同じ列で、行全体を灰色に塗る（シートの灰色の行と同じ見た目）。高さは表のほかの行と同じ */
+.day-calendar-table .sheet-remnant-row td.sheet-remnant-cell {
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
 }
-.sheet-remnant-row { display: flex; align-items: center; gap: 8px; }
-.sheet-remnant-badge {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
+.day-calendar-table .sheet-remnant-row td.sheet-remnant-cell.is-note {
+  color: var(--text-secondary);
   font-weight: 600;
-  background: var(--bg-tertiary, #f2f4f7);
 }
-.sheet-remnant-badge.is-cancel { color: var(--danger, #d92d20); }
-.sheet-remnant-badge.is-back { color: var(--warning, #b54708); }
-.sheet-remnant-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .sheet-notice-bar {
   margin: 0 0 8px;
@@ -2028,7 +2039,7 @@ export function SheetNoticeBar({ notices, onResolve }: { notices: SheetNotice[];
 .sheet-notice-resolve { flex: none; font-size: 12px; }
 ```
 
-実装時に `frontend/src/index.css` を開き、上の `var(--...)` が定義済みの名前か確かめ、違う名前ならテーマの名前に合わせる（PR #2 で「未定義の色の変数」による表示崩れを直した経緯があるため）。
+名残の行で使う `--bg-tertiary`・`--text-muted`・`--text-secondary` は 2026-12-08 に `index.css` で明るい・暗いテーマとも定義済みと確かめた。お知らせの帯の `var(--...)` は、実装時に `frontend/src/index.css` を開いて定義済みの名前か確かめ、違う名前ならテーマの名前に合わせる（PR #2 で「未定義の色の変数」による表示崩れを直した経緯があるため）。
 
 - [ ] **Step 6: テストを動かす**
 
@@ -2041,7 +2052,7 @@ Expected: PASS（6 件）
 
 ```tsx
 import { useSheetSync } from '../hooks/useSheetSync';
-import { SheetRemnants, SheetNoticeBar } from './shared/SheetSync';
+import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
 ```
 
 (b) `const [currentDate, setCurrentDate] = useState(new Date());`（291 行目付近）の直後に:
@@ -2061,13 +2072,36 @@ import { SheetRemnants, SheetNoticeBar } from './shared/SheetSync';
         <SheetNoticeBar notices={sheetNotices} onResolve={(id) => { void resolveSheetNotice(id); }} />
 ```
 
-(d) 表で日ごとの予定を描く部分の `</table>`（3652 行目付近、`</tbody>` の直後）の直後に:
+(d) 名残を、その日の表の**いちばん下の行**に灰色の行で出す。週の 7 日の表は横に並び、行の数をそろえて高さを合わせているので、名残も行の数に入れる。
+
+週ごとの行の数（2824 行目付近）を次に置き換える:
 
 ```tsx
-                      <SheetRemnants items={remnantsByDate[day.dateStr]} />
+          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）もいちばん下の行として数える
+          const maxRows = Math.max(...parsedDaysData.map(d => d.schedules.length + (remnantsByDate[d.dateStr]?.length ?? 0)), 32);
 ```
 
-ここの `day` は、同じ `.map` の中で `handleQuickAdd(day.dateStr)` に使っている日の変数と同じもの。名前が違えばそれに合わせる。
+（`parsedDaysData` の要素の日付の名前が `dateStr` でなければ、その名前に合わせる）
+
+日ごとの表の `<tbody>` の中（3394 行目付近）の `{Array.from({ length: maxRows }).map((_, rowIndex) => {` の直後、`const schedule = daySchedules[rowIndex];` の前に足す:
+
+```tsx
+                            // いちばん下の行は名残（移動済み・キャンセル・戻し）。予定の行・空の行より下に、灰色で出す
+                            const dayRemnants = remnantsByDate[day.dateStr] ?? [];
+                            const remnantIndex = rowIndex - (maxRows - dayRemnants.length);
+                            if (remnantIndex >= 0) {
+                              return (
+                                <SheetRemnantRow
+                                  key={`remnant-${dayRemnants[remnantIndex].id}`}
+                                  item={dayRemnants[remnantIndex]}
+                                  fields={FIELD_ORDER as string[]}
+                                  cellClassName={isToday ? 'today-td' : ''}
+                                />
+                              );
+                            }
+```
+
+ここの `day` は、同じ `.map` の中で `daySchedules` を作っている日の変数と同じもの（名前が違えばそれに合わせる）。`FIELD_ORDER` は表の列の並び（依頼番号〜備考の 15 列）で、灰色の行も同じ並びになる。予定が多くて名残と重なることは無い（`maxRows` に名残の数を足しているため）。
 
 - [ ] **Step 8: ビルドと全テスト**
 
@@ -2076,7 +2110,11 @@ Expected: 型エラー 0 件、テストはすべて PASS
 
 - [ ] **Step 9: 画面で確かめる**
 
-`npm run dev` で開き、月間予定の「表」を表示する。DB に表がまだ無いので、名残・お知らせは出ず、コンソールに `シート取り込みの情報を読めませんでした` の警告が 1 分ごとに出るだけで、画面が崩れないことを確かめる。
+`npm run dev` で開き、月間予定の「表」を表示する。
+
+1. DB に表がまだ無いので、名残・お知らせは出ず、コンソールに `シート取り込みの情報を読めませんでした` の警告が 1 分ごとに出るだけで、画面が崩れないことを確かめる
+2. 灰色の行の見た目は、開発者ツールのコンソールで `useSheetSync` の代わりに見本を返すよう一時的に書き換えて確かめる（確かめたら元に戻す。コミットしない）: いちばん下に灰色の行が出る・列が見出しとそろう・備考に「12/7へ移動」・同じ週のほかの日と高さがそろう
+3. 矢印キーで予定のセルを動いたとき、灰色の行に入らない（入ってしまう場合は、セル移動がその行を飛ばすようにする）・灰色の行をクリックしても編集画面が開かない・範囲コピーに灰色の行が入らないことを確かめる
 
 - [ ] **Step 10: Commit**
 
