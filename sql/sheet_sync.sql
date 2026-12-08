@@ -88,18 +88,29 @@ declare
   v_norm text := public.fsm_norm_name(p_name);
   v_id bigint;
   v_cnt int;
+  v_act_id bigint;
+  v_act_cnt int;
 begin
   if v_norm = '' then return null; end if;
   select id into v_id from staff where trim(name) = trim(p_name) order by coalesce(is_active, 1) desc, id limit 1;
   if v_id is not null then return v_id; end if;
   select id into v_id from staff where public.fsm_norm_name(name) = v_norm order by coalesce(is_active, 1) desc, id limit 1;
   if v_id is not null then return v_id; end if;
+  -- 苗字だけ（「原」「塙」「佐藤」）: 2 文字以上は名前の先頭一致、1 文字は空白より前（苗字）の一致。
+  -- 複数に当たるときは現役（is_active=1）が 1 人に絞れたときだけ（原 拓平＝退職・原 悠介＝現役 → 原 悠介）。絞れなければ名前の文字だけで入れる
   if char_length(v_norm) >= 2 then
-    select count(*), min(id) into v_cnt, v_id from staff
+    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1)
+      into v_cnt, v_id, v_act_cnt, v_act_id from staff
       where public.fsm_norm_name(regexp_replace(name, '^(FE|SF|FR|FTS)', '', 'i')) like regexp_replace(v_norm, '^(FE|SF|FR|FTS)', '', 'i') || '%'
         and (upper(left(v_norm, 2)) not in ('FE', 'SF', 'FR') or upper(left(public.fsm_norm_name(name), 2)) = upper(left(v_norm, 2)));
-    if v_cnt = 1 then return v_id; end if;
+  else
+    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1)
+      into v_cnt, v_id, v_act_cnt, v_act_id from staff
+      where public.fsm_norm_name(split_part(regexp_replace(trim(name), '[\s　]+', ' ', 'g'), ' ', 1)) = v_norm
+        and trim(name) ~ '[\s　]';
   end if;
+  if v_cnt = 1 then return v_id; end if;
+  if v_act_cnt = 1 then return v_act_id; end if;
   return null;
 end;
 $$;
@@ -154,6 +165,7 @@ declare
   v_label text;
   v_note text;
   v_swap bigint;
+  v_keep boolean;
   v_wt text;
   v_new_id bigint;
   v_run_id bigint;
@@ -193,6 +205,12 @@ begin
     if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
+    -- 区分「委託」の行の対応者は委託先の人。FTS の FE と苗字が同じでも結び付けない（名簿の FE/FR/SF 付き・コース 90 番台の人だけ）
+    if v_kind = 'row' and trim(coalesce(r->>'division', '')) = '委託' and v_staff_id is not null
+       and not exists (select 1 from staff s where s.id = v_staff_id
+                         and (s.name ~* '^(FE|FR|SF)' or (case when s.default_course ~ '^\d+$' then s.default_course::int else 0 end) >= 90)) then
+      v_staff_id := null;
+    end if;
     select id, name, default_course into v_staff from staff where id = v_staff_id;
 
     -- シートの値 → 予定の値
@@ -208,7 +226,7 @@ begin
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
         'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
-        'course', v_staff.default_course, 'status', 'confirmed');
+        'course', v_staff.default_course, 'status', 'free');
       v_base := p_date || '|header|' || v_label || '|' || fsm_norm_name(v_raw_staff);
     else
       v_new := jsonb_build_object(
@@ -223,7 +241,8 @@ begin
         'notes', nullif(r->>'notes', ''), 'disorder_type', nullif(r->>'disorder_type', ''),
         'level', nullif(r->>'level', ''), 'level_3', nullif(r->>'level_3', ''),
         'course', v_staff.default_course,
-        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
+        -- 状況は手での取り込み（貼り付け）と同じ「フリー」で入れる（2026-12-08 上田さん）。確定・仮はアプリで付ける
+        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'free' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
     v_occ := jsonb_set(v_occ, array[v_base], to_jsonb(coalesce((v_occ->>v_base)::int, 0) + 1));
@@ -257,7 +276,8 @@ begin
         if v_nv is distinct from v_old then
           if v_cur is not distinct from v_old or (f = 'status' and v_map.missing_since is not null) then
             v_set := v_set || jsonb_build_object(f, v_new->f);
-          elsif v_cur is distinct from v_nv then
+          elsif v_cur is distinct from v_nv and not (f = 'status' and v_nv = 'free') then
+            -- 状況はアプリのもの（シート側はフリーかキャンセルだけ）。アプリで仮・確定にしたのは食い違いにしない
             v_conf := v_conf || f;
           end if;
         elsif f = 'status' and v_map.missing_since is not null and v_cur = 'cancelled' then
@@ -320,13 +340,16 @@ begin
           and not exists (select 1 from fsm_sheet_rows m where m.schedule_id = s.id)
           and coalesce(nullif(fsm_norm_name(s.unit_number), ''), fsm_norm_name(s.property_name))
               = coalesce(nullif(fsm_norm_name(v_new->>'unit_number'), ''), fsm_norm_name(v_new->>'property_name'))
-          and (s.staff_id is not distinct from v_staff_id or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff))
+          and (s.staff_id is not distinct from v_staff_id or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff)
+               -- シートは苗字だけで名簿から 1 人に絞れない（「佐藤」）が、アプリでは「佐藤 健文」に決めてある予定
+               or (v_staff_id is null and v_raw_staff is not null and fsm_norm_name(s.staff_name) like fsm_norm_name(v_raw_staff) || '%'))
         order by s.is_transferred desc, s.id limit 1;
     else
       select s.id into v_target from schedules s
         where s.date = p_date and not (s.id = any(v_used)) and s.work_type = v_new->>'work_type'
           and not exists (select 1 from fsm_sheet_rows m where m.schedule_id = s.id)
-          and (s.staff_id is not distinct from v_staff_id and v_staff_id is not null or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff))
+          and (s.staff_id is not distinct from v_staff_id and v_staff_id is not null or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff)
+               or (v_staff_id is null and v_raw_staff is not null and fsm_norm_name(s.staff_name) like fsm_norm_name(v_raw_staff) || '%'))
         order by s.id limit 1;
     end if;
     if v_target is not null then
@@ -334,14 +357,19 @@ begin
       if not p_dry_run then
         -- 結び付けた予定は、前回の値＝今の値として登録し、シートの値で上書きする（シートの方が新しい前提）
         select to_jsonb(s) into v_sched from schedules s where s.id = v_target;
+        -- シートの対応者が名簿で決まらないときは、アプリで決めてある対応者を残す（前回の値はシートの文字のままにするので、次からもアプリの値が残る）
+        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null;
         update schedules s set
           division = v_new->>'division', type = v_new->>'type', box = v_new->>'box', unit_number = v_new->>'unit_number',
           property_name = v_new->>'property_name', work_type = v_new->>'work_type', description = v_new->>'description',
-          target_time = v_new->>'target_time', staff_id = (v_new->>'staff_id')::bigint, staff_name = v_new->>'staff_name',
+          target_time = v_new->>'target_time',
+          staff_id = case when v_keep then s.staff_id else (v_new->>'staff_id')::bigint end,
+          staff_name = case when v_keep then s.staff_name else v_new->>'staff_name' end,
           area = v_new->>'area', prefecture = v_new->>'prefecture', transport = v_new->>'transport', co_worker = v_new->>'co_worker',
           request_number = v_new->>'request_number', notes = coalesce(v_new->>'notes', s.notes), disorder_type = v_new->>'disorder_type',
           level = v_new->>'level', level_3 = v_new->>'level_3', course = coalesce(v_new->>'course', s.course),
-          status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
+          -- 状況はアプリの値（フリー・仮・確定）を残す。シートの結果が「キャンセル」のときだけキャンセルにする
+          status = case when v_new->>'status' = 'cancelled' then 'cancelled' else s.status end,
           is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
