@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Staff, WorkType, UserRole } from '../types';
-import { normalizeRole } from '../types';
+import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2 } from 'lucide-react';
 import { supabase, talkScriptSupabase } from '../supabaseClient';
@@ -83,8 +83,8 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       setLoadingEngMembers(true);
       talkScriptSupabase
         .from('profiles')
-        .select('employee_id, display_name, email, section, status, is_active')
-        .eq('department', 'エンジニアリング事業部')
+        .select('employee_id, display_name, email, section, department, status, is_active')
+        .in('department', [...ENG_DEPARTMENTS])
         .order('employee_id', { ascending: true })
         .then(({ data, error }) => {
           setLoadingEngMembers(false);
@@ -100,7 +100,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     const proceed = window.confirm(
       "【エンジニアリング事業部 社員マスタ同期】\n\n" +
       "外部の社員管理ポータル（Employee Master）と照合し、\n" +
-      "部署が「エンジニアリング事業部」の社員のみを対象に氏名・メールアドレス・社員番号・アバター画像を同期します。\n\n" +
+      "部署が「エンジニアリング事業部」「エンジニアリング事業部（大阪）」の社員のみを対象に氏名・メールアドレス・社員番号・アバター画像を同期します。\n\n" +
       "※同期処理を開始してもよろしいですか？"
     );
     if (!proceed) return;
@@ -111,7 +111,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       const { data: profiles, error: profError } = await talkScriptSupabase
         .from('profiles')
         .select('display_name, email, employee_id, department, status, is_active')
-        .eq('department', 'エンジニアリング事業部');
+        .in('department', [...ENG_DEPARTMENTS]);
 
       if (profError) {
         throw new Error(`外部プロフィールの取得に失敗しました: ${profError.message}`);
@@ -268,6 +268,10 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   };
 
   // --- スタッフ管理操作 ---
+
+  // 拠点（東／西）はここでは持たず、エンジ名簿（Employee Master）の部署から決まる（App.tsx の fetchData）
+  const branchTitle = (st: Staff) =>
+    `${BRANCH_NAMES[resolveStaffBranch(st)]}（エンジ名簿の部署から自動。変えるときはエンジ名簿の部署を直す）`;
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -622,7 +626,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     placeholder="-- エンジニアリング事業部から社員を選択して自動セット --"
                     options={engMembers.map(m => ({
                       value: m.employee_id || '',
-                      label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''}`,
+                      label: `${m.display_name} ${m.employee_id ? `(${m.employee_id})` : ''} ${m.section ? `[${m.section}]` : ''} ${branchFromDepartment(m.department) === 'osaka' ? '［西］' : ''}`.trim(),
                     }))}
                   />
                 </div>
@@ -696,6 +700,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                 <thead>
                   <tr>
                     <th>氏名</th>
+                    <th style={{ width: '80px', textAlign: 'center' }}>拠点</th>
                     <th>メールアドレス</th>
                     <th style={{ width: '110px' }}>社員番号</th>
                     <th style={{ width: '130px' }}>デフォルトコース</th>
@@ -749,6 +754,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                               <span className="staff-name-text">{st.name}</span>
                             )}
                           </div>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <span
+                            className={`badge-branch is-${resolveStaffBranch(st)}`}
+                            title={branchTitle(st)}
+                          >
+                            {BRANCH_SHORT[resolveStaffBranch(st)]}
+                          </span>
                         </td>
                         <td>
                           {isEditing ? (

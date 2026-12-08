@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findScheduleStaff, findStaffByName, type Staff } from './types'
+import { findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -52,5 +52,25 @@ describe('findScheduleStaff', () => {
 
   it('担当の ID があればそれを使う', () => {
     expect(findScheduleStaff(roster, { staff_id: 22, staff_name: '清水', division: '委託' })?.id).toBe(22)
+  })
+})
+
+describe('名簿の拠点（東／西）', () => {
+  it('エンジ名簿の部署から決める（大阪が付けば西、それ以外のエンジニアリング事業部は東）', () => {
+    expect(branchFromDepartment('エンジニアリング事業部')).toBe('tokyo')
+    expect(branchFromDepartment('エンジニアリング事業部（大阪）')).toBe('osaka')
+    expect(branchFromDepartment('エンジニアリング事業部(大阪)')).toBe('osaka')
+  })
+
+  it('エンジニアリング事業部以外・空は判定しない', () => {
+    expect(branchFromDepartment('大阪支店お客さま儲かる営業部')).toBeUndefined()
+    expect(branchFromDepartment(null)).toBeUndefined()
+    expect(branchFromDepartment('')).toBeUndefined()
+  })
+
+  it('部署から付けた拠点を優先し、無ければ東（エンジ名簿に無いときは黒川さんだけ西）', () => {
+    expect(resolveStaffBranch({ id: 1, name: 'A', branch: 'osaka' })).toBe('osaka')
+    expect(resolveStaffBranch({ id: 2, name: 'B' })).toBe('tokyo')
+    expect(resolveStaffBranch({ id: 3, name: '黒川', email: 'h_kurokawa@fts.co.jp' })).toBe('osaka')
   })
 })
