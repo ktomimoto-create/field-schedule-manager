@@ -523,6 +523,7 @@ export const compareValuesWithEmptyLast = (
  *   1. キャンセル予定は最下部
  *   2. 未割当仮想空行（temp-unassigned）は最下部直前
  *   3. 第1ソートキー: コース（course）昇順（コース番号あり優先、空欄は末尾）
+ *      同じコースの中では担当者のいる予定を先にし、担当者ごとにまとめる
  *   4. 第2ソートキー: エリア（area）昇順（空欄は末尾）
  *   5. 第3ソートキー: 号機（unit_number）昇順（自然順ソート、空欄は末尾）
  *   6. タイブレーク: 指定時間（target_time / time_limit）昇順
@@ -547,6 +548,13 @@ export const compareSchedules = (a: Schedule, b: Schedule): number => {
   // 3. 第1キー: コース（course）昇順（空欄は末尾）
   const courseCmp = compareValuesWithEmptyLast(a.course, b.course, true);
   if (courseCmp !== 0) return courseCmp;
+
+  // 3b. 同じコース（コース空欄どうしを含む）の中では、担当者のいる予定を先にし、同じ担当者の予定をまとめる。
+  //     コースが空欄の担当者の予定が、委託や担当なしの予定の間にエリア順で散らばらないようにする
+  const aHasStaff = a.staff_id !== null && a.staff_id !== undefined;
+  const bHasStaff = b.staff_id !== null && b.staff_id !== undefined;
+  if (aHasStaff !== bHasStaff) return aHasStaff ? -1 : 1;
+  if (aHasStaff && bHasStaff && a.staff_id !== b.staff_id) return Number(a.staff_id) - Number(b.staff_id);
 
   // 4. 第2キー: エリア（area）昇順（空欄は末尾）
   const areaCmp = compareValuesWithEmptyLast(a.area, b.area, false);

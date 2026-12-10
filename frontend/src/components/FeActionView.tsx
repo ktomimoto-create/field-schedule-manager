@@ -173,7 +173,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
       return (
         <div className="fe-view">
           <div className="fe-notice">
-            このアカウントのメールアドレスが担当者の名簿（スタッフ）に登録されていないため、記録できません。
+            このアカウントのメールアドレスが担当者の名簿（メンバー）に登録されていないため、記録できません。
             右上の「お試しモード」にすると、担当者を選んで試せます。
           </div>
         </div>

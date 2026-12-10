@@ -272,7 +272,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     if (!draggedItem || draggedItem.id === targetSchedule.id) return;
 
     if (draggedItem.staff_id !== targetSchedule.staff_id) {
-      alert("他のスタッフの予定リストへ直接並び替えることはできません。");
+      alert("他のメンバーの予定リストへ直接並び替えることはできません。");
       return;
     }
 

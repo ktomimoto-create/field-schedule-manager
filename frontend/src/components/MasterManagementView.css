@@ -133,6 +133,7 @@
   font-weight: 600;
   padding: 0.35rem 0.6rem;
   border-bottom: 1px solid var(--border-glass);
+  white-space: nowrap;
 }
 
 .master-table td {
