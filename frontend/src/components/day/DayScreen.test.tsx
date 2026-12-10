@@ -88,13 +88,13 @@ describe('DayScreen', () => {
     await waitFor(() => expect(screen.queryByText('作業対応の報告')).toBeNull())
   })
 
-  it('スタッフ一覧に自分が無い現地対応者には、理由を出す', () => {
+  it('メンバー一覧に自分が無い現地対応者には、理由を出す', () => {
     render(<DayScreen {...base} role="staff" currentStaffId={null} />)
-    expect(screen.getByText(/スタッフ一覧にあなたのメールアドレスが無いため/)).toBeInTheDocument()
+    expect(screen.getByText(/メンバー一覧にあなたのメールアドレスが無いため/)).toBeInTheDocument()
     expect(screen.queryByText('A棟')).toBeNull()
   })
 
-  it('スタッフ登録の無い管理側の携帯は、最初から全員のカードを出し、目のアイコンは出さない', () => {
+  it('メンバー登録の無い管理側の携帯は、最初から全員のカードを出し、目のアイコンは出さない', () => {
     viewport.isMobile = true
     render(<DayScreen {...base} role="manager" currentStaffId={null} />)
     expect(screen.getByText('A棟')).toBeInTheDocument()

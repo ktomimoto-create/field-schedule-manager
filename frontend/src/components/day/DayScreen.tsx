@@ -146,7 +146,7 @@ export function DayScreen({ schedules, staff, role, currentStaffId, date, onDate
         {useGantt ? (
           <DayGanttView schedules={daySchedules} staff={staff} date={date} focusStaffId={focusStaffId} onOpen={onOpenEdit} feEvents={feEvents} />
         ) : !allMode && currentStaffId === null ? (
-          <p className="ac-empty">スタッフ一覧にあなたのメールアドレスが無いため、自分の予定を出せません。開発者に登録を頼んでください。</p>
+          <p className="ac-empty">メンバー一覧にあなたのメールアドレスが無いため、自分の予定を出せません。開発者に登録を頼んでください。</p>
         ) : (
           <ActionCardView
             schedules={scoped}

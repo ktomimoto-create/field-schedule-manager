@@ -145,7 +145,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
         .select('id, name, email, employee_code, default_course');
 
       if (staffError) {
-        throw new Error(`スタッフリストの取得に失敗しました: ${staffError.message}`);
+        throw new Error(`メンバーリストの取得に失敗しました: ${staffError.message}`);
       }
 
       let matchedCount = 0;
@@ -307,7 +307,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       ]);
 
       if (error) {
-        throw new Error(error.message || 'スタッフの追加に失敗しました。');
+        throw new Error(error.message || 'メンバーの追加に失敗しました。');
       }
 
       setNewStaffName('');
@@ -352,7 +352,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       }).eq('id', id);
 
       if (error) {
-        throw new Error(error.message || 'スタッフの更新に失敗しました。');
+        throw new Error(error.message || 'メンバーの更新に失敗しました。');
       }
 
       setEditingStaffId(null);
@@ -365,7 +365,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   };
 
   const handleDeleteStaff = async (id: number, name: string) => {
-    if (!window.confirm(`スタッフ「${name}」を完全に削除してもよろしいですか？`)) {
+    if (!window.confirm(`メンバー「${name}」を完全に削除してもよろしいですか？`)) {
       return;
     }
 
@@ -374,7 +374,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       const { error } = await supabase.from('staff').delete().eq('id', id);
 
       if (error) {
-        throw new Error(error.message || 'スタッフの削除に失敗しました。');
+        throw new Error(error.message || 'メンバーの削除に失敗しました。');
       }
 
       onRefresh();
@@ -545,7 +545,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
           onClick={() => setActiveSubTab('staff')}
         >
           <Users size={16} />
-          スタッフ設定
+          メンバー設定
         </button>
         <button
           className={`master-tab-btn ${activeSubTab === 'work_types' ? 'active' : ''}`}
@@ -576,9 +576,9 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
           <div className="master-section">
             <div className="master-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <h3>スタッフ（対応者）マスタ管理</h3>
+                <h3>メンバー（対応者）マスタ管理</h3>
                 <p className="helper-text">
-                  予定表や担当者選択ドロップダウンに表示されるスタッフ情報を管理します（連携元: エンジニアリング事業部）。
+                  予定表や担当者選択ドロップダウンに表示されるメンバー情報を管理します（連携元: エンジニアリング事業部）。
                 </p>
               </div>
               <button 
@@ -596,7 +596,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
 
             {/* 新規追加フォーム */}
             <form onSubmit={handleAddStaff} className="master-add-form card">
-              <h4>新規スタッフの登録</h4>
+              <h4>新規メンバーの登録</h4>
               <div className="form-grid">
                 <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--primary)', fontWeight: 600 }}>
@@ -745,7 +745,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th style={{ width: '80px', textAlign: 'center' }}>拠点</th>
                     <th>メールアドレス</th>
                     <th style={{ width: '110px' }}>社員番号</th>
-                    <th style={{ width: '130px' }}>デフォルトコース</th>
+                    <th style={{ width: '140px' }}>デフォルトコース</th>
                     <th style={{ width: '120px' }}>アクセス権限</th>
                     <th style={{ width: '100px' }}>状態</th>
                     <th style={{ width: '150px', textAlign: 'center' }}>アクション</th>
@@ -1206,7 +1206,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
               </h4>
               <p style={{ fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '1.5rem' }}>
                 データベース内のすべての予定データ（`schedules`）を完全に消去します。<br />
-                ※物件マスタ, スタッフマスタ, 予定項目マスタ, および変更履歴（監査ログ）は<strong>削除されません</strong>。<br />
+                ※物件マスタ, メンバーマスタ, 予定項目マスタ, および変更履歴（監査ログ）は<strong>削除されません</strong>。<br />
                 <strong>この操作は取り消せません。本番環境で実行する際は十分に注意してください。</strong>
               </p>
 

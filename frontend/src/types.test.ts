@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff } from './types'
+import { compareSchedules, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -77,5 +77,25 @@ describe('名簿の拠点（東／西）', () => {
     expect(resolveStaffBranch({ id: 1, name: 'A', branch: 'osaka' })).toBe('osaka')
     expect(resolveStaffBranch({ id: 2, name: 'B' })).toBe('tokyo')
     expect(resolveStaffBranch({ id: 3, name: '黒川', email: 'h_kurokawa@fts.co.jp' })).toBe('osaka')
+  })
+})
+
+describe('予定の並び（compareSchedules）', () => {
+  const row = (id: number, o: Partial<Schedule>): Schedule => ({ id, status: 'free', date: '2026-12-08', property_name: '', staff_id: null, course: null, area: null, unit_number: null, ...o } as Schedule)
+
+  it('コースが空欄でも、担当者のいる予定を委託より先にし、同じ担当者の予定をまとめる', () => {
+    const rows = [
+      row(1, { division: '委託', area: '三鷹市' }),
+      row(2, { staff_id: 27, area: '神奈川区' }),
+      row(3, { division: '委託', area: '世田谷区' }),
+      row(4, { staff_id: 27, area: '川崎区' }),
+      row(5, { staff_id: 27, area: '神奈川区' }),
+    ]
+    expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([2, 5, 4, 1, 3])
+  })
+
+  it('コースがある予定はコース順のまま', () => {
+    const rows = [row(1, { staff_id: 9, course: '3' }), row(2, { staff_id: 1, course: '10' }), row(3, { staff_id: 5, course: '1' })]
+    expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([3, 1, 2])
   })
 })
