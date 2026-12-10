@@ -71,9 +71,9 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
       <div className="lane-summary-line">{summary || '\u00a0'}</div>
       <div className="lane-place">
         {place ? (
-          <span className="lane-place-chip" title={placeToneTitle(place)}>
-            {/* \u4e38\u306e\u67a0\uff1d\u770c\u3001\u5857\u308a\uff1d\u65b9\u9762\uff08\u540c\u3058\u770c\u306e\u4e2d\u306e\u6fc3\u6de1\uff09 */}
-            <span className="lane-place-dot" style={{ background: place.fill, boxShadow: `0 0 0 1px ${place.ring}` }} aria-hidden="true" />
+          <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+            {/* \u4e38\u30fb\u67a0\u7dda\u30fb\u8584\u3044\u80cc\u666f\u306f\u770c\u306e\u8272\uff08\u770c\u3054\u3068\u306b 1 \u8272\uff09 */}
+            <span className="lane-place-dot" aria-hidden="true" />
             <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
           </span>
         ) : '\u00a0'}

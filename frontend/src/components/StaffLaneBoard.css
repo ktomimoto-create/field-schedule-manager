@@ -323,13 +323,14 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* 場所は 1 つのバッジ: 落ち着いた灰色に、県・方面を表す小さな丸（色は utils/placeTone.ts）。
-   区ごとに色を変えると多すぎるので、丸の枠＝県、塗り＝同じ県の中の方面（3〜4 段の濃淡）にする */
+/* 場所は 1 つのバッジ。色は県ごとに 1 色（utils/placeTone.ts から --place-color で渡す）で、丸・枠線・薄い背景をそろえる。
+   文字は県の色に本文の色を混ぜて、明るい表示でも暗い表示でも読めるようにする */
 .lane-place-chip {
+  --place-color: var(--text-secondary);
   gap: 5px;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--text-secondary) 10%, transparent);
-  border-color: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+  color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
+  background: color-mix(in srgb, var(--place-color) 12%, transparent);
+  border-color: color-mix(in srgb, var(--place-color) 70%, transparent);
   /* 長い市区町村名でもカードからはみ出さない（最悪でも省略記号） */
   flex-shrink: 1;
   min-width: 0;
@@ -339,6 +340,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  background: var(--place-color);
   flex-shrink: 0;
 }
 .lane-place-text {
