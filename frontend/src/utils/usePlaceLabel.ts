@@ -2,21 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Schedule } from '../types';
 import { fetchAddressesByUnit } from './geocode';
 import { resolveAddress } from './addressResolver';
+import { placeTone, type PlaceTone } from './placeTone';
 
-// カードの 4 行目「県別・エリア」。予定の県別が空のときは物件マスタの住所から出す（読むだけ）
+// カードの 4 行目「場所」。予定の県別・エリアが空のときは物件マスタの住所から出す（読むだけ）
 
-const PREF_LABEL: Record<string, string> = { '23': '23区', '都下': '東京都下', '東京': '東京都' };
-const prefLabel = (p: string) => {
-  const t = p.trim();
-  if (!t) return '';
-  if (PREF_LABEL[t]) return PREF_LABEL[t];
-  return /[都道府県]$/.test(t) ? t : `${t}県`;
-};
-// 同じ名前の区を見分ける印（中央区T・中央区C など）は画面では外す
-const areaLabel = (a: string) => a.trim().replace(/(区)[A-Z]$/, '$1');
-
-/** カードの県別・エリア（どちらも空のことがある）。画面ではそれぞれバッジにする */
-export type PlaceLabel = { pref: string; area: string };
+/** カードの場所（区・市の名前と、県・方面の丸の色）。県もエリアも分からなければ null */
+export type PlaceLabel = PlaceTone | null;
 
 export const usePlaceLabel = (schedules: Schedule[]) => {
   const [master, setMaster] = useState<Record<string, { prefecture: string; area: string }>>({});
@@ -41,8 +32,6 @@ export const usePlaceLabel = (schedules: Schedule[]) => {
 
   return (s: Schedule): PlaceLabel => {
     const m = master[(s.unit_number || '').trim()];
-    const pref = prefLabel((s.prefecture || '').trim() || m?.prefecture || '');
-    const area = areaLabel((s.area || '').trim() || m?.area || '');
-    return { pref, area };
+    return placeTone((s.prefecture || '').trim() || m?.prefecture || '', (s.area || '').trim() || m?.area || '');
   };
 };
