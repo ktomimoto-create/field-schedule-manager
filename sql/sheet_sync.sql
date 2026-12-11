@@ -76,7 +76,7 @@ as $$
   select translate(regexp_replace(coalesce(p, ''), '[\s　]+', '', 'g'), '﨑髙𠮷', '崎高吉')
 $$;
 
--- 対応者の名寄せ: 完全一致 → 空白・異体字をそろえて一致 → 接頭辞（FE/SF/FR）を除いた苗字の前方一致が 1 人だけ
+-- 対応者の名寄せ: 完全一致 → 空白・異体字をそろえて一致 → 苗字の一致が 1 人だけ（複数なら現役 → コース番号のある現役で 1 人に絞る）
 create or replace function public.fsm_resolve_staff(p_name text)
 returns bigint
 language plpgsql
@@ -90,6 +90,8 @@ declare
   v_cnt int;
   v_act_id bigint;
   v_act_cnt int;
+  v_crs_id bigint;
+  v_crs_cnt int;
 begin
   if v_norm = '' then return null; end if;
   select id into v_id from staff where trim(name) = trim(p_name) order by coalesce(is_active, 1) desc, id limit 1;
@@ -97,20 +99,27 @@ begin
   select id into v_id from staff where public.fsm_norm_name(name) = v_norm order by coalesce(is_active, 1) desc, id limit 1;
   if v_id is not null then return v_id; end if;
   -- 苗字だけ（「原」「塙」「佐藤」）: 2 文字以上は名前の先頭一致、1 文字は空白より前（苗字）の一致。
-  -- 複数に当たるときは現役（is_active=1）が 1 人に絞れたときだけ（原 拓平＝退職・原 悠介＝現役 → 原 悠介）。絞れなければ名前の文字だけで入れる
+  -- 複数に当たるときは現役（is_active=1）が 1 人に絞れたときだけ（原 拓平＝退職・原 悠介＝現役 → 原 悠介）。
+  -- 現役も複数なら、コース番号（担当者の並び順の番号）がある現役が 1 人に絞れたときだけ（佐藤 健文＝8・佐藤正治＝なし → 佐藤 健文。2026-12-10 富本さん）。
+  -- それでも絞れなければ名前の文字だけで入れる
   if char_length(v_norm) >= 2 then
-    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1)
-      into v_cnt, v_id, v_act_cnt, v_act_id from staff
+    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1),
+           count(*) filter (where coalesce(is_active, 1) = 1 and nullif(trim(coalesce(default_course, '')), '') is not null),
+           min(id) filter (where coalesce(is_active, 1) = 1 and nullif(trim(coalesce(default_course, '')), '') is not null)
+      into v_cnt, v_id, v_act_cnt, v_act_id, v_crs_cnt, v_crs_id from staff
       where public.fsm_norm_name(regexp_replace(name, '^(FE|SF|FR|FTS)', '', 'i')) like regexp_replace(v_norm, '^(FE|SF|FR|FTS)', '', 'i') || '%'
         and (upper(left(v_norm, 2)) not in ('FE', 'SF', 'FR') or upper(left(public.fsm_norm_name(name), 2)) = upper(left(v_norm, 2)));
   else
-    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1)
-      into v_cnt, v_id, v_act_cnt, v_act_id from staff
+    select count(*), min(id), count(*) filter (where coalesce(is_active, 1) = 1), min(id) filter (where coalesce(is_active, 1) = 1),
+           count(*) filter (where coalesce(is_active, 1) = 1 and nullif(trim(coalesce(default_course, '')), '') is not null),
+           min(id) filter (where coalesce(is_active, 1) = 1 and nullif(trim(coalesce(default_course, '')), '') is not null)
+      into v_cnt, v_id, v_act_cnt, v_act_id, v_crs_cnt, v_crs_id from staff
       where public.fsm_norm_name(split_part(regexp_replace(trim(name), '[\s　]+', ' ', 'g'), ' ', 1)) = v_norm
         and trim(name) ~ '[\s　]';
   end if;
   if v_cnt = 1 then return v_id; end if;
   if v_act_cnt = 1 then return v_act_id; end if;
+  if v_crs_cnt = 1 then return v_crs_id; end if;
   return null;
 end;
 $$;
