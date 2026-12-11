@@ -364,6 +364,24 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     }
   };
 
+  // スモール対象メンバーの切り替え（シートの取り込み ⇄ システムで入力）
+  const handleToggleSystemManaged = async (st: Staff, next: boolean) => {
+    const msg = next
+      ? `${st.name} さんを「システムで入力」にします。\nこの人の予定はシートから取り込まず、システムで管理します。よろしいですか？`
+      : `${st.name} さんの予定を、シートからの取り込みに戻します。よろしいですか？`;
+    if (!window.confirm(msg)) return;
+    setIsSubmitting(true);
+    try {
+      const { error } = await supabase.from('staff').update({ system_managed: next }).eq('id', st.id);
+      if (error) throw new Error(error.message);
+      onRefresh();
+    } catch (err: any) {
+      alert(`${err.message || '更新に失敗しました。'}\n（DB に system_managed の列が無いときは、sql/sheet_sync.sql を流してください）`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleDeleteStaff = async (id: number, name: string) => {
     if (!window.confirm(`メンバー「${name}」を完全に削除してもよろしいですか？`)) {
       return;
@@ -748,6 +766,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th style={{ width: '140px' }}>デフォルトコース</th>
                     <th style={{ width: '120px' }}>アクセス権限</th>
                     <th style={{ width: '100px' }}>状態</th>
+                    <th style={{ width: '110px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '150px', textAlign: 'center' }}>アクション</th>
                   </tr>
                 </thead>
@@ -885,6 +904,15 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                           ) : (
                             <span className="badge-inactive">無効</span>
                           )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={!!st.system_managed}
+                            disabled={isSubmitting}
+                            aria-label={`${st.name} さんをシステムで入力する`}
+                            onChange={(e) => handleToggleSystemManaged(st, e.target.checked)}
+                          />
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <div className="table-actions">

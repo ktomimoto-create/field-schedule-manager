@@ -52,6 +52,7 @@ export interface Staff {
   avatar_url?: string; // Microsoftアカウント等から流用するプロフィール画像URL
   employee_code?: string; // 社員番号
   branch?: Branch; // 所属拠点 (tokyo / osaka)
+  system_managed?: boolean; // スモール対象メンバー（予定をシステムで入力し、シートから取り込まない）
 }
 
 export type ScheduleStatus = 'free' | 'draft' | 'confirmed' | 'cancelled';
