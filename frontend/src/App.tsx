@@ -1998,6 +1998,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onLockSchedule={handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
+                    sheetSyncEnabled={currentBranch === 'tokyo'}
                   />
                 )}
                 {currentUserRole === 'developer' && activeTab === 'master_management' && (

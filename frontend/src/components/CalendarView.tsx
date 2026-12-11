@@ -272,6 +272,8 @@ interface CalendarViewProps {
   onLockSchedule?: (id: number | string, mode?: 'modal' | 'inline') => void;
   onUnlockSchedule?: () => void;
   zoomLevel?: number;
+  /** シート取り込みの名残・お知らせを出すか（取り込みは東京だけなので、東京の画面のときだけ true） */
+  sheetSyncEnabled?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -289,12 +291,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onLockSchedule,
   onUnlockSchedule,
   zoomLevel = 100,
+  sheetSyncEnabled = false,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
   const sheetFrom = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1 - 7));
   const sheetTo = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 7));
-  const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo);
+  const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo, sheetSyncEnabled);
 
   // 全文表示モード状態管理（物件名・作業内容・備考などのテキストを折り返して全表示）
   const [showFullText, setShowFullText] = useState<boolean>(() => {
@@ -2743,7 +2746,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             className="calendar-copy-overlay"
           />
 
-        <SheetNoticeBar notices={sheetNotices} onResolve={(id) => { void resolveSheetNotice(id); }} />
+        <SheetNoticeBar
+          notices={sheetNotices}
+          onResolve={(id) => {
+            resolveSheetNotice(id).catch(e => {
+              console.warn('お知らせの確認を記録できませんでした', e);
+              alert('確認の記録に失敗しました。時間をおいてもう一度お試しください。');
+            });
+          }}
+        />
         <div className={viewMode === 'card' ? 'month-layout' : 'weeks-plain'}>
         <div className={viewMode === 'card' ? 'month-weeks' : 'weeks-plain'}>
         {viewMode === 'card' && (
