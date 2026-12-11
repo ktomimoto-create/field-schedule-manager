@@ -1,0 +1,38 @@
+/* 名残の行: 予定表と同じ列で、行全体を灰色に塗る（シートの灰色の行と同じ見た目）。高さは表のほかの行と同じ */
+.day-calendar-table .sheet-remnant-row td.sheet-remnant-cell {
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+.day-calendar-table .sheet-remnant-row td.sheet-remnant-cell.is-note {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* お知らせの帯（色は index.css に定義済みの変数だけを使う） */
+.sheet-notice-bar {
+  margin: 0 0 8px;
+  border: 1px solid var(--border-cell);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+.sheet-notice-summary {
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  background: none;
+  border: none;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.sheet-notice-list { list-style: none; margin: 0; padding: 0 12px 8px; display: flex; flex-direction: column; gap: 6px; }
+.sheet-notice-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
+.sheet-notice-kind { flex: none; font-weight: 600; color: var(--primary); }
+.sheet-notice-kind.is-write_in_daily,
+.sheet-notice-kind.is-enter_in_system { color: var(--danger); }
+.sheet-notice-message { flex: 1; }
+.sheet-notice-resolve { flex: none; font-size: 12px; }

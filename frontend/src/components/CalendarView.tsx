@@ -7,6 +7,8 @@ import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
 import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
+import { useSheetSync } from '../hooks/useSheetSync';
+import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
 import './CalendarView.css';
 
 // ローカルタイムゾーン基準で YYYY-MM-DD 形式の日付文字列を生成する
@@ -289,6 +291,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   zoomLevel = 100,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
+  // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
+  const sheetFrom = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1 - 7));
+  const sheetTo = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 7));
+  const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo);
 
   // 全文表示モード状態管理（物件名・作業内容・備考などのテキストを折り返して全表示）
   const [showFullText, setShowFullText] = useState<boolean>(() => {
@@ -2737,6 +2743,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             className="calendar-copy-overlay"
           />
 
+        <SheetNoticeBar notices={sheetNotices} onResolve={(id) => { void resolveSheetNotice(id); }} />
         <div className={viewMode === 'card' ? 'month-layout' : 'weeks-plain'}>
         <div className={viewMode === 'card' ? 'month-weeks' : 'weeks-plain'}>
         {viewMode === 'card' && (
@@ -2820,8 +2827,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           });
 
 
-          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)
-          const maxRows = Math.max(...parsedDaysData.map(d => d.schedules.length), 32);
+          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）もいちばん下の行として数える
+          const maxRows = Math.max(...parsedDaysData.map((d, i) => d.schedules.length + (remnantsByDate[weekDays[i].dateStr]?.length ?? 0)), 32);
           
           const startDate = weekDays[0].date;
           const endDate = weekDays[6].date;
@@ -3392,6 +3399,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </thead>
                         <tbody>
                           {Array.from({ length: maxRows }).map((_, rowIndex) => {
+                            // いちばん下の行は名残（移動済み・キャンセル・戻し）。予定の行・空の行より下に、灰色で出す
+                            const dayRemnants = remnantsByDate[day.dateStr] ?? [];
+                            const remnantIndex = rowIndex - (maxRows - dayRemnants.length);
+                            if (remnantIndex >= 0) {
+                              return (
+                                <SheetRemnantRow
+                                  key={`remnant-${dayRemnants[remnantIndex].id}`}
+                                  item={dayRemnants[remnantIndex]}
+                                  fields={FIELD_ORDER as string[]}
+                                  cellClassName={isToday ? 'today-td' : ''}
+                                />
+                              );
+                            }
                             const schedule = daySchedules[rowIndex];
                             if (schedule) {
                               const staffMember = staff.find(st => st.id === schedule.staff_id);
