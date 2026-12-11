@@ -14,7 +14,7 @@ export { isInOffice };
 // 時間の指定を守る順に枠を押さえ、移動は訪問先の位置（号機 → 物件マスタの住所）からの距離で見積もり、昼休憩を入れる。
 
 export const DAY_START = 9 * 60;
-/** 昼休憩 60 分（12:00 以降、最初に手が空いたところで取る。移動を含めて最大 80 分） */
+/** 昼休憩 60 分。基本は 12:00〜13:00（その間に時刻指定の訪問があるときだけ、12:00 以降の最初の空きで取る。移動を含めて最大 80 分） */
 export const LUNCH_FROM = 12 * 60;
 /** 昼の前の訪問が終わったら、そのまま次の訪問先へ移動して、着いたら昼休憩（移動込み）。動き出すのは早くても 11:00 */
 export const LUNCH_MOVE_FROM = 11 * 60;
@@ -109,7 +109,10 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     const wm = workMinOf(x);
     for (let guard = 0; guard < 60; guard++) {
       const { visit, lunchAfter } = prevOf(t);
-      const need = Math.max(visit.to + leg(visit, x, pos), lunchAfter ? lunchAfter.to : -Infinity);
+      const mv = leg(visit, x, pos);
+      // 昼休憩をはさむとき: 昼の前に移動し終えられれば昼のあとすぐ、間に合わなければ昼のあとに移動してから
+      const afterLunch = !lunchAfter ? -Infinity : visit.to + mv <= lunchAfter.from ? lunchAfter.to : lunchAfter.to + mv;
+      const need = Math.max(visit.to + mv, afterLunch);
       if (t < need) {
         t = need;
         continue;
@@ -138,6 +141,10 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
   const isAm = (sl: ReturnType<typeof parseTimeSlot>) => sl?.kind === 'band' && sl.from < LUNCH_FROM;
   // ① 時刻指定
   withSlot.filter(w => w.slot?.kind === 'at').sort((a, b) => a.slot!.from - b.slot!.from).forEach(w => put(w.x, w.slot!.from));
+  // 昼休憩は 12:00〜13:00 を先に押さえる（その間に時刻指定の訪問が無いとき）。ほかの訪問は 12:00 をまたがず、昼の前か後に置く
+  const fixedLunch: [number, number] | null =
+    depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
+  if (fixedLunch) blocks.push({ s: null, from: fixedLunch[0], to: fixedLunch[1], pos: null, lunch: true });
   // ② AM
   withSlot.filter(w => isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
   // ③ PM
@@ -174,14 +181,14 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     group.forEach(x => done.add(x));
   }
 
-  // 時刻の早い順に並べ、昼休憩を入れる（12:00 以降、最初に 60 分空いたところ。空きが無ければその後の訪問を後ろへずらす）
+  // 時刻の早い順に並べ、昼休憩を入れる（12:00〜13:00 を押さえられなかった日だけ。12:00 以降、最初に 60 分空いたところ。空きが無ければその後の訪問を後ろへずらす）
   const chrono = withSlot.map(w => ({ ...w, start: startOf.get(w.x)! })).sort((a, b) => a.start - b.start || a.idx - b.idx);
   const legBetween = (prev: { x: Schedule } | null, x: Schedule) => {
     if (!prev) return fromBase(x);
     if (sameBuilding(prev.x, x) || isSameSite(posOf(prev.x), posOf(x))) return { min: 0, kind: 'same' as LegKind };
     return travelLeg(posOf(prev.x) ?? base, posOf(x), mode);
   };
-  let lunch: [number, number] | null = null;
+  let lunch: [number, number] | null = fixedLunch;
   // 昼休憩のあとの訪問を、時刻指定の訪問を避けながら前へ詰める（昼が移動込み 80 分を超えないように）
   const compactFrom = (i: number, pvStart: (typeof chrono)[number] | null, cursorStart: number) => {
     const fixedAt = chrono.filter(c => c.slot?.kind === 'at');
@@ -250,10 +257,12 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     const end = start + workMinOf(w.x);
     // 昼休憩をはさむ訪問: 前の訪問のあと移動 → 昼 → （余れば）待ち
     const lunchBetween = !!lunch && lunch[0] - lg.min >= prevEnd && lunch[1] <= start;
+    // 12:00〜13:00 の昼の前に移動し終えられないとき: 昼のあとに移動（時刻指定の訪問へは昼の中で動いて間に合わせる）
+    const lunchThenMove = !lunchBetween && !!fixedLunch && !!lunch && lunch[0] >= prevEnd && lunch[1] <= start;
     const moveAt = lunchBetween && lunch ? lunch[0] - lg.min : start - lg.min;
-    const waitFrom = lunchBetween && lunch ? lunch[1] : prevEnd;
+    const waitFrom = lunchBetween && lunch ? lunch[1] : lunchThenMove && lunch ? Math.min(lunch[1], moveAt) : prevEnd;
     const waitTo = lunchBetween ? start : moveAt;
-    const arrive = lunchBetween && lunch ? lunch[0] : waitFrom + lg.min;
+    const arrive = lunchBetween && lunch ? lunch[0] : lunchThenMove ? start : waitFrom + lg.min;
     const sl = w.slot;
     const late = !!sl && ((sl.kind === 'at' && arrive > sl.from && !sameAsPrev) || (sl.kind !== 'at' && end > sl.to));
     if (end > prevEnd) {
