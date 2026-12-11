@@ -480,6 +480,15 @@ begin
       foreach f in array v_keep_f loop
         v_new := jsonb_set(v_new, array[f], coalesce(v_sched->f, 'null'::jsonb));
       end loop;
+      -- シートに戻ってきた予定は、キャンセルのときに備考へ足した「（行動予定表に無いためキャンセル …）」を消す
+      -- （3 者比較の前に消すので、備考をアプリで直したとは扱わない）
+      if v_map.missing_since is not null and coalesce(v_sched->>'notes', '') like '%（行動予定表に無いためキャンセル %' then
+        v_sched := jsonb_set(v_sched, '{notes}', coalesce(to_jsonb(nullif(
+          regexp_replace(v_sched->>'notes', '\n?（行動予定表に無いためキャンセル [0-9/: ]+）', '', 'g'), '')), 'null'::jsonb));
+        if not p_dry_run then
+          update schedules set notes = v_sched->>'notes' where id = v_target;
+        end if;
+      end if;
       v_set := '{}'; v_conf := '{}';
       foreach f in array v_fields loop
         v_cur := v_sched->>f; v_old := v_map.synced->>f; v_nv := v_new->>f;
@@ -697,7 +706,9 @@ begin
                          else notes end,
             updated_by = 'シート取り込み', updated_at = v_now
           where id = v_map.schedule_id;
-        update fsm_sheet_rows set missing_since = v_now, source = p_source where schedule_id = v_map.schedule_id;
+        -- 取り込み元（source）は変えない。行動予定表を書きかけのうちに取り込まれて月間由来の予定がキャンセルになり、
+        -- あとで行動予定表に写されて戻ったとき、月間由来と分かれば「行動予定へ移行済み」（is_transferred = 1）にできる
+        update fsm_sheet_rows set missing_since = v_now where schedule_id = v_map.schedule_id;
       end if;
     end if;
   end loop;
