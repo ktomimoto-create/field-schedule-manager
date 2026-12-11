@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { countRemaining, isConsignment } from './remainingCount'
+import { makeSchedule } from '../test/factories'
+
+describe('countRemaining（本日の残件数）', () => {
+  const day = [
+    makeSchedule({ id: 1, division: 'FTS', work_type: '障害', result: '完了' }),
+    makeSchedule({ id: 2, division: 'FTS', work_type: '障害', result: null }),
+    makeSchedule({ id: 3, division: 'FTS', work_type: '障害', result: null, status: 'cancelled' }),
+    makeSchedule({ id: 4, division: '委託', work_type: '工事', result: null }),
+    makeSchedule({ id: 5, division: '委託', work_type: '依頼者承認済', result: '完了' }),
+    makeSchedule({ id: 6, division: null, work_type: '障害', result: null, status: 'cancelled' }),
+  ]
+
+  it('キャンセルは残件数にも「◯件中」にも数えない。委託は既定では数えない', () => {
+    expect(countRemaining(day, false)).toEqual({ remaining: 1, total: 2 })
+  })
+
+  it('委託を含めると、委託の未完了も残件数に入る', () => {
+    expect(countRemaining(day, true)).toEqual({ remaining: 2, total: 4 })
+  })
+
+  it('委託の見分け: 区分または種別が「委託」', () => {
+    expect(isConsignment({ division: '委託', work_type: '工事' })).toBe(true)
+    expect(isConsignment({ division: 'FTS', work_type: '委託' })).toBe(true)
+    expect(isConsignment({ division: 'FTS', work_type: '障害' })).toBe(false)
+  })
+})
