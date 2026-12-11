@@ -165,8 +165,14 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
       let prev: Blk | null = null;
       for (const x of group) {
         const t = findSlot(x, posOf(x), prev ? prev.to : earliest);
-        // 前の棟から歩いて着く時刻より 15 分以上あく（間にほかの訪問が挟まる）なら続けて回れていない
-        if (prev && t > prev.to + leg(prev, x, posOf(x)) + 15) together = false;
+        // 前の棟から歩いて着く時刻より 15 分以上あく（間にほかの訪問が挟まる）なら続けて回れていない。
+        // 間に昼休憩が入るだけなら続けて回れている（昼の前に着ければ昼のあとすぐ、着けなければ昼のあとに移動して）
+        if (prev) {
+          const mv = leg(prev, x, posOf(x));
+          const lb = blocks.find(b => b.lunch && b.from >= prev!.to && b.from < t);
+          const expect = !lb ? prev.to + mv : prev.to + mv <= lb.from ? lb.to : lb.to + mv;
+          if (t > expect + 15) together = false;
+        }
         put(x, t);
         firstStart = Math.min(firstStart, t);
         prev = blocks[blocks.length - 1];

@@ -89,6 +89,12 @@ describe('近い訪問は続けて回す', () => {
     const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
     expect(order.indexOf(4) - order.indexOf(2)).toBe(1)
   })
+  it('近い 2 件の間に 12:00〜13:00 の昼が入っても、午前から回し始める（昼のあとへまとめて回さない）', () => {
+    const { placed, lunch } = planStaffDay({ items: [visit(2), visit(4)], posOf: s => pos[Number(s.id)] ?? null, base: P.home, mode: 'transit' })
+    expect(lunch).toEqual([720, 780])
+    expect(placed.find(p => p.schedule.id === 2)!.start).toBeLessThan(720)
+    expect(placed.find(p => p.schedule.id === 4)!.start).toBe(780)
+  })
 })
 
 describe('layoutFromPlan（ガントの帯・段・移動）', () => {
