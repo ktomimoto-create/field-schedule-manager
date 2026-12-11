@@ -706,12 +706,50 @@ begin
 end;
 $$;
 
+-- 行動予定表ができた日（＝月間予定表を読まない日）に、月間予定表へ後から足された行を探して知らせる。schedules は変えない
+create or replace function public.fsm_check_monthly_locked(p_token text, p_date text, p_rows jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  r jsonb;
+  v_unit text;
+  v_cnt int := 0;
+begin
+  perform fsm_check_token(p_token);
+  if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
+    raise exception '日付の形が正しくありません: %', p_date using errcode = '22023';
+  end if;
+  for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
+    continue when coalesce(r->>'kind', 'row') <> 'row';
+    v_unit := coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name'));
+    continue when v_unit = '';
+    if not exists (
+      select 1 from schedules s
+      where s.date = p_date
+        and coalesce(nullif(fsm_norm_name(s.unit_number), ''), fsm_norm_name(s.property_name)) = v_unit
+    ) then
+      v_cnt := v_cnt + 1;
+      perform fsm_notice(p_date, 'write_in_daily', null,
+        format('%s の月間予定表に「%s %s（%s）」が後から書き足されています。行動予定表に書いてください',
+               p_date, coalesce(r->>'unit_number', ''), coalesce(r->>'property_name', ''), coalesce(r->>'staff_name', '')),
+        'write_in_daily|' || p_date || '|' || v_unit || '|' || fsm_norm_name(r->>'staff_name'));
+    end if;
+  end loop;
+  return jsonb_build_object('date', p_date, 'late_rows', v_cnt);
+end;
+$$;
+
 revoke all on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) from public;
 revoke all on function public.fsm_sync_error(text, text, text) from public;
 revoke all on function public.fsm_resolve_staff(text) from public, anon;
 grant execute on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) to anon, authenticated;
 grant execute on function public.fsm_sync_error(text, text, text) to anon, authenticated;
 grant execute on function public.fsm_resolve_staff(text) to authenticated;
+revoke all on function public.fsm_check_monthly_locked(text, text, jsonb) from public;
+grant execute on function public.fsm_check_monthly_locked(text, text, jsonb) to anon, authenticated;
 revoke all on function public.fsm_check_token(text) from public, anon, authenticated;
 revoke all on function public.fsm_notice(text, text, bigint, text, text) from public, anon, authenticated;
 revoke all on function public.fsm_resolve_notice(bigint) from public, anon;

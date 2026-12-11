@@ -234,3 +234,21 @@ test('今日の行が「完了」になると completed_at に「HH:MM」の文�
   assert.equal(p.result, '完了')
   assert.equal(p.completed_at, null)
 })
+
+test('行動予定表ができた日に月間予定表へ後から足された行だけを「行動予定表に書いてください」と知らせる', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  await syncDay(db, D, [row({ unit: '1001', property: '物件A', staff: '鈴木' })], { source: 'daily' })
+  const monthlyRows = [
+    row({ unit: '1001', property: '物件A', staff: '鈴木' }),       // 写し済み → 知らせない
+    row({ unit: '5005', property: '後から足した物件', staff: '鈴木' }), // 後から → 知らせる
+  ]
+  const call = () => db.query(`select fsm_check_monthly_locked($1, $2, $3::jsonb) as res`, ['test-token-for-pglite', D, JSON.stringify(monthlyRows)])
+  const res = (await call()).rows[0].res
+  assert.equal(res.late_rows, 1)
+  await call() // 2 回目でもお知らせは増えない
+  const notices = await openNotices(db, 'write_in_daily')
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].message, /後から足した物件/)
+  assert.equal((await schedulesOn(db, D)).length, 1)
+})
