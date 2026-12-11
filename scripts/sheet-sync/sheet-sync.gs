@@ -9,6 +9,8 @@
  *   3. dryRunToday() で今日・明日のシートを「試し」に流し、件数を確かめる（DB は変わらない）
  *   4. 件数に問題なければ startSchedule() で同期を始める（今日・明日のシートに変更時トリガーを付けるので、直すと数秒で反映。
  *      ほかに 5 分ごとの見回り）。行動予定表の編集権限がある会社のアカウント（fts.co.jp）で実行すること
+ *   5. 月間予定表: dryRunMonthly() で今月から 3 か月分を「試し」に流して件数を確かめる。startSchedule() で 10 分ごとの取り込みも始まる
+ *      （同じプロジェクトに month-parse.gs も貼ること）
  */
 
 var CONFIG = {
@@ -18,6 +20,13 @@ var CONFIG = {
   // マイドライブ「1．行動予定表」（中に 2026年/10月/1019 の形で日ごとのスプレッドシートがある）
   SCHEDULE_ROOT_FOLDER_ID: '1ygU3DA6EUeZc-G2of2kixGVAYBNSdFPO',
   TZ: 'Asia/Tokyo',
+  // 月間予定表（年ごとのファイル。名前は「2026　月間予定表」。ファイル ID は秘密ではない）
+  MONTHLY_FILE_IDS: {
+    2026: '1OTGDXa3rHkLyMZaTkeQLPOiPLcPMEQP5g2vawdrZ5mY',
+    2027: '1SU861sE1eJPU_i0AwyjV7k-fHe--RvloQIi_q1CqjVY',
+  },
+  // 月間予定表を今月から何か月分読むか
+  MONTHS_AHEAD: 3,
 };
 
 // 見出し（3 行目）の文字 → 送る項目。見出しの文字で列を探すので、列の並びが変わっても読める
@@ -71,9 +80,10 @@ function setup() {
 function startSchedule() {
   stopSchedule();
   ScriptApp.newTrigger('sync').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('syncMonthly').timeBased().everyMinutes(10).create();
   sync();
   var n = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'onSheetChange'; }).length;
-  Logger.log('同期を始めました。変更時トリガー ' + n + ' 件（今日・明日のシート）＋ 5 分ごとの見回り');
+  Logger.log('同期を始めました。変更時トリガー ' + n + ' 件（今日・明日のシート）＋ 5 分ごとの見回り ＋ 10 分ごとの月間予定表');
 }
 
 /** 同期を止める（変更時トリガーと見回りを全部消す） */
@@ -81,7 +91,7 @@ function stopSchedule() {
   var props = PropertiesService.getScriptProperties();
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var h = t.getHandlerFunction();
-    if (h === 'sync' || h === 'onSheetChange') {
+    if (h === 'sync' || h === 'onSheetChange' || h === 'syncMonthly') {
       props.deleteProperty('TRIG_' + t.getUniqueId());
       ScriptApp.deleteTrigger(t);
     }
@@ -253,6 +263,113 @@ function runDays_(days, dryRun) {
   Logger.log('名簿で見つからなかった名前: ' + Object.keys(unresolved).join('、'));
 }
 
+/* ---------------- 月間予定表 ---------------- */
+
+/**
+ * 月間予定表の今月から 3 か月分を取り込む（10 分ごと。夜 20 時〜翌 7 時は 30 分ごと）。
+ * 行動予定表の同期（sync・onSheetChange）が使うスクリプトの鍵（getScriptLock）は使わない:
+ * 月間は 1〜2 分かかるので、使うと行動予定表の変更時トリガーが待たされて取りこぼす。
+ * 月間どうしの重なりだけを別の鍵（getUserLock）で防ぐ。同じ日の月間・行動予定表が同時に送られても、DB の関数が日ごとに順番待ちにする。
+ */
+function syncMonthly() {
+  var now = new Date();
+  var hour = Number(Utilities.formatDate(now, CONFIG.TZ, 'H'));
+  var minute = Number(Utilities.formatDate(now, CONFIG.TZ, 'm'));
+  if ((hour < 7 || hour >= 20) && minute % 30 >= 10) return;
+  var lock = LockService.getUserLock();
+  if (!lock.tryLock(1000)) return; // 前の回がまだ動いている
+  try {
+    runMonthly_(false);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 月間予定表を「試し」で流す（DB は変わらない）。日ごとの件数を実行ログに出す */
+function dryRunMonthly() {
+  runMonthly_(true);
+}
+
+function runMonthly_(dryRun) {
+  var token = PropertiesService.getScriptProperties().getProperty('FSM_SHEET_SYNC_TOKEN');
+  if (!token) throw new Error('setup() を先に実行してください');
+  var now = new Date();
+  var today = Utilities.formatDate(now, CONFIG.TZ, 'yyyy-MM-dd');
+  var dailyNames = {}; // 'yyyy-M' → その月の行動予定表のファイル名（MMDD）の一覧
+  var total = { days: 0, locked: 0, inserted: 0, linked: 0, updated: 0, cancelled: 0, remnants: 0, handed_over: 0, late_rows: 0 };
+  Logger.log((dryRun ? '【試し】' : '【本番】') + '月間予定表 ' + CONFIG.MONTHS_AHEAD + ' か月分');
+  for (var i = 0; i < CONFIG.MONTHS_AHEAD; i++) {
+    var y = Number(Utilities.formatDate(now, CONFIG.TZ, 'yyyy'));
+    var m = Number(Utilities.formatDate(now, CONFIG.TZ, 'M')) + i;
+    while (m > 12) { m -= 12; y += 1; }
+    var days;
+    try {
+      days = readMonthTab_(y, m);
+    } catch (e) {
+      reportError_(token, y + '-' + pad2_(m) + '-01', e);
+      Logger.log(y + '年' + m + '月 読めませんでした: ' + e);
+      continue;
+    }
+    if (days === null) { Logger.log(y + '年' + m + '月 のファイルかタブがありません'); continue; }
+    Object.keys(days).sort().forEach(function (date) {
+      if (date < today) return;
+      var d = days[date];
+      total.days++;
+      try {
+        if (dailyExists_(date, dailyNames)) {
+          // 行動予定表ができた日: 月間は読まず、後から足された行だけを知らせる（試しでは何もしない）
+          total.locked++;
+          if (!dryRun) {
+            var lk = rpc_('fsm_check_monthly_locked', { p_token: token, p_date: date, p_rows: d.rows });
+            total.late_rows += lk.late_rows || 0;
+          }
+          return;
+        }
+        var res = rpc_('fsm_sync_sheet_day', {
+          p_token: token, p_date: date, p_rows: d.rows.concat(d.remnants), p_dry_run: dryRun, p_source: 'monthly',
+        });
+        ['inserted', 'linked', 'updated', 'cancelled', 'remnants', 'handed_over'].forEach(function (k) { total[k] += res[k] || 0; });
+        if (dryRun) {
+          Logger.log([date, '行 ' + res.sheet_rows, '追加 ' + res.inserted, '結び付け ' + res.linked, '更新 ' + res.updated,
+            'キャンセル ' + res.cancelled, '名残 ' + res.remnants, '引き継ぎ ' + res.handed_over].join('  '));
+        }
+      } catch (e) {
+        reportError_(token, date, e);
+        Logger.log(date + ' 失敗: ' + e);
+      }
+    });
+  }
+  Logger.log('合計: ' + JSON.stringify(total));
+}
+
+/** 月間予定表の「M月」のタブを読む。ファイルかタブが無ければ null */
+function readMonthTab_(year, month) {
+  var id = CONFIG.MONTHLY_FILE_IDS[year];
+  if (!id) return null;
+  var sheet = SpreadsheetApp.openById(id).getSheetByName(month + '月');
+  if (!sheet) return null;
+  return parseMonthGrid_(sheet.getDataRange().getDisplayValues(), year, month);
+}
+
+/** その日の行動予定表のファイル（1．行動予定表/YYYY年/M月/MMDD）があるか。月ごとに一覧を 1 回だけ読む（dayFile_ と同じ決まり） */
+function dailyExists_(date, cache) {
+  var y = Number(date.slice(0, 4));
+  var m = Number(date.slice(5, 7));
+  var k = y + '-' + m;
+  if (!cache[k]) {
+    cache[k] = {};
+    var folder = monthFolder_(y, m);
+    if (folder) {
+      var it = folder.getFiles();
+      while (it.hasNext()) {
+        var f = it.next();
+        if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) cache[k][f.getName()] = true;
+      }
+    }
+  }
+  return !!cache[k][date.slice(5, 7) + date.slice(8, 10)];
+}
+
 /* ---------------- 1 日分 ---------------- */
 
 /** その日のシートを読んで送る。シートが無ければ null。file を渡せば探し直さない */
@@ -269,7 +386,7 @@ function syncDay_(date, dryRun, file) {
     return null;
   }
   if (rows === null) return null; // まだシートが無い
-  var res = rpc_('fsm_sync_sheet_day', { p_token: token, p_date: day, p_rows: rows, p_dry_run: dryRun });
+  var res = rpc_('fsm_sync_sheet_day', { p_token: token, p_date: day, p_rows: rows, p_dry_run: dryRun, p_source: 'daily' });
   return res;
 }
 
