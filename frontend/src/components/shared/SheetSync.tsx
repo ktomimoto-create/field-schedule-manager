@@ -40,7 +40,10 @@ export function SheetNoticeBar({ notices, onResolve }: { notices: SheetNotice[];
             <li key={n.id} className="sheet-notice-item">
               <span className={`sheet-notice-kind is-${n.kind}`}>{KIND_LABEL[n.kind]}</span>
               <span className="sheet-notice-message">{n.message}</span>
-              <button type="button" className="sheet-notice-resolve" onClick={() => onResolve(n.id)}>確認した</button>
+              {/* シート記入待ちは、シートに書かれて取り込まれたときに自動で消える。手で消すとその予定がシート管理に戻れなくなるのでボタンを出さない */}
+              {n.kind !== 'sheet_entry_needed' && (
+                <button type="button" className="sheet-notice-resolve" onClick={() => onResolve(n.id)}>確認した</button>
+              )}
             </li>
           ))}
         </ul>

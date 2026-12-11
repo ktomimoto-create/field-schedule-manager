@@ -22,17 +22,18 @@ describe('SheetNoticeBar', () => {
     { id: 1, created_at: '2026-12-08T06:00:00Z', work_date: '2026-12-09', kind: 'write_in_daily', schedule_id: null, message: '後から書き足されています' },
     { id: 2, created_at: '2026-12-08T06:00:00Z', work_date: '2026-12-10', kind: 'sheet_entry_needed', schedule_id: 5, message: '物件Eをシートに書いてください' },
   ]
-  it('件数を出し、開くと中身と「確認した」ボタンを出す（シート記入待ちにも出す）', () => {
+  it('件数を出し、開くと中身と「確認した」ボタンを出す（シート記入待ちには出さない）', () => {
     const onResolve = vi.fn()
     render(<SheetNoticeBar notices={notices} onResolve={onResolve} />)
     fireEvent.click(screen.getByRole('button', { name: /シート取り込みのお知らせ 2 件/ }))
     expect(screen.getByText('後から書き足されています')).toBeInTheDocument()
+    expect(screen.getByText('物件Eをシートに書いてください')).toBeInTheDocument()
+    // シート記入待ちは、シートに書いて取り込まれたときに自動で消える。手で消すとシート管理に戻れなくなるのでボタンを出さない
     const buttons = screen.getAllByRole('button', { name: '確認した' })
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(1)
     fireEvent.click(buttons[0])
     expect(onResolve).toHaveBeenCalledWith(1)
-    fireEvent.click(buttons[1])
-    expect(onResolve).toHaveBeenCalledWith(2)
+    expect(onResolve).not.toHaveBeenCalledWith(2)
   })
   it('お知らせが無ければ何も出さない', () => {
     const { container } = render(<SheetNoticeBar notices={[]} onResolve={() => {}} />)
