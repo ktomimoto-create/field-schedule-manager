@@ -313,7 +313,7 @@ declare
   f text;
   v_cur text; v_old text; v_nv text;
   v_ins int := 0; v_link int := 0; v_upd int := 0; v_same int := 0; v_cf int := 0;
-  v_can int := 0; v_res int := 0; v_rmh int := 0;
+  v_can int := 0; v_res int := 0; v_rmh int := 0; v_refno int := 0;
   v_hand int := 0; v_sysown int := 0; v_moved int := 0;
   v_unres text[] := '{}';
   v_samples jsonb := '[]';
@@ -483,6 +483,8 @@ begin
       v_set := '{}'; v_conf := '{}';
       foreach f in array v_fields loop
         v_cur := v_sched->>f; v_old := v_map.synced->>f; v_nv := v_new->>f;
+        -- 取り込みが FC の依頼から補った依頼番号は、アプリで直した値として扱わない（あとでシートに番号が書かれたらシートを優先する）
+        if f = 'request_number' and v_cur is not distinct from (v_map.synced->>'_refno_auto') then v_cur := v_old; end if;
         if v_nv is distinct from v_old then
           if v_cur is not distinct from v_old or (f = 'status' and v_map.missing_since is not null) then
             v_set := v_set || jsonb_build_object(f, v_new->f);
@@ -548,6 +550,10 @@ begin
         end if;
         -- 食い違いの項目は「前回の値」を残す（次の取り込みでも食い違いとして出し続け、アプリかシートでそろうまで消さない）
         v_save := v_new || jsonb_build_object('_row', i);
+        -- 補った依頼番号の印は、シートの依頼番号が空のあいだ持ち越す
+        if v_new->>'request_number' is null and v_map.synced ? '_refno_auto' then
+          v_save := v_save || jsonb_build_object('_refno_auto', v_map.synced->'_refno_auto');
+        end if;
         foreach f in array v_conf loop
           v_save := jsonb_set(v_save, array[f], coalesce(v_map.synced->f, 'null'::jsonb));
         end loop;
@@ -706,17 +712,47 @@ begin
       from jsonb_array_elements(v_remnants) with ordinality as x(value, ord);
   end if;
 
+  -- シートに依頼番号が無い障害系の行（「追加」の行など）は、FC の依頼一覧（fc_requests）から号機で補う。
+  -- 予定日の 3 日前〜当日の依頼で、ほかの予定に使われていないものが 1 件に決まるときだけ入れる（2 件以上・0 件は空のまま）。
+  -- 同じ依頼に決まる予定が 2 つ以上あるときも入れない。アプリやシートで入っている番号は変えない
+  if not p_dry_run then
+    with blank as (
+      select s.id, s.unit_number
+      from schedules s
+      join fsm_sheet_rows m on m.schedule_id = s.id and m.kind = 'row' and m.missing_since is null
+      where s.date = p_date and coalesce(trim(s.request_number), '') = '' and coalesce(s.status, '') <> 'cancelled'
+        and s.work_type in ('障害', '2次', '依頼者承認済', '引取り') and coalesce(s.unit_number, '') <> ''
+    ), cand as (
+      select b.id, f.refno
+      from blank b
+      join fc_requests f on f.unit_number = b.unit_number
+      where f.request_date between to_char(p_date::date - 3, 'YYYY-MM-DD') and p_date
+        and not exists (select 1 from schedules o where o.request_number = f.refno and coalesce(o.status, '') <> 'cancelled')
+    ), one as (
+      select id, min(refno) as refno from cand group by id having count(*) = 1
+    ), pick as (
+      select o.id, o.refno from one o where (select count(*) from one o2 where o2.refno = o.refno) = 1
+    ), upd as (
+      update schedules s set request_number = p.refno, updated_by = 'シート取り込み', updated_at = v_now
+      from pick p where s.id = p.id
+      returning s.id, s.request_number
+    )
+    update fsm_sheet_rows m set synced = m.synced || jsonb_build_object('_refno_auto', u.request_number)
+    from upd u where m.schedule_id = u.id;
+    get diagnostics v_refno = row_count;
+  end if;
+
   insert into fsm_sync_runs (work_date, dry_run, sheet_rows, inserted, linked, updated, unchanged, conflicts, cancelled, restored,
                              removed_header, unresolved_staff, detail, source)
     values (p_date, p_dry_run, i, v_ins, v_link, v_upd, v_same, v_cf, v_can, v_res, v_rmh, v_unres,
-            jsonb_build_object('samples', v_samples, 'token', v_token_name, 'handed_over', v_hand, 'system_owned', v_sysown,
+            jsonb_build_object('samples', v_samples, 'token', v_token_name, 'refno_filled', v_refno, 'handed_over', v_hand, 'system_owned', v_sysown,
                                'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants)),
             p_source)
     returning id into v_run_id;
 
   return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'sheet_rows', i,
     'inserted', v_ins, 'linked', v_link, 'updated', v_upd, 'unchanged', v_same, 'conflicts', v_cf,
-    'cancelled', v_can, 'restored', v_res, 'removed_header', v_rmh, 'unresolved_staff', to_jsonb(v_unres),
+    'cancelled', v_can, 'restored', v_res, 'removed_header', v_rmh, 'refno_filled', v_refno, 'unresolved_staff', to_jsonb(v_unres),
     'handed_over', v_hand, 'system_owned', v_sysown, 'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants),
     'samples', v_samples, 'run_id', v_run_id);
 end;

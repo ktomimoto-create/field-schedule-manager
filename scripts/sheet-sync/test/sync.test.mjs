@@ -351,3 +351,24 @@ test('月間予定表の新しい予定の区分は対応者のコース番号�
   const rows = await schedulesOn(db, D)
   assert.deepEqual(rows.map(s => [s.unit_number, s.division]), [['8001', '委託'], ['8002', 'FTS'], ['8003', null]])
 })
+
+test('依頼番号が空の障害の行は、FC の依頼一覧から号機で 1 件に決まるときだけ補い、あとでシートに番号が書かれたらシートを優先する（PR #21）', async () => {
+  const db = await freshDb()
+  await addStaff(db, '佐藤 健文')
+  await db.exec(`insert into fc_requests values
+    ('26121000001','U1','2026-12-10'), ('26121000002','U2','2026-12-09'), ('26121000003','U2','2026-12-10'), ('26120100009','U3','2026-12-01')`)
+  const rows = (u1) => [
+    { ...row({ unit: 'U1', property: 'A1', staff: '佐藤' }), request_number: u1 },
+    { ...row({ unit: 'U2', property: 'A2', staff: '佐藤' }), request_number: '' },
+    { ...row({ unit: 'U3', property: 'A3', staff: '佐藤' }), request_number: '' },
+  ]
+  const r1 = await syncDay(db, '2026-12-11', rows(''))
+  assert.equal(r1.refno_filled, 1)
+  let s = await schedulesOn(db, '2026-12-11')
+  assert.deepEqual(s.map((x) => [x.unit_number, x.request_number]), [['U1', '26121000001'], ['U2', null], ['U3', null]])
+  const r2 = await syncDay(db, '2026-12-11', rows(''))
+  assert.equal(r2.conflicts, 0)
+  assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, '26121000001')
+  await syncDay(db, '2026-12-11', rows('99999999999'))
+  assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, '99999999999')
+})

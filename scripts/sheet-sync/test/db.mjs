@@ -56,6 +56,7 @@ async function baseDb() {
       disorder_type text, level text, level_3 text, sort_order integer,
       is_transferred integer not null default 0, created_by text, updated_by text, updated_at timestamptz
     );
+    create table public.fc_requests (refno text primary key, unit_number text not null, request_date text);
   `)
   return db
 }
