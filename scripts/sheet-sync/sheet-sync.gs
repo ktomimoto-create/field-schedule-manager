@@ -296,6 +296,8 @@ function runMonthly_(dryRun) {
   var now = new Date();
   var today = Utilities.formatDate(now, CONFIG.TZ, 'yyyy-MM-dd');
   var dailyNames = {}; // 'yyyy-M' → その月の行動予定表のファイル名（MMDD）の一覧
+  var failures = 0; // 続けて失敗した回数。3 回続いたら DB が落ちているとみて止める
+  var stopped = false;
   var total = { days: 0, locked: 0, inserted: 0, linked: 0, updated: 0, cancelled: 0, remnants: 0, handed_over: 0, late_rows: 0 };
   Logger.log((dryRun ? '【試し】' : '【本番】') + '月間予定表 ' + CONFIG.MONTHS_AHEAD + ' か月分');
   for (var i = 0; i < CONFIG.MONTHS_AHEAD; i++) {
@@ -312,22 +314,30 @@ function runMonthly_(dryRun) {
     }
     if (days === null) { Logger.log(y + '年' + m + '月 のファイルかタブがありません'); continue; }
     Object.keys(days).sort().forEach(function (date) {
-      if (date < today) return;
+      if (date < today || stopped) return;
       var d = days[date];
       total.days++;
       try {
-        if (dailyExists_(date, dailyNames)) {
+        var locked = dailyExists_(date, dailyNames);
+        var res = null;
+        if (!locked) {
+          res = rpc_('fsm_sync_sheet_day', {
+            p_token: token, p_date: date, p_rows: d.rows.concat(d.remnants), p_dry_run: dryRun, p_source: 'monthly',
+          });
+          // ファイルを見たあとに行動予定表が取り込まれた日は、DB が断る（locked）。ファイルがある日と同じ扱いにする
+          if (res && res.locked) locked = true;
+        }
+        if (locked) {
           // 行動予定表ができた日: 月間は読まず、後から足された行だけを知らせる（試しでは何もしない）
           total.locked++;
           if (!dryRun) {
             var lk = rpc_('fsm_check_monthly_locked', { p_token: token, p_date: date, p_rows: d.rows });
             total.late_rows += lk.late_rows || 0;
           }
+          failures = 0;
           return;
         }
-        var res = rpc_('fsm_sync_sheet_day', {
-          p_token: token, p_date: date, p_rows: d.rows.concat(d.remnants), p_dry_run: dryRun, p_source: 'monthly',
-        });
+        failures = 0;
         ['inserted', 'linked', 'updated', 'cancelled', 'remnants', 'handed_over'].forEach(function (k) { total[k] += res[k] || 0; });
         if (dryRun) {
           Logger.log([date, '行 ' + res.sheet_rows, '追加 ' + res.inserted, '結び付け ' + res.linked, '更新 ' + res.updated,
@@ -336,8 +346,14 @@ function runMonthly_(dryRun) {
       } catch (e) {
         reportError_(token, date, e);
         Logger.log(date + ' 失敗: ' + e);
+        failures++;
+        if (failures >= 3) {
+          stopped = true;
+          Logger.log('3 回続けて失敗したので、今回の月間予定表の取り込みを止めます（次の回にやり直し）');
+        }
       }
     });
+    if (stopped) break;
   }
   Logger.log('合計: ' + JSON.stringify(total));
 }
@@ -356,17 +372,24 @@ function dailyExists_(date, cache) {
   var y = Number(date.slice(0, 4));
   var m = Number(date.slice(5, 7));
   var k = y + '-' + m;
-  if (!cache[k]) {
-    cache[k] = {};
-    var folder = monthFolder_(y, m);
-    if (folder) {
-      var it = folder.getFiles();
-      while (it.hasNext()) {
-        var f = it.next();
-        if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) cache[k][f.getName()] = true;
+  if (!(k in cache)) {
+    // 読み終わってから入れる。途中で Drive が失敗したら、その月は「読めなかった」印（null）にして、その月の日は全部飛ばす
+    var names = {};
+    try {
+      var folder = monthFolder_(y, m);
+      if (folder) {
+        var it = folder.getFiles();
+        while (it.hasNext()) {
+          var f = it.next();
+          if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed()) names[f.getName()] = true;
+        }
       }
+      cache[k] = names;
+    } catch (e) {
+      cache[k] = null;
     }
   }
+  if (cache[k] === null) throw new Error('行動予定表のファイル一覧を読めなかったので、この月は取り込まない（' + k + '）');
   return !!cache[k][date.slice(5, 7) + date.slice(8, 10)];
 }
 

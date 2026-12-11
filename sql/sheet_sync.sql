@@ -332,6 +332,13 @@ begin
   if not p_dry_run then
     perform pg_advisory_xact_lock(hashtext('fsm_sync_sheet_day|' || p_date));
   end if;
+  -- 行動予定表ができた日は月間予定表から書かない（ファイルの有無を見たあとに行動予定表が取り込まれた場合の最後の砦。順番待ちのあとに見るので競合しない）
+  if p_source = 'monthly' and (
+    exists (select 1 from fsm_sheet_rows where work_date = p_date and source = 'daily')
+    or exists (select 1 from fsm_sync_runs where work_date = p_date and source = 'daily' and not dry_run and error is null)
+  ) then
+    return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'locked', true);
+  end if;
 
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
     v_kind := coalesce(r->>'kind', 'row');

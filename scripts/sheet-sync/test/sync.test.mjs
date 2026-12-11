@@ -252,3 +252,29 @@ test('行動予定表ができた日に月間予定表へ後から足された�
   assert.match(notices[0].message, /後から足した物件/)
   assert.equal((await schedulesOn(db, D)).length, 1)
 })
+
+test('行動予定表が取り込まれた日は、月間予定表の取り込みを DB が断り、何も書かない', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  await syncDay(db, D, [row({ unit: '1001', property: '物件A', staff: '鈴木' })], { source: 'daily' })
+  const count = async () => ({
+    s: (await schedulesOn(db, D)).length,
+    m: (await db.query(`select count(*)::int as n from fsm_sheet_rows where work_date = $1`, [D])).rows[0].n,
+    r: (await db.query(`select count(*)::int as n from fsm_sync_runs where work_date = $1`, [D])).rows[0].n,
+  })
+  const before = await count()
+  const res = await syncDay(db, D, [
+    row({ unit: '1001', property: '物件A', staff: '鈴木' }),
+    row({ unit: '9009', property: '月間だけの物件', staff: '鈴木' }),
+  ], { source: 'monthly' })
+  assert.equal(res.locked, true)
+  assert.deepEqual(await count(), before)
+})
+
+test('行動予定表が無い日の月間予定表の取り込みは今までどおり入る（locked が付かない）', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  const res = await syncDay(db, D, [row({ unit: '1001', property: '物件A', staff: '鈴木' })], { source: 'monthly' })
+  assert.equal(res.locked, undefined)
+  assert.equal(res.inserted, 1)
+})
