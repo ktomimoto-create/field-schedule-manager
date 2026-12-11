@@ -22,6 +22,11 @@
 .app-tooltip.is-above {
   transform: translate(-50%, -100%);
 }
+/* 画面より高い吹き出しは画面の中で切る */
+.app-tooltip {
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+}
 @keyframes app-tooltip-in {
   from { opacity: 0; }
   to { opacity: 1; }

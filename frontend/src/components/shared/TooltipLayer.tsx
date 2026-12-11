@@ -13,6 +13,9 @@ interface Tip {
   x: number;
   y: number;
   place: 'below' | 'above';
+  /** 乗せた要素の上端・下端（吹き出しが入らないときに上下を入れ替えるのに使う） */
+  top: number;
+  bottom: number;
 }
 
 const textOf = (el: HTMLElement): string => {
@@ -51,7 +54,7 @@ export default function TooltipLayer() {
         if (current.current !== el || !el.isConnected || isExpanded(el)) return;
         const r = el.getBoundingClientRect();
         const below = r.bottom + 8 + 40 < window.innerHeight;
-        setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom + 6 : r.top - 6, place: below ? 'below' : 'above' });
+        setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom + 6 : r.top - 6, place: below ? 'below' : 'above', top: r.top, bottom: r.bottom });
       }, DELAY_MS);
     };
     const onOut = (e: MouseEvent) => {
@@ -87,7 +90,8 @@ export default function TooltipLayer() {
     return () => window.clearInterval(t);
   }, [tip]);
 
-  // 画面の端からはみ出さないように横位置をそろえる（描画直後に実寸で直す。state は使わない）
+  // 画面の端からはみ出さないように位置をそろえる（描画直後に実寸で直す。state は使わない）
+  //   横: 左右の端に寄せる。縦: 複数行の吹き出しは 40px より高いので、下に入らなければ上へ、上にも入らなければ画面内に収める
   const boxRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -99,6 +103,20 @@ export default function TooltipLayer() {
     if (r.left < margin) dx = margin - r.left;
     else if (r.right > window.innerWidth - margin) dx = window.innerWidth - margin - r.right;
     box.style.marginLeft = `${dx}px`;
+
+    const h = r.height;
+    const vh = window.innerHeight;
+    const fitsBelow = tip.bottom + 6 + h <= vh - margin;
+    const fitsAbove = tip.top - 6 - h >= margin;
+    let place = tip.place;
+    if (place === 'below' && !fitsBelow && fitsAbove) place = 'above';
+    else if (place === 'above' && !fitsAbove && fitsBelow) place = 'below';
+    let top = place === 'below' ? tip.bottom + 6 : tip.top - 6 - h;
+    top = Math.max(margin, Math.min(top, vh - margin - h));
+    box.classList.remove('is-above', 'is-below');
+    box.classList.add(`is-${place}`);
+    box.style.top = `${top}px`;
+    box.style.transform = 'translateX(-50%)';
   }, [tip]);
 
   if (!tip) return null;

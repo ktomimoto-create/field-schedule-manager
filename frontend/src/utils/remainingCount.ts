@@ -17,3 +17,26 @@ export const countRemaining = (
   );
   return { remaining: target.filter(s => s.result !== '完了').length, total: target.length };
 };
+
+/** 予定表の区分のまとまり: FTS・委託・未定（キャンセル、または区分が空の行） */
+export type DivisionGroup = 'fts' | 'consign' | 'undecided';
+
+export const divisionGroupOf = (s: Pick<Schedule, 'division' | 'work_type' | 'status'>): DivisionGroup => {
+  if (s.status === 'cancelled' || !(s.division || '').trim() || (s.division || '').trim() === '未定') return 'undecided';
+  if (isConsignment(s)) return 'consign';
+  return 'fts';
+};
+
+/** 区分の絞り込み（'all' または 'fts+consign' のように + でつないだ組み合わせ） */
+export const DIVISION_FILTER_OPTIONS: { value: string; label: string }[] = [
+  { value: 'all', label: 'すべての区分' },
+  { value: 'fts', label: 'FTS' },
+  { value: 'consign', label: '委託' },
+  { value: 'undecided', label: '未定' },
+  { value: 'fts+consign', label: 'FTS＋委託' },
+  { value: 'fts+undecided', label: 'FTS＋未定' },
+  { value: 'consign+undecided', label: '委託＋未定' },
+];
+
+export const matchesDivisionFilter = (s: Pick<Schedule, 'division' | 'work_type' | 'status'>, filter: string): boolean =>
+  filter === 'all' || filter.split('+').includes(divisionGroupOf(s));
