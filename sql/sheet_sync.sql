@@ -147,6 +147,8 @@ declare
                            'staff_id','staff_name','area','prefecture','transport','co_worker','request_number','notes',
                            'disorder_type','level','level_3','course','status'];
   v_now timestamptz := now();
+  -- 完了の時刻は、アプリ・動態管理と同じ「14:30」の形（schedules.completed_at は文字の列）
+  v_hm text := to_char(now() at time zone 'Asia/Tokyo', 'FMHH24:MI');
   r jsonb;
   i int := 0;
   v_kind text;
@@ -330,8 +332,8 @@ begin
         -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない
         if v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then
           update schedules set result = '完了',
-            completed_at = case when completed_at is null and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
-                                then v_now else completed_at end
+            completed_at = case when coalesce(completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                                then v_hm else completed_at end
           where id = v_target and coalesce(result, '') = '';
         end if;
         -- シートの行の順（完了した行を上へ動かした など）を予定の並び順にする。
@@ -394,8 +396,8 @@ begin
           result = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
                         then '完了' else s.result end,
           completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
-                                   and s.completed_at is null and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
-                              then v_now else s.completed_at end,
+                                   and coalesce(s.completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                              then v_hm else s.completed_at end,
           is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
@@ -422,7 +424,7 @@ begin
               case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then '完了' else null end,
               -- 最初から「完了」で入る行（完了してから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
               case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了'
-                        and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_now else null end,
+                        and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_hm else null end,
               i, 1, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
       insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
