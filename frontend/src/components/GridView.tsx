@@ -16,7 +16,7 @@ import { progressOf, type Progress } from '../utils/scheduleDisplay';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
-import { countRemaining } from '../utils/remainingCount';
+import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
 import DatePicker from './shared/DatePicker';
 import './GridView.css';
 
@@ -288,6 +288,8 @@ export const GridView: React.FC<GridViewProps> = ({
   }, [initialMyScheduleOnly]);
   const [filterStaff, setFilterStaff] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  // 区分（FTS・委託・未定）の絞り込み。組み合わせは 1 つのプルダウンから選ぶ（バッジを増やさない）
+  const [filterDivision, setFilterDivision] = useState<string>('all');
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
   // 表示の切替: カード一覧（既定）/ 時間軸 / 表
@@ -411,6 +413,9 @@ export const GridView: React.FC<GridViewProps> = ({
       return false;
     }
     if (filterStatus !== 'all' && s.status !== filterStatus) {
+      return false;
+    }
+    if (!matchesDivisionFilter(s, filterDivision)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -1077,6 +1082,16 @@ export const GridView: React.FC<GridViewProps> = ({
                   { value: 'cancelled', label: 'キャンセル' },
                 ]}
                 aria-label="状況で絞り込み"
+              />
+            </div>
+
+            <div className="filter-item">
+              <Select
+                className="form-control filter-select"
+                value={filterDivision}
+                onChange={setFilterDivision}
+                options={DIVISION_FILTER_OPTIONS}
+                aria-label="区分で絞り込み"
               />
             </div>
 
