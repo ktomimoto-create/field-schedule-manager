@@ -1211,7 +1211,6 @@ export const GridView: React.FC<GridViewProps> = ({
               <StaffLaneBoard
                 schedules={sortedSchedules}
                 staff={staff}
-                planCtx={planCtx}
                 canEdit={isAdmin}
                 activeLocks={activeLocks}
                 onOpenEditModal={onOpenEditModal}

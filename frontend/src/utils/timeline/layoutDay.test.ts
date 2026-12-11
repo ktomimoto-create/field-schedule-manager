@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { layoutFromPlan } from './layoutDay'
-import { lunchSpan, planStaffDay } from '../dayPlan'
+import { planStaffDay } from '../dayPlan'
 import { MOVE_UNKNOWN_MIN } from '../route'
 import type { Schedule } from '../../types'
 import { makeSchedule } from '../../test/factories'
@@ -46,10 +46,11 @@ describe('planStaffDay（ガントと時間軸で共通の置き方）', () => {
     expect(placed[0].start).toBeGreaterThanOrEqual(780)
   })
 
-  it('午後まで続く日は 12:00 以降に昼休憩を入れる', () => {
+  it('午後まで続く日は 12:00〜13:00 に昼休憩を入れ、12:00 をまたぐ訪問は昼のあとへ回す', () => {
     const { lunch, placed } = plan([visit(1), visit(2), visit(3), visit(4)])
-    expect(lunch).not.toBeNull()
-    expect(lunch![0]).toBeGreaterThanOrEqual(720)
+    expect(lunch).toEqual([720, 780])
+    // 3 件目は 11:50 に 2 件目が終わり 12:00 までに着けないので、13:00 から移動して着いた時刻
+    expect(placed.find(p => p.schedule.id === 3)!.start).toBe(780 + M)
     // 昼休憩の間に訪問は置かない
     expect(placed.every(p => p.end <= lunch![0] || p.start >= lunch![1])).toBe(true)
   })
@@ -88,6 +89,12 @@ describe('近い訪問は続けて回す', () => {
     const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
     expect(order.indexOf(4) - order.indexOf(2)).toBe(1)
   })
+  it('近い 2 件の間に 12:00〜13:00 の昼が入っても、午前から回し始める（昼のあとへまとめて回さない）', () => {
+    const { placed, lunch } = planStaffDay({ items: [visit(2), visit(4)], posOf: s => pos[Number(s.id)] ?? null, base: P.home, mode: 'transit' })
+    expect(lunch).toEqual([720, 780])
+    expect(placed.find(p => p.schedule.id === 2)!.start).toBeLessThan(720)
+    expect(placed.find(p => p.schedule.id === 4)!.start).toBe(780)
+  })
 })
 
 describe('layoutFromPlan（ガントの帯・段・移動）', () => {
@@ -107,12 +114,19 @@ describe('layoutFromPlan（ガントの帯・段・移動）', () => {
     expect(gaps).toContainEqual({ from: 630 - M, to: 630, travel: { minutes: M, mode: 'train' } })
   })
 
-  it('昼をはさむときは、前の訪問のあとすぐ移動して着いたら昼（余った時間は昼のあとの待ち）', () => {
+  it('昼は 12:00〜13:00。前の訪問のあと、12:00 に着くように移動して昼', () => {
     const { gaps, waits, lunch } = layout([visit(1, { target_time: '10:00' }), visit(2, { target_time: '13:00' })])
-    const span = lunchSpan(M)
-    expect(gaps).toContainEqual({ from: 660, to: 660 + M, travel: { minutes: M, mode: 'train' } })
-    expect(lunch).toEqual([660 + M, 660 + span])
-    expect(waits).toContainEqual({ from: 660 + span, to: 780, target: '13:00' })
+    expect(lunch).toEqual([720, 780])
+    expect(gaps).toContainEqual({ from: 720 - M, to: 720, travel: { minutes: M, mode: 'train' } })
+    expect(waits.some(w => w.from >= 780 && w.to > w.from)).toBe(false)
+  })
+
+  it('12:00〜13:00 に時刻指定があるときは、今までどおり 12:00 以降の空きで昼', () => {
+    const { lunch } = layout([visit(1, { target_time: '10:00' }), visit(2, { target_time: '12:30' }), visit(3, { target_time: '16:00' })])
+    expect(lunch).not.toBeNull()
+    expect(lunch).not.toEqual([720, 780])
+    // 12:30〜13:30 の訪問とは重ならない
+    expect(lunch![1] <= 750 || lunch![0] >= 810).toBe(true)
   })
 
   it('移動を始めるまでの空きは待ちとして置き、移動の線につなぐ', () => {

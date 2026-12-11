@@ -4,7 +4,6 @@ import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progress } from '../utils/scheduleDisplay';
 import type { FeEvent } from '../utils/feEvents';
-import { planPersonDay, type DayPlanContext } from '../utils/dayPlan';
 import { StaffAvatar } from './ScheduleCards';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
@@ -91,8 +90,6 @@ type LockInfo = { userEmail: string; userName: string; startedAt: number; sessio
 interface Props {
   schedules: Schedule[];
   staff: Staff[];
-  /** 時間軸と同じ「時刻の指定を守る順」に並べるための材料（GridView が 1 つ持ち、時間軸と使い回す） */
-  planCtx: DayPlanContext;
   canEdit: boolean;
   activeLocks: Record<number, LockInfo>;
   onOpenEditModal: (s: Schedule) => void;
@@ -113,7 +110,7 @@ interface Lane {
 
 const NO_EVENTS: FeEvent[] = [];
 
-export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory }) => {
+export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory }) => {
   const [drag, setDrag] = useState<{ lane: string; id: number | string } | null>(null);
   const [overId, setOverId] = useState<number | string | null>(null);
   const placeOf = usePlaceLabel(schedules);
@@ -141,15 +138,12 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, planCtx, can
       map.get(key)!.items.push(s);
     }
     for (const l of map.values()) {
+      // 行動予定表の行の順（取り込みが sort_order に入れる。完了した行を上へ動かした順など）。アプリで並べ替えたらその順
       l.items.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
-      // 時間軸と同じ「時刻の指定を守る順」（実際に回る順）に並べ、番号もそろえる。切り替えてもカードの順番が入れ替わらない
-      const planned = [...planPersonDay(l.name, l.member, l.items, planCtx).placed].sort((a, b) => a.no - b.no).map(p => p.schedule);
-      const rest = l.items.filter(x => !planned.includes(x));
-      l.items = [...planned, ...rest];
     }
     // 社員（写真あり→なし、社員番号順）→ 委託 → 協力会社など → 担当未定
     return [...map.values()].sort(compareLanes(UNASSIGNED));
-  }, [schedules, staff, planCtx]);
+  }, [schedules, staff]);
 
   if (lanes.length === 0) return <div className="lane-empty">登録された予定はありません</div>;
 
