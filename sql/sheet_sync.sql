@@ -320,8 +320,13 @@ begin
         if v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then
           update schedules set result = '完了' where id = v_target and coalesce(result, '') = '';
         end if;
+        -- シートの行の順（完了した行を上へ動かした など）を予定の並び順にする。
+        -- シートで位置が変わっていなければ書かない（アプリで並べ替えた順を、15 分ごとの送り直しで戻さない）
+        if (v_map.synced->>'_row') is distinct from i::text then
+          update schedules set sort_order = i where id = v_target and sort_order is distinct from i;
+        end if;
         -- 食い違いの項目は「前回の値」を残す（次の取り込みでも食い違いとして出し続け、アプリかシートでそろうまで消さない）
-        v_save := v_new;
+        v_save := v_new || jsonb_build_object('_row', i);
         foreach f in array v_conf loop
           v_save := jsonb_set(v_save, array[f], coalesce(v_map.synced->f, 'null'::jsonb));
         end loop;
@@ -370,10 +375,11 @@ begin
           level = v_new->>'level', level_3 = v_new->>'level_3', course = coalesce(v_new->>'course', s.course),
           -- 状況は確定にする（シートの結果が「キャンセル」ならキャンセル）。アプリでキャンセルにした予定はキャンセルのまま
           status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
+          sort_order = i, -- シートの行の順
           is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
-          values (v_target, p_date, v_key, v_kind, v_new, v_now);
+          values (v_target, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now);
       end if;
       v_used := v_used || v_target;
       continue;
@@ -397,7 +403,7 @@ begin
               i, 1, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
       insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
-        values (v_new_id, p_date, v_key, v_kind, v_new, v_now);
+        values (v_new_id, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now);
       v_used := v_used || v_new_id;
     end if;
   end loop;
