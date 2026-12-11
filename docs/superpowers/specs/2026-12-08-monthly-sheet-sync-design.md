@@ -2,7 +2,7 @@
 
 - 作成: 2026-12-08（富本さんとの打合せをもとに。Claude Code）
 - 状態: 設計（承認済み・実装前）
-- 土台: 上田さんの `docs/sheet-sync-design.md`（日別の行動予定表の取り込み。`sql/sheet_sync.sql`・`scripts/sheet-sync/sheet-sync.gs`）。**`sql/sheet_sync.sql` は 2026-12-08 に本番へ適用済み**（main f0536f0 の版）。行動予定表の同期は上田さんが始める
+- 土台: 上田さんの `docs/sheet-sync-design.md`（日別の行動予定表の取り込み。`sql/sheet_sync.sql`・`scripts/sheet-sync/sheet-sync.gs`）。**`sql/sheet_sync.sql` は 2026-12-08 に本番へ適用済み**（main f0536f0。2026-12-11 に main 11a531a の版（PR #13〜#20）で流し直し済み の版）。行動予定表の同期は上田さんが始める
 - 進め方: Claude が `develop` で作り、上田さんに見てもらう。本番 SQL の実行と `main` への反映は富本さんの確認のあと
 
 ## 1. 目的

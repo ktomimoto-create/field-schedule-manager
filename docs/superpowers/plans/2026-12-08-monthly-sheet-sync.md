@@ -4,7 +4,7 @@
 
 **Goal:** 東京の「月間予定表」（今月から 3 か月分）と日別の「行動予定表」（今日・明日）を、Google Apps Script から本番 Supabase の `schedules` へ自動で取り込み、スモール対象メンバーの予定はシステム管理に切り替えられるようにする。
 
-**Architecture:** 上田さんの `sql/sheet_sync.sql`（トークンで確かめる `security definer` 関数 `fsm_sync_sheet_day`。**2026-12-08 に本番へ適用済み**、main f0536f0 の版）と `scripts/sheet-sync/sheet-sync.gs`（変更時トリガー＋5 分ごとの見回り）を広げる。SQL は本番に入っている表を作り直さず、同じファイルに「列・表・関数を足す」文を加えて、ファイルを丸ごと流し直せば本番が新しい形になるようにする。DB 側は「取り込み元（monthly/daily）」と「管理元（sheet/system）」を `fsm_sheet_rows` に持ち、名残（灰色の行）とお知らせを新しい表に入れる。Apps Script 側は月間予定表の 2 次元の値を日ごとの行に分ける純粋な関数を足し、日ごとに DB の関数を呼ぶ。アプリは担当者マスタの切り替え・名残の表示・お知らせの帯を足す。
+**Architecture:** 上田さんの `sql/sheet_sync.sql`（トークンで確かめる `security definer` 関数 `fsm_sync_sheet_day`。**2026-12-08 に本番へ適用、2026-12-11 に main 11a531a の版で流し直し済み**）と `scripts/sheet-sync/sheet-sync.gs`（変更時トリガー＋5 分ごとの見回り）を広げる。SQL は本番に入っている表を作り直さず、同じファイルに「列・表・関数を足す」文を加えて、ファイルを丸ごと流し直せば本番が新しい形になるようにする。DB 側は「取り込み元（monthly/daily）」と「管理元（sheet/system）」を `fsm_sheet_rows` に持ち、名残（灰色の行）とお知らせを新しい表に入れる。Apps Script 側は月間予定表の 2 次元の値を日ごとの行に分ける純粋な関数を足し、日ごとに DB の関数を呼ぶ。アプリは担当者マスタの切り替え・名残の表示・お知らせの帯を足す。
 
 **Tech Stack:** PostgreSQL（Supabase, plpgsql）、Google Apps Script（ES5 相当）、React 19 + TypeScript 6 + Vite 8 + Vitest、テストは Node 24 の `node --test` と PGlite（`@electric-sql/pglite` 0.6.x、WASM の Postgres）
 
@@ -22,11 +22,12 @@
 - 月間予定表のファイル ID: 2026 年 `1OTGDXa3rHkLyMZaTkeQLPOiPLcPMEQP5g2vawdrZ5mY`、2027 年 `1SU861sE1eJPU_i0AwyjV7k-fHe--RvloQIi_q1CqjVY`
 - 月間予定表は**今月から 3 か月分**を読む。過去の日付は読まない
 - 「フリー」の行は取り込まない（既存の自動の空き表示に任せる）
-- **`sql/sheet_sync.sql` は本番に適用済み（2026-12-08）。** 本番で何度流し直しても壊れないことが前提:
+- **`sql/sheet_sync.sql` は本番に適用済み（2026-12-08、2026-12-11 に main 11a531a で流し直し）。** 本番で何度流し直しても壊れないことが前提:
   - 既存の `create table if not exists` の中身は書き換えない（本番では作り直されないので効かない）。列は `alter table ... add column if not exists` で足す
   - ファイル全体を `begin;` 〜 `commit;` で囲み、途中で失敗したら何も変わらないようにする（関数の作り直しの間に Apps Script が呼んでも、古い関数か新しい関数のどちらかが必ず動く）
   - `fsm_sync_sheet_day` は**常に 1 つだけ**にする。引数が 4 つの古い版を `drop` してから 5 つの版を作る（両方あると、4 つの引数での呼び出しがどちらか決められずに失敗する）。今後この関数を直すときも、この 5 つの版だけを直す
   - 上田さんが dryRunToday の結果を見て `sql/sheet_sync.sql`・`sheet-sync.gs` を直すことがある。作業を始める前に `git fetch origin` で main を確かめ、新しければ develop に取り込んでから始める
+- 本番の `schedules.completed_at`・`started_at` は**文字の列**（「14:30」の形）。SQL で書くときは `to_char(now() at time zone 'Asia/Tokyo', 'FMHH24:MI')` を使い、日時（timestamptz）を入れない（PR #17 で日時を入れて、その日の取り込みが止まる不具合になった。#20 で直した）
 - `sheet-sync.gs` の上田さんの同期の仕組み（変更時トリガー `onSheetChange`・5 分ごとの見回り `sync`・`LockService`）は変えない。月間予定表の処理は足すだけにする
 
 ## File Structure
@@ -60,7 +61,7 @@
 - Create: `scripts/sheet-sync/package.json`
 - Create: `scripts/sheet-sync/test/db.mjs`
 - Create: `scripts/sheet-sync/test/sync.test.mjs`
-- Create: `scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`（本番に入っている版の写し）
+- Create: `scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-11.sql`（本番に入っている版の写し）
 - Modify: `.gitignore`（無ければ作る）
 
 **Interfaces:**
@@ -95,9 +96,9 @@ Expected: `added 1 package`（package-lock.json ができる。コミットに�
 
 - [ ] **Step 2: 本番に入っている版の写しを置き、下準備のファイルを作る**
 
-本番に入っている版（main f0536f0。2026-12-08 に富本さんが流したもの）をそのまま写す。以後このファイルは直さない:
+本番に入っている版（main 11a531a。2026-12-11 に富本さんが流し直したもの）をそのまま写す。以後このファイルは直さない:
 
-Run: `git show f0536f0:sql/sheet_sync.sql > scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`（PowerShell なら `git show f0536f0:sql/sheet_sync.sql | Out-File -Encoding utf8NoBOM scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql`。PowerShell 5.1 で `utf8NoBOM` が無ければ Git Bash で実行）
+Run: `git show 11a531a:sql/sheet_sync.sql > scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-11.sql`（PowerShell なら `git show 11a531a:sql/sheet_sync.sql | Out-File -Encoding utf8NoBOM scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-11.sql`。PowerShell 5.1 で `utf8NoBOM` が無ければ Git Bash で実行）
 
 `scripts/sheet-sync/test/db.mjs`:
 
@@ -110,8 +111,8 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
 const SQL = readFileSync(new URL('../../../sql/sheet_sync.sql', import.meta.url), 'utf8')
-// 2026-12-08 に本番へ流した版（main f0536f0）。本番に流し直したときに壊れないかを試すためだけに使う
-const APPLIED_SQL = readFileSync(new URL('./fixtures/sheet_sync_applied_2026-12-08.sql', import.meta.url), 'utf8')
+// 2026-12-11 に本番へ流し直した版（main 11a531a）。本番に流し直したときに壊れないかを試すためだけに使う
+const APPLIED_SQL = readFileSync(new URL('./fixtures/sheet_sync_applied_2026-12-11.sql', import.meta.url), 'utf8')
 export const TOKEN = 'test-token-for-pglite'
 
 /** 今の sql/sheet_sync.sql を流した DB */
@@ -156,7 +157,7 @@ async function baseDb() {
       date text not null, status text default 'confirmed', division text, type text, box text,
       unit_number text, property_name text, work_type text, description text, target_time text,
       time_limit text, staff_id bigint, staff_name text, area text, prefecture text, transport text,
-      co_worker text, request_number text, course text, result text, notes text,
+      co_worker text, request_number text, course text, result text, started_at text, completed_at text, notes text,
       disorder_type text, level text, level_3 text, sort_order integer,
       is_transferred integer not null default 0, created_by text, updated_by text, updated_at timestamptz
     );
@@ -222,7 +223,7 @@ Expected: PASS（1 件）。もし `create role` や `pgcrypto` で失敗した�
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .gitignore scripts/sheet-sync/package.json scripts/sheet-sync/package-lock.json scripts/sheet-sync/test/db.mjs scripts/sheet-sync/test/sync.test.mjs scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-08.sql
+git add .gitignore scripts/sheet-sync/package.json scripts/sheet-sync/package-lock.json scripts/sheet-sync/test/db.mjs scripts/sheet-sync/test/sync.test.mjs scripts/sheet-sync/test/fixtures/sheet_sync_applied_2026-12-11.sql
 git commit -m "test: シート取り込みの DB 関数を PGlite で試す土台を追加"
 ```
 
@@ -670,7 +671,7 @@ Expected: FAIL（`function fsm_sync_sheet_day(..., text) does not exist` など�
 
 - [ ] **Step 4: `fsm_sync_sheet_day` を置き換える**
 
-`sql/sheet_sync.sql` の `-- 取り込み本体。p_rows は...` のコメントから `create or replace function public.fsm_sync_sheet_day(...)` の `$$;` までを、次で丸ごと置き換える。上田さんの PR #11 の 1 行目の読み方（人とラベルの入れ替え・かっこの中の名簿の人・休暇のラベル・備考の note）はそのまま入れてある。足したのは、取り込み元・管理元・名残・日ごとの順番待ち:
+`sql/sheet_sync.sql` の `-- 取り込み本体。p_rows は...` のコメントから `create or replace function public.fsm_sync_sheet_day(...)` の `$$;` までを、次で丸ごと置き換える。上田さんの PR #11〜#20 の動き（1 行目の読み方・委託の行・苗字だけの対応者・状況の決め方・シートの行の順・完了の時刻「14:30」）はそのまま入れてある（2026-12-11 に main 11a531a の版へ合わせ直した）。足したのは、取り込み元・管理元・名残・日ごとの順番待ち:
 
 ```sql
 -- 取り込み本体。日ごとに 1 回呼ぶ。p_source = 'daily'（行動予定表）/ 'monthly'（月間予定表）
@@ -699,6 +700,8 @@ declare
                            'staff_id','staff_name','area','prefecture','transport','co_worker','request_number','notes',
                            'disorder_type','level','level_3','course','status'];
   v_now timestamptz := now();
+  -- 完了の時刻は、アプリ・動態管理と同じ「14:30」の形（schedules.completed_at は文字の列）
+  v_hm text := to_char(now() at time zone 'Asia/Tokyo', 'FMHH24:MI');
   r jsonb;
   i int := 0;
   v_kind text;
@@ -729,6 +732,7 @@ declare
   v_label text;
   v_note text;
   v_swap bigint;
+  v_keep boolean;
   v_wt text;
   v_new_id bigint;
   v_run_id bigint;
@@ -777,6 +781,12 @@ begin
     if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
+    -- 区分「委託」の行の対応者は委託先の人。FTS の FE と苗字が同じでも結び付けない（名簿の FE/FR/SF 付き・コース 90 番台の人だけ）
+    if v_kind = 'row' and trim(coalesce(r->>'division', '')) = '委託' and v_staff_id is not null
+       and not exists (select 1 from staff s where s.id = v_staff_id
+                         and (s.name ~* '^(FE|FR|SF)' or (case when s.default_course ~ '^\d+$' then s.default_course::int else 0 end) >= 90)) then
+      v_staff_id := null;
+    end if;
     select id, name, default_course, system_managed into v_staff from staff where id = v_staff_id;
     -- スモール対象メンバーの「予定の行」だけをシステム管理にする（休暇・社内予定はシートのまま）
     v_sys := v_kind = 'row' and coalesce(v_staff.system_managed, false);
@@ -809,6 +819,7 @@ begin
         'notes', nullif(r->>'notes', ''), 'disorder_type', nullif(r->>'disorder_type', ''),
         'level', nullif(r->>'level', ''), 'level_3', nullif(r->>'level_3', ''),
         'course', v_staff.default_course,
+        -- 状況は確定で入れる（2026-12-08 上田さん）。シートの結果が「キャンセル」ならキャンセル
         'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
@@ -864,7 +875,8 @@ begin
         if v_nv is distinct from v_old then
           if v_cur is not distinct from v_old or (f = 'status' and v_map.missing_since is not null) then
             v_set := v_set || jsonb_build_object(f, v_new->f);
-          elsif v_cur is distinct from v_nv then
+          elsif v_cur is distinct from v_nv and not (f = 'status' and v_nv <> 'cancelled') then
+            -- 状況でシートが決めるのはキャンセルだけ。アプリで仮・フリーにしたのは食い違いにしない
             v_conf := v_conf || f;
           end if;
         elsif f = 'status' and v_map.missing_since is not null and v_cur = 'cancelled' then
@@ -909,12 +921,22 @@ begin
         if p_source = 'daily' and v_map.source = 'monthly' then
           update schedules set is_transferred = 1 where id = v_target;
         end if;
-        -- シートの結果が「完了」で、アプリの結果が空なら入れる
+        -- シートの結果が「完了」で、アプリの結果が空なら入れる。
+        -- 完了の時刻はシートに無いので、取り込みが「完了」を初めて見た時刻（＝シートに完了と書いた時刻。数秒〜5 分の遅れ）にする。
+        -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない
         if v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then
-          update schedules set result = '完了' where id = v_target and coalesce(result, '') = '';
+          update schedules set result = '完了',
+            completed_at = case when coalesce(completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                                then v_hm else completed_at end
+          where id = v_target and coalesce(result, '') = '';
+        end if;
+        -- シートの行の順（完了した行を上へ動かした など）を予定の並び順にする。
+        -- シートで位置が変わっていなければ書かない（アプリで並べ替えた順を、15 分ごとの送り直しで戻さない）
+        if (v_map.synced->>'_row') is distinct from i::text then
+          update schedules set sort_order = i where id = v_target and sort_order is distinct from i;
         end if;
         -- 食い違いの項目は「前回の値」を残す（次の取り込みでも食い違いとして出し続け、アプリかシートでそろうまで消さない）
-        v_save := v_new;
+        v_save := v_new || jsonb_build_object('_row', i);
         foreach f in array v_conf loop
           v_save := jsonb_set(v_save, array[f], coalesce(v_map.synced->f, 'null'::jsonb));
         end loop;
@@ -941,13 +963,16 @@ begin
           and not exists (select 1 from fsm_sheet_rows m where m.schedule_id = s.id)
           and coalesce(nullif(fsm_norm_name(s.unit_number), ''), fsm_norm_name(s.property_name))
               = coalesce(nullif(fsm_norm_name(v_new->>'unit_number'), ''), fsm_norm_name(v_new->>'property_name'))
-          and (s.staff_id is not distinct from v_staff_id or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff))
+          and (s.staff_id is not distinct from v_staff_id or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff)
+               -- シートは苗字だけで名簿から 1 人に絞れない（「佐藤」）が、アプリでは「佐藤 健文」に決めてある予定
+               or (v_staff_id is null and v_raw_staff is not null and fsm_norm_name(s.staff_name) like fsm_norm_name(v_raw_staff) || '%'))
         order by s.is_transferred desc, s.id limit 1;
     else
       select s.id into v_target from schedules s
         where s.date = p_date and not (s.id = any(v_used)) and s.work_type = v_new->>'work_type'
           and not exists (select 1 from fsm_sheet_rows m where m.schedule_id = s.id)
-          and (s.staff_id is not distinct from v_staff_id and v_staff_id is not null or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff))
+          and (s.staff_id is not distinct from v_staff_id and v_staff_id is not null or fsm_norm_name(s.staff_name) = fsm_norm_name(v_raw_staff)
+               or (v_staff_id is null and v_raw_staff is not null and fsm_norm_name(s.staff_name) like fsm_norm_name(v_raw_staff) || '%'))
         order by s.id limit 1;
     end if;
     if v_target is not null then
@@ -966,19 +991,32 @@ begin
       v_link := v_link + 1;
       if not p_dry_run then
         -- 結び付けた予定は、前回の値＝今の値として登録し、シートの値で上書きする（シートの方が新しい前提）
+        select to_jsonb(s) into v_sched from schedules s where s.id = v_target;
+        -- シートの対応者が名簿で決まらないときは、アプリで決めてある対応者を残す（前回の値はシートの文字のままにするので、次からもアプリの値が残る）
+        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null;
         update schedules s set
           division = v_new->>'division', type = v_new->>'type', box = v_new->>'box', unit_number = v_new->>'unit_number',
           property_name = v_new->>'property_name', work_type = v_new->>'work_type', description = v_new->>'description',
-          target_time = v_new->>'target_time', staff_id = (v_new->>'staff_id')::bigint, staff_name = v_new->>'staff_name',
+          target_time = v_new->>'target_time',
+          staff_id = case when v_keep then s.staff_id else (v_new->>'staff_id')::bigint end,
+          staff_name = case when v_keep then s.staff_name else v_new->>'staff_name' end,
           area = v_new->>'area', prefecture = v_new->>'prefecture', transport = v_new->>'transport', co_worker = v_new->>'co_worker',
           request_number = v_new->>'request_number', notes = coalesce(v_new->>'notes', s.notes), disorder_type = v_new->>'disorder_type',
           level = v_new->>'level', level_3 = v_new->>'level_3', course = coalesce(v_new->>'course', s.course),
+          -- 状況は確定にする（シートの結果が「キャンセル」ならキャンセル）。アプリでキャンセルにした予定はキャンセルのまま
           status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
+          sort_order = i, -- シートの行の順
+          -- シートの結果が「完了」で、アプリの結果が空なら入れる（完了の時刻は取り込み済みの行と同じ決め方）
+          result = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
+                        then '完了' else s.result end,
+          completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
+                                   and coalesce(s.completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                              then v_hm else s.completed_at end,
           is_transferred = case when p_source = 'daily' then 1 else s.is_transferred end,
           updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at, source, owner)
-          values (v_target, p_date, v_key, v_kind, v_new, v_now, p_source, 'sheet');
+          values (v_target, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now, p_source, 'sheet');
         update fsm_sheet_notices set resolved_at = v_now
           where schedule_id = v_target and kind = 'sheet_entry_needed' and resolved_at is null;
       end if;
@@ -994,17 +1032,20 @@ begin
     if not p_dry_run then
       insert into schedules (status, division, type, box, unit_number, property_name, work_type, description, target_time, date,
                              staff_id, staff_name, area, prefecture, transport, co_worker, request_number, course, notes,
-                             disorder_type, level, level_3, result, sort_order, is_transferred, created_by, updated_by)
+                             disorder_type, level, level_3, result, completed_at, sort_order, is_transferred, created_by, updated_by)
       values (v_new->>'status', v_new->>'division', v_new->>'type', v_new->>'box', v_new->>'unit_number', v_new->>'property_name',
               v_new->>'work_type', v_new->>'description', v_new->>'target_time', p_date,
               (v_new->>'staff_id')::bigint, v_new->>'staff_name', v_new->>'area', v_new->>'prefecture', v_new->>'transport',
               v_new->>'co_worker', v_new->>'request_number', v_new->>'course', v_new->>'notes',
               v_new->>'disorder_type', v_new->>'level', v_new->>'level_3',
               case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then '完了' else null end,
+              -- 最初から「完了」で入る行（完了してから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
+              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了'
+                        and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_hm else null end,
               i, case when p_source = 'daily' then 1 else 0 end, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
       insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at, source, owner)
-        values (v_new_id, p_date, v_key, v_kind, v_new, v_now, p_source, case when v_sys then 'system' else 'sheet' end);
+        values (v_new_id, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now, p_source, case when v_sys then 'system' else 'sheet' end);
       if v_sys then
         perform fsm_notice(p_date, 'enter_in_system', v_new_id,
           format('%s %s（%s さん）はシステムで入力する予定です。システムに引き継ぎました。シートには書かないでください',
