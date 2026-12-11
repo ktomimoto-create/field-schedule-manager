@@ -72,9 +72,9 @@ export async function schedulesOn(db, date) {
   return res.rows
 }
 
-export async function syncDay(db, date, rows, { dryRun = false } = {}) {
-  const res = await db.query(`select fsm_sync_sheet_day($1, $2, $3::jsonb, $4) as res`,
-    [TOKEN, date, JSON.stringify(rows), dryRun])
+export async function syncDay(db, date, rows, { dryRun = false, source = 'daily' } = {}) {
+  const res = await db.query(`select fsm_sync_sheet_day($1, $2, $3::jsonb, $4, $5) as res`,
+    [TOKEN, date, JSON.stringify(rows), dryRun, source])
   return res.rows[0].res
 }
 

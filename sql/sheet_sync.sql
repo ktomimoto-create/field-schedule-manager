@@ -257,17 +257,20 @@ begin
 end;
 $$;
 
--- 取り込み本体。p_rows はシートの行（上から順）と 1 行目の休暇・社内予定:
+-- 取り込み本体。日ごとに 1 回呼ぶ。p_source = 'daily'（行動予定表）/ 'monthly'（月間予定表）
+-- p_rows はシートの行（上から順）:
 --   行:   {"kind":"row","division","type","box","unit_number","property_name","work_type","description","target_time",
 --          "staff_name","area","prefecture","transport","co_worker","request_number","result","notes","disorder_type","level","level_3"}
---   1行目: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time","note"}
---          note はかっこ書きのうち時刻でないもの（「15時帰社」「13:00までに国際展示場」など）。備考に入れる
--- 返り値: 件数のまとめ（試しのときも同じ形。試しでは schedules を変えない）
+--   休暇・社内予定: {"kind":"header","label":"休暇"|"健康診断"|…,"staff_name","target_time","note"}（note はかっこ書きのうち時刻でないもの。備考に入れる）
+--   名残（月間の灰色の行）: {"kind":"remnant","label":"移動済み"|"キャンセル"|"戻し","moved_to","unit_number","property_name","work_type","staff_name"}
+-- 返り値: 件数のまとめ（試しのときも同じ形。試しでは schedules・名残・お知らせを変えない）
+drop function if exists public.fsm_sync_sheet_day(text, text, jsonb, boolean);
 create or replace function public.fsm_sync_sheet_day(
   p_token text,
   p_date text,
   p_rows jsonb,
-  p_dry_run boolean default false
+  p_dry_run boolean default false,
+  p_source text default 'daily'
 )
 returns jsonb
 language plpgsql
@@ -288,6 +291,7 @@ declare
   v_raw_staff text;
   v_staff_id bigint;
   v_staff record;
+  v_sys boolean;
   v_base text;
   v_key text;
   v_seen_keys text[] := '{}';
@@ -304,8 +308,10 @@ declare
   v_cur text; v_old text; v_nv text;
   v_ins int := 0; v_link int := 0; v_upd int := 0; v_same int := 0; v_cf int := 0;
   v_can int := 0; v_res int := 0; v_rmh int := 0;
+  v_hand int := 0; v_sysown int := 0; v_moved int := 0;
   v_unres text[] := '{}';
   v_samples jsonb := '[]';
+  v_remnants jsonb := '[]';
   v_label text;
   v_note text;
   v_swap bigint;
@@ -313,22 +319,31 @@ declare
   v_wt text;
   v_new_id bigint;
   v_run_id bigint;
+  v_reclaim boolean;
 begin
-  select name into v_token_name from fsm_ingest_tokens
-    where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex');
-  if v_token_name is null then
-    raise exception 'トークンが正しくありません' using errcode = '42501';
-  end if;
+  v_token_name := fsm_check_token(p_token);
   if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
     raise exception '日付の形が正しくありません: %', p_date using errcode = '22023';
   end if;
-  update fsm_ingest_tokens set last_used_at = v_now where name = v_token_name;
+  if p_source not in ('monthly', 'daily') then
+    raise exception '取り込み元が正しくありません: %', p_source using errcode = '22023';
+  end if;
+  -- 同じ日を月間予定表と行動予定表の取り込みが同時に扱うと二重に入るので、日ごとに順番待ちにする（終わると自動で外れる）
+  if not p_dry_run then
+    perform pg_advisory_xact_lock(hashtext('fsm_sync_sheet_day|' || p_date));
+  end if;
 
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
-    i := i + 1;
     v_kind := coalesce(r->>'kind', 'row');
+    -- 名残は予定ではないので、あとでまとめて入れ替える
+    if v_kind = 'remnant' then
+      v_remnants := v_remnants || jsonb_build_array(r);
+      continue;
+    end if;
+    i := i + 1;
     v_raw_staff := nullif(trim(coalesce(r->>'staff_name', '')), '');
     v_staff_id := case when v_raw_staff is null then null else fsm_resolve_staff(v_raw_staff) end;
+    -- 1 行目の読み方（上田さんの PR #11 のまま）
     v_label := coalesce(r->>'label', '');
     v_note := nullif(trim(coalesce(r->>'note', '')), '');
     if v_kind = 'header' and v_staff_id is null then
@@ -355,9 +370,11 @@ begin
                          and (s.name ~* '^(FE|FR|SF)' or (case when s.default_course ~ '^\d+$' then s.default_course::int else 0 end) >= 90)) then
       v_staff_id := null;
     end if;
-    select id, name, default_course into v_staff from staff where id = v_staff_id;
+    select id, name, default_course, system_managed into v_staff from staff where id = v_staff_id;
+    -- スモール対象メンバーの「予定の行」だけをシステム管理にする（休暇・社内予定はシートのまま）
+    v_sys := v_kind = 'row' and coalesce(v_staff.system_managed, false);
 
-    -- シートの値 → 予定の値
+    -- シートの値 → 予定の値（上田さんの既存のまま）
     if v_kind = 'header' then
       v_wt := case when v_label in ('休暇', '公休', '有休', '有給', '有給休暇') then '休暇' else '社内' end;
       v_new := jsonb_build_object(
@@ -395,13 +412,13 @@ begin
 
     -- 1) 前回と同じ鍵
     v_target := null;
-    select m.schedule_id, m.synced, m.missing_since into v_map
+    select m.schedule_id, m.synced, m.missing_since, m.owner, m.source into v_map
       from fsm_sheet_rows m where m.work_date = p_date and m.row_key = v_key and not (m.schedule_id = any(v_used)) limit 1;
     if found then v_target := v_map.schedule_id; end if;
 
     -- 2) 鍵は違うが、同じ日・同じ号機（無ければ物件名）で、今回まだ見えていない取り込み済みの行（対応者・時間を変えた行）
     if v_target is null and v_kind = 'row' then
-      select m.schedule_id, m.synced, m.missing_since into v_map
+      select m.schedule_id, m.synced, m.missing_since, m.owner, m.source into v_map
         from fsm_sheet_rows m join schedules s on s.id = m.schedule_id
         where m.work_date = p_date and m.kind = 'row' and not (m.schedule_id = any(v_used))
           and not exists (select 1 from unnest(v_seen_keys) k where k = m.row_key)
@@ -412,6 +429,27 @@ begin
     end if;
 
     if v_target is not null then
+      -- システム管理の予定: シートの変更は反映しない。
+      -- ただし「シート記入待ち」（アプリで対象外の人に振り替えた）なら、シート管理に戻して続ける
+      if v_map.owner = 'system' then
+        v_reclaim := not v_sys and exists (
+          select 1 from fsm_sheet_notices n
+          where n.schedule_id = v_target and n.kind = 'sheet_entry_needed' and n.resolved_at is null);
+        if not v_reclaim then
+          v_sysown := v_sysown + 1;
+          if not p_dry_run then
+            update fsm_sheet_rows set row_key = v_key, last_seen_at = v_now where schedule_id = v_target;
+          end if;
+          v_used := v_used || v_target;
+          continue;
+        end if;
+        if not p_dry_run then
+          update fsm_sheet_rows set owner = 'sheet' where schedule_id = v_target;
+          update fsm_sheet_notices set resolved_at = v_now
+            where schedule_id = v_target and kind = 'sheet_entry_needed' and resolved_at is null;
+        end if;
+      end if;
+
       -- 3 者比較: 前回の値のまま → シートの値で更新 / アプリで直されている → 残す（両方変わったら食い違い）
       select to_jsonb(s) into v_sched from schedules s where s.id = v_target;
       v_set := '{}'; v_conf := '{}';
@@ -433,6 +471,8 @@ begin
         if v_set <> '{}'::jsonb then v_upd := v_upd + 1; end if;
         if cardinality(v_conf) > 0 then v_cf := v_cf + 1; end if;
       end if;
+      if p_source = 'daily' and v_map.source = 'monthly' then v_moved := v_moved + 1; end if;
+      if v_sys and v_map.owner = 'sheet' then v_hand := v_hand + 1; end if;
       if not p_dry_run then
         if v_set <> '{}'::jsonb then
           update schedules s set
@@ -460,6 +500,10 @@ begin
             updated_by = 'シート取り込み', updated_at = v_now
           where s.id = v_target;
         end if;
+        -- 月間から入れた予定が行動予定表に載った → 行動予定へ移行済みにする
+        if p_source = 'daily' and v_map.source = 'monthly' then
+          update schedules set is_transferred = 1 where id = v_target;
+        end if;
         -- シートの結果が「完了」で、アプリの結果が空なら入れる。
         -- 完了の時刻はシートに無いので、取り込みが「完了」を初めて見た時刻（＝シートに完了と書いた時刻。数秒〜5 分の遅れ）にする。
         -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない
@@ -479,14 +523,22 @@ begin
         foreach f in array v_conf loop
           v_save := jsonb_set(v_save, array[f], coalesce(v_map.synced->f, 'null'::jsonb));
         end loop;
-        update fsm_sheet_rows set row_key = v_key, synced = v_save, missing_since = null, conflicts = v_conf, last_seen_at = v_now
+        update fsm_sheet_rows set row_key = v_key, synced = v_save, missing_since = null, conflicts = v_conf, last_seen_at = v_now,
+            source = p_source, owner = case when v_sys then 'system' else owner end
           where schedule_id = v_target;
+        -- シートで対象メンバーに振り替えた → システム管理に引き継いだと知らせる
+        if v_sys and v_map.owner = 'sheet' then
+          perform fsm_notice(p_date, 'handed_over', v_target,
+            format('%s %s は %s さんの予定になったため、システムで管理します（シートの行は消してかまいません）',
+                   p_date, v_new->>'property_name', v_new->>'staff_name'),
+            'handed_over|' || v_target);
+        end if;
       end if;
       v_used := v_used || v_target;
       continue;
     end if;
 
-    -- 3) まだ取り込みと結び付いていない既存の予定（手で取り込んだ行）: 同じ日・同じ号機（物件名）・同じ対応者 → 結び付ける
+    -- 3) まだ取り込みと結び付いていない既存の予定（手で取り込んだ行・アプリで作った行）: 同じ日・同じ号機（物件名）・同じ対応者
     v_target := null;
     if v_kind = 'row' then
       select s.id into v_target from schedules s
@@ -507,6 +559,18 @@ begin
         order by s.id limit 1;
     end if;
     if v_target is not null then
+      if v_sys then
+        -- 対象メンバーの予定（システムで作ったもの）がシートにも書かれた → システムの予定はそのまま、知らせるだけ
+        v_sysown := v_sysown + 1;
+        if not p_dry_run then
+          perform fsm_notice(p_date, 'enter_in_system', v_target,
+            format('%s %s（%s さん）はシステムで入力する予定です。シートには書かないでください',
+                   p_date, v_new->>'property_name', v_new->>'staff_name'),
+            'enter_in_system|' || v_target);
+        end if;
+        v_used := v_used || v_target;
+        continue;
+      end if;
       v_link := v_link + 1;
       if not p_dry_run then
         -- 結び付けた予定は、前回の値＝今の値として登録し、シートの値で上書きする（シートの方が新しい前提）
@@ -531,16 +595,19 @@ begin
           completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
                                    and coalesce(s.completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
                               then v_hm else s.completed_at end,
-          is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
+          is_transferred = case when p_source = 'daily' then 1 else s.is_transferred end,
+          updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
-        insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
-          values (v_target, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now);
+        insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at, source, owner)
+          values (v_target, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now, p_source, 'sheet');
+        update fsm_sheet_notices set resolved_at = v_now
+          where schedule_id = v_target and kind = 'sheet_entry_needed' and resolved_at is null;
       end if;
       v_used := v_used || v_target;
       continue;
     end if;
 
-    -- 4) 新しい予定
+    -- 4) 新しい予定（対象メンバーなら一度だけ入れて、すぐシステム管理にする）
     v_ins := v_ins + 1;
     if jsonb_array_length(v_samples) < 5 then
       v_samples := v_samples || jsonb_build_object('staff', v_new->>'staff_name', 'unit', v_new->>'unit_number', 'property', v_new->>'property_name', 'kind', v_kind);
@@ -558,18 +625,26 @@ begin
               -- 最初から「完了」で入る行（完了してから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
               case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了'
                         and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_hm else null end,
-              i, 1, 'シート取り込み', 'シート取り込み')
+              i, case when p_source = 'daily' then 1 else 0 end, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
-      insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
-        values (v_new_id, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now);
+      insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at, source, owner)
+        values (v_new_id, p_date, v_key, v_kind, v_new || jsonb_build_object('_row', i), v_now, p_source, case when v_sys then 'system' else 'sheet' end);
+      if v_sys then
+        perform fsm_notice(p_date, 'enter_in_system', v_new_id,
+          format('%s %s（%s さん）はシステムで入力する予定です。システムに引き継ぎました。シートには書かないでください',
+                 p_date, v_new->>'property_name', v_new->>'staff_name'),
+          'enter_in_system|' || v_new_id);
+      end if;
       v_used := v_used || v_new_id;
     end if;
   end loop;
 
-  -- シートから消えた行: 行はキャンセル（消さない）、1 行目の休暇・社内予定は削除
+  -- シートから消えた行: 行はキャンセル（消さない）、休暇・社内予定は削除。システム管理の予定は触らない。
+  -- 月間予定表の取り込みは月間から入れた行だけを見る（行動予定表の取り込みは、その日のすべてを見る）
   for v_map in
-    select m.schedule_id, m.kind, m.missing_since from fsm_sheet_rows m
-      where m.work_date = p_date and not (m.schedule_id = any(v_used))
+    select m.schedule_id, m.kind, m.missing_since, m.source from fsm_sheet_rows m
+      where m.work_date = p_date and m.owner = 'sheet' and (p_source = 'daily' or m.source = 'monthly')
+        and not (m.schedule_id = any(v_used))
         and not exists (select 1 from unnest(v_seen_keys) k where k = m.row_key)
   loop
     if v_map.kind = 'header' then
@@ -578,21 +653,40 @@ begin
     elsif v_map.missing_since is null then
       v_can := v_can + 1;
       if not p_dry_run then
-        update schedules set status = 'cancelled', updated_by = 'シート取り込み', updated_at = v_now where id = v_map.schedule_id;
-        update fsm_sheet_rows set missing_since = v_now where schedule_id = v_map.schedule_id;
+        update schedules set status = 'cancelled',
+            notes = case when p_source = 'daily' and v_map.source = 'monthly'
+                         then concat_ws(E'\n', nullif(notes, ''),
+                                '（行動予定表に無いためキャンセル ' || to_char(v_now at time zone 'Asia/Tokyo', 'MM/DD HH24:MI') || '）')
+                         else notes end,
+            updated_by = 'シート取り込み', updated_at = v_now
+          where id = v_map.schedule_id;
+        update fsm_sheet_rows set missing_since = v_now, source = p_source where schedule_id = v_map.schedule_id;
       end if;
     end if;
   end loop;
 
+  -- 名残を日ごとに入れ替える
+  if not p_dry_run then
+    delete from fsm_sheet_remnants where work_date = p_date and source = p_source;
+    insert into fsm_sheet_remnants (work_date, source, label, moved_to, unit_number, property_name, work_type, staff_text, cells, sort_order)
+      select p_date, p_source, coalesce(nullif(x.value->>'label', ''), '移動済み'), nullif(x.value->>'moved_to', ''),
+             nullif(x.value->>'unit_number', ''), nullif(x.value->>'property_name', ''), nullif(x.value->>'work_type', ''),
+             nullif(x.value->>'staff_name', ''), x.value, x.ord::int
+      from jsonb_array_elements(v_remnants) with ordinality as x(value, ord);
+  end if;
+
   insert into fsm_sync_runs (work_date, dry_run, sheet_rows, inserted, linked, updated, unchanged, conflicts, cancelled, restored,
-                             removed_header, unresolved_staff, detail)
+                             removed_header, unresolved_staff, detail, source)
     values (p_date, p_dry_run, i, v_ins, v_link, v_upd, v_same, v_cf, v_can, v_res, v_rmh, v_unres,
-            jsonb_build_object('samples', v_samples, 'token', v_token_name))
+            jsonb_build_object('samples', v_samples, 'token', v_token_name, 'handed_over', v_hand, 'system_owned', v_sysown,
+                               'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants)),
+            p_source)
     returning id into v_run_id;
 
-  return jsonb_build_object('date', p_date, 'dry_run', p_dry_run, 'sheet_rows', i,
+  return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'sheet_rows', i,
     'inserted', v_ins, 'linked', v_link, 'updated', v_upd, 'unchanged', v_same, 'conflicts', v_cf,
     'cancelled', v_can, 'restored', v_res, 'removed_header', v_rmh, 'unresolved_staff', to_jsonb(v_unres),
+    'handed_over', v_hand, 'system_owned', v_sysown, 'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants),
     'samples', v_samples, 'run_id', v_run_id);
 end;
 $$;
@@ -612,10 +706,10 @@ begin
 end;
 $$;
 
-revoke all on function public.fsm_sync_sheet_day(text, text, jsonb, boolean) from public;
+revoke all on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) from public;
 revoke all on function public.fsm_sync_error(text, text, text) from public;
 revoke all on function public.fsm_resolve_staff(text) from public, anon;
-grant execute on function public.fsm_sync_sheet_day(text, text, jsonb, boolean) to anon, authenticated;
+grant execute on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) to anon, authenticated;
 grant execute on function public.fsm_sync_error(text, text, text) to anon, authenticated;
 grant execute on function public.fsm_resolve_staff(text) to authenticated;
 revoke all on function public.fsm_check_token(text) from public, anon, authenticated;
