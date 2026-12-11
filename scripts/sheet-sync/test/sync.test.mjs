@@ -35,17 +35,47 @@ test('アプリで対象メンバーから対象外の人に振り替えると�
   assert.equal(Number(notices[0].schedule_id), Number(id))
 })
 
-test('アプリで対象外の人の予定を新しく作っても「シート記入待ち」が出る（大阪・同行の子・取り込み自身は出さない）', async () => {
+test('アプリで予定を新しく作っても「シート記入待ち」は出さない（振り替えのときだけ。大阪・同行の子・取り込み自身・過去も出さない）', async () => {
   const db = await freshDb()
+  const yamada = await addStaff(db, '山田 太郎', { systemManaged: true })
   const suzuki = await addStaff(db, '鈴木 一郎')
   await db.query(`insert into schedules (date, property_name, staff_id, updated_by) values ($1, '東京の物件', $2, 'k@x')`, [D, suzuki])
-  await db.query(`insert into schedules (date, property_name, staff_id, updated_by, notes) values ($1, '大阪の物件', $2, 'k@x', '[__branch:osaka__]')`, [D, suzuki])
-  await db.query(`insert into schedules (date, property_name, staff_id, updated_by, notes) values ($1, '同行の子', $2, 'k@x', '[__parent_id:1__]')`, [D, suzuki])
-  await db.query(`insert into schedules (date, property_name, staff_id, updated_by) values ($1, '取り込み', $2, 'シート取り込み')`, [D, suzuki])
-  await db.query(`insert into schedules (date, property_name, staff_id, updated_by) values ('2000-01-01', '過去', $1, 'k@x')`, [suzuki])
+  await db.query(`insert into schedules (date, property_name, staff_id, updated_by) values ($1, '対象メンバーの物件', $2, 'k@x')`, [D, yamada])
+  const kids = [
+    [D, '大阪の物件', '[__branch:osaka__]', 'k@x'],
+    [D, '同行の子', '[__parent_id:1__]', 'k@x'],
+    [D, '取り込み', null, 'シート取り込み'],
+    ['2000-01-01', '過去', null, 'k@x'],
+  ]
+  for (const [date, prop, notes, by] of kids) {
+    await db.query(`insert into schedules (date, property_name, staff_id, notes, updated_by) values ($1, $2, $3, $4, $5)`, [date, prop, yamada, notes, by])
+  }
+  assert.equal((await openNotices(db, 'sheet_entry_needed')).length, 0)
+  // 対象メンバー → 対象外 の振り替えでも、除く予定には出さない。キャンセル済みの予定にも出さない
+  await db.query(`update schedules set staff_id = $1 where property_name in ('大阪の物件', '同行の子', '過去')`, [suzuki])
+  await db.query(`update schedules set staff_id = $1, updated_by = 'シート取り込み' where property_name = '取り込み'`, [suzuki])
+  assert.equal((await openNotices(db, 'sheet_entry_needed')).length, 0)
+  // 対象外 → 対象外 の振り替えにも出さない
+  const tanaka = await addStaff(db, '田中 次郎')
+  await db.query(`update schedules set staff_id = $1 where property_name = '東京の物件'`, [tanaka])
+  assert.equal((await openNotices(db, 'sheet_entry_needed')).length, 0)
+  // 対象メンバー → 対象外 だけ出す
+  await db.query(`update schedules set staff_id = $1, updated_by = 'k@x' where property_name = '対象メンバーの物件'`, [suzuki])
   const notices = await openNotices(db, 'sheet_entry_needed')
   assert.equal(notices.length, 1)
-  assert.match(notices[0].message, /東京の物件/)
+  assert.match(notices[0].message, /対象メンバーの物件/)
+})
+
+test('お知らせを作る所で失敗しても、予定の保存は止めない', async () => {
+  const db = await freshDb()
+  const yamada = await addStaff(db, '山田 太郎', { systemManaged: true })
+  const suzuki = await addStaff(db, '鈴木 一郎')
+  const ins = await db.query(`insert into schedules (date, property_name, staff_id, updated_by) values ($1, '物件B', $2, 'k@x') returning id`, [D, yamada])
+  await db.query(`create or replace function public.fsm_notice(p_date text, p_kind text, p_schedule_id bigint, p_message text, p_dedupe text)
+    returns void language plpgsql as $$ begin raise exception 'わざと失敗'; end; $$`)
+  await db.query(`update schedules set staff_id = $1, updated_by = 'k@x' where id = $2`, [suzuki, ins.rows[0].id])
+  const [s] = await schedulesOn(db, D)
+  assert.equal(Number(s.staff_id), suzuki)
 })
 
 test('本番に入っている版の上に今の版を流し直しても、取り込み済みの行が残り、2 回流しても壊れない', async () => {
@@ -277,4 +307,47 @@ test('行動予定表が無い日の月間予定表の取り込みは今まで�
   const res = await syncDay(db, D, [row({ unit: '1001', property: '物件A', staff: '鈴木' })], { source: 'monthly' })
   assert.equal(res.locked, undefined)
   assert.equal(res.inserted, 1)
+})
+
+test('月間予定表がアプリの予定に結び付いても、月間に欄の無い区分・障害区分・レベルを消さない', async () => {
+  const db = await freshDb()
+  const suzuki = await addStaff(db, '鈴木 一郎')
+  const ins = await db.query(
+    `insert into schedules (date, division, unit_number, property_name, staff_id, staff_name, disorder_type, level, level_3, updated_by)
+     values ($1, 'FTS', '7001', '物件K', $2, '鈴木 一郎', '閉じ込め', 'A', 'B', 'k@x') returning id`, [D, suzuki])
+  const id = ins.rows[0].id
+  const res = await syncDay(db, D, [row({ unit: '7001', property: '物件K', staff: '鈴木', time: '9:00' })], { source: 'monthly' })
+  assert.equal(res.linked, 1)
+  let [s] = await schedulesOn(db, D)
+  assert.equal(s.id, id)
+  assert.deepEqual([s.division, s.disorder_type, s.level, s.level_3, s.target_time], ['FTS', '閉じ込め', 'A', 'B', '9:00'])
+
+  // 結び付いたあとの月間の取り込み（3 者比較）でも消さない
+  const res2 = await syncDay(db, D, [row({ unit: '7001', property: '物件K', staff: '鈴木', time: '10:00' })], { source: 'monthly' })
+  assert.equal(res2.updated, 1)
+  assert.equal(res2.conflicts, 0)
+  ;[s] = await schedulesOn(db, D)
+  assert.deepEqual([s.division, s.disorder_type, s.level, s.level_3, s.target_time], ['FTS', '閉じ込め', 'A', 'B', '10:00'])
+
+  // 行動予定表に移ると、行動予定表の値で更新する（食い違いにしない）
+  const daily = { ...row({ unit: '7001', property: '物件K', staff: '鈴木', time: '10:00' }), division: 'FTS', disorder_type: '故障', level: 'C', level_3: '' }
+  const res3 = await syncDay(db, D, [daily], { source: 'daily' })
+  assert.equal(res3.conflicts, 0)
+  ;[s] = await schedulesOn(db, D)
+  assert.deepEqual([s.disorder_type, s.level, s.level_3], ['故障', 'C', null])
+})
+
+test('月間予定表の新しい予定の区分は対応者のコース番号で決める（90 番台は委託、ほかは FTS）', async () => {
+  const db = await freshDb()
+  const itaku = await addStaff(db, '委託 太郎')
+  await db.query(`update staff set default_course = '91' where id = $1`, [itaku])
+  const fts = await addStaff(db, '鈴木 一郎')
+  await db.query(`update staff set default_course = '3' where id = $1`, [fts])
+  await syncDay(db, D, [
+    row({ unit: '8001', property: '物件L', staff: '委託 太郎' }),
+    row({ unit: '8002', property: '物件M', staff: '鈴木' }),
+    row({ unit: '8003', property: '物件N', staff: '名簿にいない人' }),
+  ], { source: 'monthly' })
+  const rows = await schedulesOn(db, D)
+  assert.deepEqual(rows.map(s => [s.unit_number, s.division]), [['8001', '委託'], ['8002', 'FTS'], ['8003', null]])
 })

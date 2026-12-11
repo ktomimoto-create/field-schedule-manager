@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
-import { groupRemnantsByDate, remnantNote, remnantCell, type SheetRemnant } from './sheetSync'
+import { supabase } from '../supabaseClient'
+import { groupRemnantsByDate, remnantNote, remnantCell, fetchOpenNotices, type SheetRemnant } from './sheetSync'
 
 const rem = (over: Partial<SheetRemnant>): SheetRemnant => ({
   id: 1, work_date: '2026-12-09', label: '移動済み', moved_to: '12/7', unit_number: '932',
@@ -34,5 +35,20 @@ describe('remnantCell', () => {
     expect(remnantCell(rem({}), 'notes')).toBe('12/7へ移動　鍵は管理人室')
     expect(remnantCell(rem({}), 'time_limit')).toBe('')
     expect(remnantCell(rem({ cells: null }), 'notes')).toBe('12/7へ移動')
+  })
+})
+
+describe('fetchOpenNotices', () => {
+  it('まだ確認していない、今日（日本時間）以降の日のお知らせだけを読む', async () => {
+    const calls: unknown[][] = []
+    const chain: Record<string, unknown> = {}
+    for (const m of ['select', 'is', 'gte', 'order']) chain[m] = (...a: unknown[]) => { calls.push([m, ...a]); return chain }
+    chain.limit = async () => ({ data: [], error: null })
+    ;(supabase as unknown as { from: unknown }).from = (t: string) => { calls.push(['from', t]); return chain }
+    // 2026-12-10 23:30 UTC = 日本時間 12/11 8:30
+    await fetchOpenNotices(new Date('2026-12-10T23:30:00Z'))
+    expect(calls).toContainEqual(['from', 'fsm_sheet_notices'])
+    expect(calls).toContainEqual(['is', 'resolved_at', null])
+    expect(calls).toContainEqual(['gte', 'work_date', '2026-12-11'])
   })
 })

@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient'
+import { todayJst } from './timeline/dates'
 
 /** 月間予定表の灰色の行の名残（予定ではない。元の日のいちばん下に灰色の行で出す） */
 export interface SheetRemnant {
@@ -51,11 +52,13 @@ export async function fetchRemnants(from: string, to: string): Promise<SheetRemn
   return (data ?? []) as SheetRemnant[]
 }
 
-export async function fetchOpenNotices(): Promise<SheetNotice[]> {
+/** まだ確認していないお知らせ。過ぎた日（今日より前）の分は出さない */
+export async function fetchOpenNotices(now: Date = new Date()): Promise<SheetNotice[]> {
   const { data, error } = await supabase
     .from('fsm_sheet_notices')
     .select('id, created_at, work_date, kind, schedule_id, message')
     .is('resolved_at', null)
+    .gte('work_date', todayJst(now))
     .order('created_at', { ascending: false })
     .limit(100)
   if (error) throw error

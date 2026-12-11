@@ -63,6 +63,8 @@ create index if not exists fsm_sync_runs_ran_idx on public.fsm_sync_runs (ran_at
 alter table public.fsm_sheet_rows add column if not exists source text not null default 'daily' check (source in ('monthly', 'daily'));
 alter table public.fsm_sheet_rows add column if not exists owner text not null default 'sheet' check (owner in ('sheet', 'system'));
 alter table public.fsm_sync_runs add column if not exists source text not null default 'daily';
+-- 月間予定表の取り込みが毎回「その日に行動予定表の取り込みがあったか」を見るので、日付・取り込み元で引けるようにする
+create index if not exists fsm_sync_runs_date_src_idx on public.fsm_sync_runs (work_date, source);
 
 -- 4) 名残（月間予定表の灰色の行。「12/7へ」「戻し」「キャンセル」）。予定ではないので schedules に入れず、
 --    元の日のいちばん下に出すためだけに覚える。取り込みのたびに日ごとに入れ替える
@@ -164,8 +166,9 @@ as $$
 $$;
 
 -- アプリで「シートに書く必要がある予定」ができたら知らせる:
---   対象メンバーから対象外の人に振り替えた / 対象外の人の予定をアプリで新しく作った
+--   対象メンバーの予定を、アプリで対象外の人に振り替えたときだけ（設計 §7。アプリで新しく作った予定では出さない）
 --   （取り込み自身・大阪・同行の子・過去・キャンセル・担当なしは除く）
+-- お知らせが作れなくても予定の保存は止めない（中で失敗したら警告だけ出して、そのまま保存する）
 create or replace function public.fsm_on_schedule_staff_change()
 returns trigger
 language plpgsql
@@ -176,28 +179,31 @@ declare
   v_old_sys boolean;
   v_new_sys boolean;
 begin
-  if coalesce(new.updated_by, '') = 'シート取り込み' then return new; end if;
-  if new.staff_id is null or coalesce(new.status, '') = 'cancelled' then return new; end if;
-  if new.date < to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then return new; end if;
-  if position('[__branch:osaka__]' in coalesce(new.notes, '')) > 0 then return new; end if;
-  if position('[__parent_id:' in coalesce(new.notes, '')) > 0 then return new; end if;
-  select system_managed into v_new_sys from staff where id = new.staff_id;
-  if coalesce(v_new_sys, false) then return new; end if;
-  if tg_op = 'UPDATE' then
+  begin
+    if tg_op <> 'UPDATE' then return new; end if;
+    if coalesce(new.updated_by, '') = 'シート取り込み' then return new; end if;
+    if new.staff_id is null or coalesce(new.status, '') = 'cancelled' then return new; end if;
     if new.staff_id is not distinct from old.staff_id then return new; end if;
+    if new.date < to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then return new; end if;
+    if position('[__branch:osaka__]' in coalesce(new.notes, '')) > 0 then return new; end if;
+    if position('[__parent_id:' in coalesce(new.notes, '')) > 0 then return new; end if;
+    select system_managed into v_new_sys from staff where id = new.staff_id;
+    if coalesce(v_new_sys, false) then return new; end if;
     select system_managed into v_old_sys from staff where id = old.staff_id;
     if not coalesce(v_old_sys, false) then return new; end if;
-  end if;
-  perform fsm_notice(new.date, 'sheet_entry_needed', new.id,
-    format('%s %s（%s）をシートに書いてください', new.date, coalesce(new.property_name, ''), coalesce(new.staff_name, '')),
-    'sheet_entry_needed|' || new.id);
+    perform fsm_notice(new.date, 'sheet_entry_needed', new.id,
+      format('%s %s（%s）をシートに書いてください', new.date, coalesce(new.property_name, ''), coalesce(new.staff_name, '')),
+      'sheet_entry_needed|' || new.id);
+  exception when others then
+    raise warning 'fsm_schedules_staff_change: %', sqlerrm;
+  end;
   return new;
 end;
 $$;
 
 drop trigger if exists fsm_schedules_staff_change on public.schedules;
 create trigger fsm_schedules_staff_change
-  after insert or update of staff_id on public.schedules
+  after update of staff_id on public.schedules
   for each row execute function public.fsm_on_schedule_staff_change();
 
 -- 名前をそろえる（空白・異体字・半角カナの記号）
@@ -320,6 +326,7 @@ declare
   v_new_id bigint;
   v_run_id bigint;
   v_reclaim boolean;
+  v_keep_f text[];
 begin
   v_token_name := fsm_check_token(p_token);
   if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
@@ -398,7 +405,12 @@ begin
       v_base := p_date || '|header|' || v_label || '|' || fsm_norm_name(v_raw_staff);
     else
       v_new := jsonb_build_object(
-        'division', nullif(r->>'division', ''), 'type', nullif(r->>'type', ''), 'box', nullif(r->>'box', ''),
+        -- 月間予定表には区分の欄が無いので、対応者のコース番号から決める（休暇・社内予定と同じ: 90 番台は委託、ほかは FTS。対応者が決まらなければ空）
+        'division', case when p_source = 'monthly' then
+                           case when v_staff.id is null then null
+                                when v_staff.default_course ~ '^\d+$' and v_staff.default_course::int >= 90 then '委託' else 'FTS' end
+                         else nullif(r->>'division', '') end,
+        'type', nullif(r->>'type', ''), 'box', nullif(r->>'box', ''),
         'unit_number', nullif(r->>'unit_number', ''),
         'property_name', coalesce(nullif(r->>'property_name', ''), '（物件名なし）'),
         'work_type', nullif(r->>'work_type', ''), 'description', nullif(r->>'description', ''),
@@ -413,6 +425,12 @@ begin
         'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
+    -- 月間予定表に欄が無い項目（障害区分・レベル・レベル②、区分は対応者から決められないとき）は、予定の今の値を残す。
+    -- 予定を読んだところで v_new をその値に置き換える（前回の値にも同じ値が入るので、あとで行動予定表に移ったときも 3 者比較が正しく動く）
+    v_keep_f := case when p_source = 'monthly' and v_kind = 'row'
+                     then array['disorder_type', 'level', 'level_3']
+                          || case when v_new->>'division' is null then array['division'] else '{}'::text[] end
+                     else '{}'::text[] end;
     v_occ := jsonb_set(v_occ, array[v_base], to_jsonb(coalesce((v_occ->>v_base)::int, 0) + 1));
     v_key := v_base || '#' || (v_occ->>v_base);
     v_seen_keys := v_seen_keys || v_key;
@@ -459,6 +477,9 @@ begin
 
       -- 3 者比較: 前回の値のまま → シートの値で更新 / アプリで直されている → 残す（両方変わったら食い違い）
       select to_jsonb(s) into v_sched from schedules s where s.id = v_target;
+      foreach f in array v_keep_f loop
+        v_new := jsonb_set(v_new, array[f], coalesce(v_sched->f, 'null'::jsonb));
+      end loop;
       v_set := '{}'; v_conf := '{}';
       foreach f in array v_fields loop
         v_cur := v_sched->>f; v_old := v_map.synced->>f; v_nv := v_new->>f;
@@ -582,6 +603,9 @@ begin
       if not p_dry_run then
         -- 結び付けた予定は、前回の値＝今の値として登録し、シートの値で上書きする（シートの方が新しい前提）
         select to_jsonb(s) into v_sched from schedules s where s.id = v_target;
+        foreach f in array v_keep_f loop
+          v_new := jsonb_set(v_new, array[f], coalesce(v_sched->f, 'null'::jsonb));
+        end loop;
         -- シートの対応者が名簿で決まらないときは、アプリで決めてある対応者を残す（前回の値はシートの文字のままにするので、次からもアプリの値が残る）
         v_keep := v_staff_id is null and v_sched->>'staff_id' is not null;
         update schedules s set
@@ -765,5 +789,8 @@ grant execute on function public.fsm_resolve_notice(bigint) to authenticated;
 -- ===== トークンの登録（Apps Script の setup() が実行ログに出すハッシュ値を入れて、この 1 文だけ実行） =====
 -- insert into public.fsm_ingest_tokens (name, token_hash) values ('gas-sheet-sync', '<ここにハッシュ値>')
 --   on conflict (name) do update set token_hash = excluded.token_hash;
+
+-- 画面（PostgREST）が新しい関数・列をすぐ使えるように、表の形を読み直させる
+notify pgrst, 'reload schema';
 
 commit;

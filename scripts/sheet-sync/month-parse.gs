@@ -34,6 +34,11 @@ function findMonthSections_(values) {
   });
 }
 
+/** 休暇の重なりを見るための名前: 空白を取り、異体字をそろえる（DB の fsm_norm_name と同じ） */
+function normStaffName_(s) {
+  return String(s || '').replace(/[\s　]+/g, '').replace(/﨑/g, '崎').replace(/髙/g, '高').replace(/𠮷/g, '吉');
+}
+
 /** 1 行の種類: 'remnant'（名残）/ 'vacation'（休暇）/ 'row'（予定）/ 'skip'（空・フリーなど） */
 function classifyMonthRow_(item) {
   if (MOVED_RE.test(item.staff_name) || MOVED_RE.test(item.result)) return 'remnant';
@@ -59,6 +64,14 @@ function remnantOf_(item) {
 /** タブの値（getDisplayValues の 2 次元配列）→ { 'YYYY-MM-DD': { rows: [...], remnants: [...] } } */
 function parseMonthGrid_(values, year, month) {
   var out = {};
+  // 同じ人の休暇がメモの欄と休暇の行の両方に書かれていても（「有休：本間」＋ 休暇の行に本間）、休暇は 1 件だけにする（先に読んだ方を残す）
+  var vacationSeen = {};
+  var pushVacation = function (day, date, h) {
+    var k = date + '|' + normStaffName_(h.staff_name);
+    if (vacationSeen[k]) return;
+    vacationSeen[k] = true;
+    day.rows.push(h);
+  };
   findMonthSections_(values).forEach(function (sec) {
     var headerCells = values[sec.headerRow] || [];
     for (var c0 = 0; c0 < headerCells.length; c0 += MONTH_BLOCK_WIDTH) {
@@ -75,7 +88,7 @@ function parseMonthGrid_(values, year, month) {
       // メモの欄: 休暇だけを読む（障害の当番・同行の並び・研修などは読まない）
       String((values[sec.noteRow] || [])[c0] || '').split(/\r?\n/).forEach(function (line) {
         parseHeader_(line).forEach(function (h) {
-          if (VACATION_LABELS.indexOf(h.label) >= 0) day.rows.push(h);
+          if (VACATION_LABELS.indexOf(h.label) >= 0) pushVacation(day, date, h);
         });
       });
 
@@ -87,7 +100,7 @@ function parseMonthGrid_(values, year, month) {
         if (kind === 'skip') continue;
         if (kind === 'remnant') { day.remnants.push(remnantOf_(item)); continue; }
         if (kind === 'vacation') {
-          day.rows.push({ kind: 'header', label: '休暇', staff_name: item.staff_name, target_time: '', note: '' });
+          pushVacation(day, date, { kind: 'header', label: '休暇', staff_name: item.staff_name, target_time: '', note: '' });
           continue;
         }
         item.kind = 'row';

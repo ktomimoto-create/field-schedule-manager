@@ -290,29 +290,45 @@ function dryRunMonthly() {
   runMonthly_(true);
 }
 
+// 月間予定表の変わったかどうかの印（スクリプトのプロパティ）。上田さんの DIRTY_・TRIG_・LAST_ とは別の名前にする
+var MONTHLY_HASH_PREFIX = 'MONTHLY_HASH_'; // + ファイルID + '_' + 月 → 前回すべて送れたときのタブの値のハッシュ
+var MONTHLY_FULL_KEY = 'MONTHLY_FULL_AT';  // 前回、変わっていない月も含めて全部送った時刻（ミリ秒）
+var MONTHLY_FULL_MINUTES = 60;             // これより前なら、変わっていない月も送る（行動予定表ができた日・アプリ側の変化を拾うため）
+
 function runMonthly_(dryRun) {
-  var token = PropertiesService.getScriptProperties().getProperty('FSM_SHEET_SYNC_TOKEN');
+  var props = PropertiesService.getScriptProperties();
+  var token = props.getProperty('FSM_SHEET_SYNC_TOKEN');
   if (!token) throw new Error('setup() を先に実行してください');
   var now = new Date();
+  // 試しはいつも全部読み、印は見ない・変えない
+  var full = dryRun || now.getTime() - Number(props.getProperty(MONTHLY_FULL_KEY) || 0) > MONTHLY_FULL_MINUTES * 60 * 1000;
   var today = Utilities.formatDate(now, CONFIG.TZ, 'yyyy-MM-dd');
   var dailyNames = {}; // 'yyyy-M' → その月の行動予定表のファイル名（MMDD）の一覧
   var failures = 0; // 続けて失敗した回数。3 回続いたら DB が落ちているとみて止める
   var stopped = false;
-  var total = { days: 0, locked: 0, inserted: 0, linked: 0, updated: 0, cancelled: 0, remnants: 0, handed_over: 0, late_rows: 0 };
+  var total = { skipped_months: 0, days: 0, locked: 0, inserted: 0, linked: 0, updated: 0, cancelled: 0, remnants: 0, handed_over: 0, late_rows: 0 };
   Logger.log((dryRun ? '【試し】' : '【本番】') + '月間予定表 ' + CONFIG.MONTHS_AHEAD + ' か月分');
   for (var i = 0; i < CONFIG.MONTHS_AHEAD; i++) {
     var y = Number(Utilities.formatDate(now, CONFIG.TZ, 'yyyy'));
     var m = Number(Utilities.formatDate(now, CONFIG.TZ, 'M')) + i;
     while (m > 12) { m -= 12; y += 1; }
-    var days;
+    var tab;
     try {
-      days = readMonthTab_(y, m);
+      tab = readMonthTab_(y, m);
     } catch (e) {
       reportError_(token, y + '-' + pad2_(m) + '-01', e);
       Logger.log(y + '年' + m + '月 読めませんでした: ' + e);
       continue;
     }
-    if (days === null) { Logger.log(y + '年' + m + '月 のファイルかタブがありません'); continue; }
+    if (tab === null) { Logger.log(y + '年' + m + '月 のファイルかタブがありません'); continue; }
+    // 前回すべて送れたときからタブの値が変わっていなければ送らない（1 時間に 1 回は全部送る）
+    var hashKey = MONTHLY_HASH_PREFIX + tab.fileId + '_' + m;
+    if (!full && props.getProperty(hashKey) === tab.hash) {
+      total.skipped_months++;
+      continue;
+    }
+    var days = tab.days;
+    var monthFailed = false;
     Object.keys(days).sort().forEach(function (date) {
       if (date < today || stopped) return;
       var d = days[date];
@@ -346,6 +362,7 @@ function runMonthly_(dryRun) {
       } catch (e) {
         reportError_(token, date, e);
         Logger.log(date + ' 失敗: ' + e);
+        monthFailed = true;
         failures++;
         if (failures >= 3) {
           stopped = true;
@@ -354,17 +371,24 @@ function runMonthly_(dryRun) {
       }
     });
     if (stopped) break;
+    // その月の日を 1 つも失敗せずに送れたときだけ印を変える（失敗した月は次の回にもう一度送る）
+    if (!dryRun && !monthFailed) props.setProperty(hashKey, tab.hash);
   }
+  if (!dryRun && full && !stopped) props.setProperty(MONTHLY_FULL_KEY, String(now.getTime()));
   Logger.log('合計: ' + JSON.stringify(total));
 }
 
-/** 月間予定表の「M月」のタブを読む。ファイルかタブが無ければ null */
+/**
+ * 月間予定表の「M月」のタブを読む。ファイルかタブが無ければ null。
+ * 返り値: { fileId, hash（表示の値の SHA-256。変わったかどうかを見る）, days（parseMonthGrid_ の結果） }
+ */
 function readMonthTab_(year, month) {
   var id = CONFIG.MONTHLY_FILE_IDS[year];
   if (!id) return null;
   var sheet = SpreadsheetApp.openById(id).getSheetByName(month + '月');
   if (!sheet) return null;
-  return parseMonthGrid_(sheet.getDataRange().getDisplayValues(), year, month);
+  var values = sheet.getDataRange().getDisplayValues();
+  return { fileId: id, hash: sha256Hex_(JSON.stringify(values)), days: parseMonthGrid_(values, year, month) };
 }
 
 /** その日の行動予定表のファイル（1．行動予定表/YYYY年/M月/MMDD）があるか。月ごとに一覧を 1 回だけ読む（dayFile_ と同じ決まり） */

@@ -40,9 +40,7 @@ export function SheetNoticeBar({ notices, onResolve }: { notices: SheetNotice[];
             <li key={n.id} className="sheet-notice-item">
               <span className={`sheet-notice-kind is-${n.kind}`}>{KIND_LABEL[n.kind]}</span>
               <span className="sheet-notice-message">{n.message}</span>
-              {n.kind !== 'sheet_entry_needed' && (
-                <button type="button" className="sheet-notice-resolve" onClick={() => onResolve(n.id)}>確認した</button>
-              )}
+              <button type="button" className="sheet-notice-resolve" onClick={() => onResolve(n.id)}>確認した</button>
             </li>
           ))}
         </ul>

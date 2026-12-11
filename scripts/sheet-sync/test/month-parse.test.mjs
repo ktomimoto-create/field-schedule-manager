@@ -76,3 +76,18 @@ test('日にちの無い枠（前の月の日）は読まず、予定の無い�
   assert.deepEqual(out['2026-12-13'], { rows: [], remnants: [] })
   assert.equal(Object.keys(out).length, 13)
 })
+
+test('同じ人の休暇がメモの欄と休暇の行の両方にあっても、休暇は 1 件だけ（空白の違いもそろえる）', () => {
+  const values = [
+    days([1, 2]),
+    notes({ 0: '有休：本間\n休暇：高城', 1: '休暇：本間' }),
+    header(),
+    job(0, { 作業内容: '休暇', 対応者: '本 間' }),
+    job(0, { 作業内容: '休暇', 対応者: '清水' }),
+    job(1, { 作業内容: '休暇', 対応者: '本間' }),
+  ]
+  const out = parse(values, 2026, 12)
+  const vac = (d) => out[d].rows.filter(r => r.kind === 'header').map(h => [h.label, h.staff_name])
+  assert.deepEqual(vac('2026-12-01'), [['有休', '本間'], ['休暇', '高城'], ['休暇', '清水']])
+  assert.deepEqual(vac('2026-12-02'), [['休暇', '本間']])
+})
