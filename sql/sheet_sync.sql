@@ -316,9 +316,14 @@ begin
             updated_by = 'シート取り込み', updated_at = v_now
           where s.id = v_target;
         end if;
-        -- シートの結果が「完了」で、アプリの結果が空なら入れる
+        -- シートの結果が「完了」で、アプリの結果が空なら入れる。
+        -- 完了の時刻はシートに無いので、取り込みが「完了」を初めて見た時刻（＝シートに完了と書いた時刻。数秒〜5 分の遅れ）にする。
+        -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない
         if v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then
-          update schedules set result = '完了' where id = v_target and coalesce(result, '') = '';
+          update schedules set result = '完了',
+            completed_at = case when completed_at is null and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                                then v_now else completed_at end
+          where id = v_target and coalesce(result, '') = '';
         end if;
         -- シートの行の順（完了した行を上へ動かした など）を予定の並び順にする。
         -- シートで位置が変わっていなければ書かない（アプリで並べ替えた順を、15 分ごとの送り直しで戻さない）
@@ -376,6 +381,12 @@ begin
           -- 状況は確定にする（シートの結果が「キャンセル」ならキャンセル）。アプリでキャンセルにした予定はキャンセルのまま
           status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
           sort_order = i, -- シートの行の順
+          -- シートの結果が「完了」で、アプリの結果が空なら入れる（完了の時刻は取り込み済みの行と同じ決め方）
+          result = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
+                        then '完了' else s.result end,
+          completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
+                                   and s.completed_at is null and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+                              then v_now else s.completed_at end,
           is_transferred = 1, updated_by = 'シート取り込み', updated_at = v_now
         where s.id = v_target;
         insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
@@ -393,13 +404,16 @@ begin
     if not p_dry_run then
       insert into schedules (status, division, type, box, unit_number, property_name, work_type, description, target_time, date,
                              staff_id, staff_name, area, prefecture, transport, co_worker, request_number, course, notes,
-                             disorder_type, level, level_3, result, sort_order, is_transferred, created_by, updated_by)
+                             disorder_type, level, level_3, result, completed_at, sort_order, is_transferred, created_by, updated_by)
       values (v_new->>'status', v_new->>'division', v_new->>'type', v_new->>'box', v_new->>'unit_number', v_new->>'property_name',
               v_new->>'work_type', v_new->>'description', v_new->>'target_time', p_date,
               (v_new->>'staff_id')::bigint, v_new->>'staff_name', v_new->>'area', v_new->>'prefecture', v_new->>'transport',
               v_new->>'co_worker', v_new->>'request_number', v_new->>'course', v_new->>'notes',
               v_new->>'disorder_type', v_new->>'level', v_new->>'level_3',
               case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then '完了' else null end,
+              -- 最初から「完了」で入る行（完了してから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
+              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了'
+                        and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_now else null end,
               i, 1, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
       insert into fsm_sheet_rows (schedule_id, work_date, row_key, kind, synced, last_seen_at)
