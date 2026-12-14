@@ -133,6 +133,42 @@ test('行動予定表ができたら、月間から入れた予定を同じ 1 �
   assert.equal(a.target_time, '10:00')
   assert.equal(b.status, 'cancelled')
   assert.match(b.notes, /行動予定表に無いためキャンセル/)
+  // 引き継いだ予定は daily に、キャンセルした予定は monthly のまま（あとで行動予定表に写されたときに月間由来と分かるように）
+  const maps = await db.query(`select s.unit_number, m.source from fsm_sheet_rows m join schedules s on s.id = m.schedule_id where m.work_date = $1 order by s.unit_number`, [D])
+  assert.deepEqual(maps.rows, [{ unit_number: '1001', source: 'daily' }, { unit_number: '1002', source: 'monthly' }])
+})
+
+test('行動予定表を書きかけのうちに取り込まれてキャンセルになった月間の予定も、あとで写されたら移行済みに戻り、キャンセルの備考が消える', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  await syncDay(db, D, [
+    row({ unit: '1001', property: '物件A', staff: '鈴木' }),
+    row({ unit: '1002', property: '物件B', staff: '鈴木', notes: '鍵は管理室' }),
+    row({ unit: '1003', property: '物件C', staff: '鈴木' }),
+  ], { source: 'monthly' })
+  const before = await schedulesOn(db, D)
+  // 行動予定表ができたが、まだ 1 行しか写していない
+  const r1 = await syncDay(db, D, [row({ unit: '1001', property: '物件A', staff: '鈴木' })], { source: 'daily' })
+  assert.equal(r1.cancelled, 2)
+  // 残りの 2 行も写した
+  const r2 = await syncDay(db, D, [
+    row({ unit: '1001', property: '物件A', staff: '鈴木' }),
+    row({ unit: '1002', property: '物件B', staff: '鈴木', notes: '鍵は管理室' }),
+    row({ unit: '1003', property: '物件C', staff: '鈴木' }),
+  ], { source: 'daily' })
+  assert.equal(r2.restored, 2)
+  assert.equal(r2.inserted, 0)
+  assert.equal(r2.conflicts, 0)
+  const after = await schedulesOn(db, D)
+  assert.equal(after.length, 3)
+  for (const s of after) {
+    assert.equal(s.id, before.find(b => b.unit_number === s.unit_number).id) // 同じ 1 件のまま
+    assert.equal(s.status, 'confirmed')
+    assert.equal(s.is_transferred, 1) // 行動予定の画面（is_transferred = 1 だけを出す）に出る
+    assert.doesNotMatch(s.notes ?? '', /行動予定表に無いためキャンセル/)
+  }
+  assert.equal(after.find(s => s.unit_number === '1002').notes, '鍵は管理室') // もとの備考は残る
+  assert.equal(after.find(s => s.unit_number === '1003').notes, null)
   const maps = await db.query(`select distinct source from fsm_sheet_rows where work_date = $1`, [D])
   assert.deepEqual(maps.rows.map(r => r.source), ['daily'])
 })
