@@ -31,7 +31,7 @@
   height: 10px;
   border-radius: 3px;
 }
-.ta-lg-confirmed { background: rgba(239, 68, 68, 0.25); border: 1px solid #ef4444; }
+.ta-lg-confirmed { background: rgba(16, 185, 129, 0.25); border: 1px solid #10b981; }
 .ta-lg-draft { background: rgba(234, 179, 8, 0.25); border: 1px solid #eab308; }
 .ta-lg-free { background: rgba(148, 163, 184, 0.25); border: 1px solid #94a3b8; }
 .ta-lg-until { border: 1px dashed var(--text-muted); border-right: 3px solid var(--text-muted); }
