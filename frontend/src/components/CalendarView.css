@@ -476,8 +476,9 @@
   color: var(--text-primary);
 }
 
+/* 備考の列。前は薄い灰色だったが、ほかのセルと同じ文字色にする（全文表示の折り返しにはこのクラスを使う） */
 .text-muted-cell {
-  color: var(--text-muted);
+  color: inherit;
 }
 
 .time-limit-cell {
