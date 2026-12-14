@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('../supabaseClient', () => ({ supabase: {} }))
 import { supabase } from '../supabaseClient'
-import { groupRemnantsByDate, remnantNote, remnantCell, fetchOpenNotices, dayRowSlot, type SheetRemnant } from './sheetSync'
+import { groupRemnantsByDate, remnantNote, remnantCell, fetchOpenNotices, dayRowSlot, remnantInsertAt, type SheetRemnant } from './sheetSync'
 
 const rem = (over: Partial<SheetRemnant>): SheetRemnant => ({
   id: 1, work_date: '2026-12-09', label: '移動済み', moved_to: '12/7', unit_number: '932',
@@ -54,17 +54,30 @@ describe('fetchOpenNotices', () => {
 })
 
 describe('dayRowSlot', () => {
-  it('予定の行のすぐ下に名残を置き、その下を空の行にする（ほかの日の行数に引きずられない）', () => {
-    // 予定 2 件・名残 2 件・表の行数 10
-    expect(dayRowSlot(0, 2, 2)).toEqual({ kind: 'schedule', index: 0 })
-    expect(dayRowSlot(1, 2, 2)).toEqual({ kind: 'schedule', index: 1 })
-    expect(dayRowSlot(2, 2, 2)).toEqual({ kind: 'remnant', index: 0 })
-    expect(dayRowSlot(3, 2, 2)).toEqual({ kind: 'remnant', index: 1 })
-    expect(dayRowSlot(4, 2, 2)).toEqual({ kind: 'empty' })
-    expect(dayRowSlot(9, 2, 2)).toEqual({ kind: 'empty' })
+  it('予定のすぐ下（未定の空き行・キャンセルの予定より上）に名残を入れ、残りの予定はその下へずらす。予定の行の番号は変えない', () => {
+    // 予定 5 行（うち 3 行目から未定の空き行）・名残 2 件 → 予定0, 予定1, 予定2, 名残0, 名残1, 予定3, 予定4, 空
+    const slots = Array.from({ length: 8 }, (_, v) => dayRowSlot(v, 3, 5, 2))
+    expect(slots).toEqual([
+      { kind: 'schedule', index: 0 }, { kind: 'schedule', index: 1 }, { kind: 'schedule', index: 2 },
+      { kind: 'remnant', index: 0 }, { kind: 'remnant', index: 1 },
+      { kind: 'schedule', index: 3 }, { kind: 'schedule', index: 4 },
+      { kind: 'empty' },
+    ])
   })
-  it('予定が無い日は 1 行目から名残', () => {
-    expect(dayRowSlot(0, 0, 1)).toEqual({ kind: 'remnant', index: 0 })
-    expect(dayRowSlot(1, 0, 1)).toEqual({ kind: 'empty' })
+  it('名残が無ければ今までどおり', () => {
+    expect(Array.from({ length: 3 }, (_, v) => dayRowSlot(v, 1, 2, 0))).toEqual([
+      { kind: 'schedule', index: 0 }, { kind: 'schedule', index: 1 }, { kind: 'empty' },
+    ])
+  })
+})
+
+describe('remnantInsertAt', () => {
+  const s = (id: number | string, status = 'confirmed') => ({ id, status })
+  it('未定の空き行（temp-unassigned）の手前', () => {
+    expect(remnantInsertAt([s(1), s('temp-清水-2026-12-22', 'free'), s(2), s('temp-unassigned-0-2026-12-22', 'free'), s(3, 'cancelled')])).toBe(3)
+  })
+  it('未定の空き行が無ければキャンセルの予定の手前、どちらも無ければいちばん下', () => {
+    expect(remnantInsertAt([s(1), s(2, 'cancelled')])).toBe(1)
+    expect(remnantInsertAt([s(1), s(2)])).toBe(2)
   })
 })

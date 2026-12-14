@@ -9,7 +9,7 @@ import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
 import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
-import { dayRowSlot } from '../utils/sheetSync';
+import { dayRowSlot, remnantInsertAt } from '../utils/sheetSync';
 import './CalendarView.css';
 
 // ローカルタイムゾーン基準で YYYY-MM-DD 形式の日付文字列を生成する
@@ -2839,7 +2839,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           });
 
 
-          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）も予定のすぐ下の行として数える
+          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）も行として数える
           const maxRows = Math.max(...parsedDaysData.map((d, i) => d.schedules.length + (remnantsByDate[weekDays[i].dateStr]?.length ?? 0)), 32);
           
           const startDate = weekDays[0].date;
@@ -3410,10 +3410,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </tr>
                         </thead>
                         <tbody>
-                          {Array.from({ length: maxRows }).map((_, rowIndex) => {
-                            // 名残（移動済み・キャンセル・戻し）は、その日の予定の行のすぐ下に灰色で出す（その下が空の行）
+                          {Array.from({ length: maxRows }).map((_, visualIndex) => {
+                            // 名残（移動済み・キャンセル・戻し）は、実際の予定のすぐ下（未定の空き行・キャンセルの予定より上）に灰色で出す。
+                            // rowIndex は予定の並びの番号のまま（選択・貼り付けはこの番号を使う）
                             const dayRemnants = remnantsByDate[day.dateStr] ?? [];
-                            const slot = dayRowSlot(rowIndex, daySchedules.length, dayRemnants.length);
+                            const slot = dayRowSlot(visualIndex, remnantInsertAt(daySchedules), daySchedules.length, dayRemnants.length);
+                            const rowIndex = slot.kind === 'schedule' ? slot.index : visualIndex - dayRemnants.length;
                             if (slot.kind === 'remnant') {
                               return (
                                 <SheetRemnantRow

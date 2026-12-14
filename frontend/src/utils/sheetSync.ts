@@ -47,15 +47,24 @@ export function remnantCell(r: SheetRemnant, field: string): string {
 }
 
 /**
- * 月間予定の表で、その日の rowIndex 行目に何を出すか。
- * 予定の行のすぐ下に名残（移動済み・キャンセル・戻し）を置き、その下を空の行にする
- * （表の行数はいちばん行の多い日に合わせるので、名残を表の最下段に置くと、ほかの日の行が多いときに下へ行き過ぎて気づけない）。
+ * 月間予定の表で、名残（移動済み・キャンセル・戻し）を入れる位置（その日の予定の並びの何番目の手前か）。
+ * 予定の並びの下の方には、未定の空き行（id が temp-unassigned…）とキャンセルの予定が来るので、その手前（= 実際の予定のすぐ下）に入れる。
  */
-export function dayRowSlot(rowIndex: number, scheduleCount: number, remnantCount: number):
+export function remnantInsertAt(daySchedules: { id: number | string; status?: string | null }[]): number {
+  const i = daySchedules.findIndex(s => String(s.id).startsWith('temp-unassigned') || s.status === 'cancelled')
+  return i === -1 ? daySchedules.length : i
+}
+
+/**
+ * 月間予定の表で、その日の上から visualIndex 行目に何を出すか。
+ * 予定の並びの insertAt 番目の手前に名残を入れ、残りの予定はその下へずらし、その下を空の行にする。
+ * schedule の index は予定の並びの番号のまま（選択・貼り付けが使う行の番号を変えない）。
+ */
+export function dayRowSlot(visualIndex: number, insertAt: number, scheduleCount: number, remnantCount: number):
   { kind: 'schedule'; index: number } | { kind: 'remnant'; index: number } | { kind: 'empty' } {
-  if (rowIndex < scheduleCount) return { kind: 'schedule', index: rowIndex }
-  const r = rowIndex - scheduleCount
-  if (r < remnantCount) return { kind: 'remnant', index: r }
+  if (visualIndex < insertAt) return { kind: 'schedule', index: visualIndex }
+  if (visualIndex < insertAt + remnantCount) return { kind: 'remnant', index: visualIndex - insertAt }
+  if (visualIndex < scheduleCount + remnantCount) return { kind: 'schedule', index: visualIndex - remnantCount }
   return { kind: 'empty' }
 }
 
