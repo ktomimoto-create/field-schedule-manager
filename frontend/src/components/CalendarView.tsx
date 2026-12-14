@@ -3709,7 +3709,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   setContextMenu(null);
                   handleBulkStatusChange('confirmed', ids);
                 }}
-                style={{ color: '#ef4444', fontWeight: 600 }}
+                style={{ color: '#10b981', fontWeight: 600 }}
               >
                 まとめて【確定】に変更
               </button>
@@ -3824,7 +3824,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       status: 'confirmed'
                     });
                   }}
-                  style={{ color: '#ef4444', fontWeight: 600 }}
+                  style={{ color: '#10b981', fontWeight: 600 }}
                 >
                   【確定】に変更
                 </button>

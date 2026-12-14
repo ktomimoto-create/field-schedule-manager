@@ -66,6 +66,27 @@ describe('planStaffDay（ガントと時間軸で共通の置き方）', () => {
   })
 })
 
+describe('完了した訪問は前に寄せる', () => {
+  it('完了した訪問は、まだの訪問より前に置く（行の順が後ろでも）', () => {
+    const { placed } = plan([visit(1), visit(2), visit(3, { result: '完了' })])
+    const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
+    expect(order).toEqual([3, 1, 2])
+  })
+  it('完了の時刻の順に並べ、時刻の無いものを先にする', () => {
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '15:00' }), visit(2, { result: '完了', completed_at: '11:00' }), visit(3, { result: '完了' })])
+    const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
+    expect(order).toEqual([3, 2, 1])
+  })
+  it('時刻指定の訪問は完了していてもその時刻のまま', () => {
+    const { placed } = plan([visit(1, { result: '完了', target_time: '14:00' }), visit(2)])
+    expect(placed.find(p => p.schedule.id === 1)!.start).toBe(840)
+  })
+  it('完了した訪問は「〜迄」より遅い位置でも遅れの赤にしない', () => {
+    const { placed } = plan([visit(1, { result: '完了', target_time: '9:00迄' })])
+    expect(placed[0].late).toBe(false)
+  })
+})
+
 describe('出動の見込み', () => {
   it('AM 指定は 9:00 に会社を出て着いた時刻から（早出しない）', () => {
     const { placed, depart } = plan([visit(1, { target_time: 'AM' })])

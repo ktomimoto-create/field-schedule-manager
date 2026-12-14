@@ -431,17 +431,17 @@
 
 /* 確定予定の基本行セル */
 .row-cell-confirmed {
-  background: rgba(239, 68, 68, 0.06) !important; /* 極薄の赤 */
+  background: rgba(16, 185, 129, 0.06) !important; /* 極薄の緑 */
   color: var(--text-primary);
   cursor: pointer;
 }
 
 .row-cell-confirmed:hover {
-  background: rgba(239, 68, 68, 0.12) !important;
+  background: rgba(16, 185, 129, 0.12) !important;
 }
 
 .row-cell-confirmed.first-status-cell {
-  border-left: 5px solid #ef4444 !important; /* 左側に赤色のアクセントバー */
+  border-left: 5px solid #10b981 !important; /* 左側に緑色のアクセントバー（赤は休み・削除・必ずなどの注意に使うため、確定は緑） */
   position: relative;
 }
 
@@ -1541,11 +1541,11 @@
 }
 
 .btn-bulk-confirmed {
-  background-color: #ef4444; /* 予定表と同じ赤色 */
+  background-color: #059669; /* 予定表の確定と同じ緑 */
   color: #ffffff;
 }
 .btn-bulk-confirmed:hover {
-  background-color: #dc2626;
+  background-color: #047857;
 }
 
 .btn-bulk-draft {

@@ -71,6 +71,9 @@ export interface PlanInput {
 }
 
 
+/** 完了した訪問（行動予定表・FE 画面で「完了」） */
+const isDone = (s: Schedule) => s.result === '完了';
+
 export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: PlanInput): DayPlan => {
   const fromBase = (x: Schedule) => (atBase?.(x) ? { min: 0, kind: 'same' as LegKind } : travelLeg(base, posOf(x), mode));
   const g = { items };
@@ -145,14 +148,21 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
   const fixedLunch: [number, number] | null =
     depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
   if (fixedLunch) blocks.push({ s: null, from: fixedLunch[0], to: fixedLunch[1], pos: null, lunch: true });
+  // ①' 完了した訪問（時刻指定のものは ① のまま）: もう終わっているので、まだの訪問より前に寄せる。
+  //   終わった順（完了の時刻の早い順。時刻の無いものは先に、行の順）に出動から空いた所へ置く。時間帯（AM・PM など）の指定は守る
+  const doneVisits = withSlot
+    .filter(w => isDone(w.x) && w.slot?.kind !== 'at')
+    .sort((a, b) => (hmToMin(a.x.completed_at) ?? -1) - (hmToMin(b.x.completed_at) ?? -1) || a.idx - b.idx);
+  for (const w of doneVisits) put(w.x, findSlot(w.x, posOf(w.x), Math.max(depart, w.slot?.kind === 'band' ? w.slot.from : -Infinity)));
+  const notDone = (w: (typeof withSlot)[number]) => !isDone(w.x);
   // ② AM
-  withSlot.filter(w => isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
+  withSlot.filter(w => notDone(w) && isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
   // ③ PM
-  withSlot.filter(w => w.slot?.kind === 'band' && !isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
+  withSlot.filter(w => notDone(w) && w.slot?.kind === 'band' && !isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
   // ④ 時間指定なし・「〜迄」（行の順に空いた所へ）
   //   同じ敷地・歩いて回れる近さの訪問（同じ団地の別の棟など）は続けて回す（同じ所へあとで戻ってくることはまず無い）。
   //   続けて入らなければ、間に挟まった訪問の後ろの空きへまとめて回す
-  const rest = withSlot.filter(w => !w.slot || w.slot.kind === 'until');
+  const rest = withSlot.filter(w => notDone(w) && (!w.slot || w.slot.kind === 'until'));
   const done = new Set<Schedule>();
   for (const w of rest) {
     if (done.has(w.x)) continue;
@@ -270,7 +280,8 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     const waitTo = lunchBetween ? start : moveAt;
     const arrive = lunchBetween && lunch ? lunch[0] : lunchThenMove ? start : waitFrom + lg.min;
     const sl = w.slot;
-    const late = !!sl && ((sl.kind === 'at' && arrive > sl.from && !sameAsPrev) || (sl.kind !== 'at' && end > sl.to));
+    // 完了した訪問は、置いた位置が指定より遅く見えても遅れの赤にしない（実際は終わっている）
+    const late = !isDone(w.x) && !!sl && ((sl.kind === 'at' && arrive > sl.from && !sameAsPrev) || (sl.kind !== 'at' && end > sl.to));
     if (end > prevEnd) {
       prevEnd = end;
       prevW = w;

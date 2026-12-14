@@ -162,7 +162,7 @@ export const HELP_GUIDE_DATA: HelpGuideItem[] = [
       'カレンダー上で Ctrl キー（Macは Cmd）を押しながら、対象の予定行をクリックします（離れた行をいくつでも追加・解除可能）。',
       '連続する範囲を選択する場合は、最初の行をクリックした後、Shift キーを押しながら最後の行をクリックします。',
       '選択すると、画面下部の中央に「一括操作バー」が表示されます。',
-      '「一括【確定】（赤）」「一括【仮】（黄）」「一括【キャンセル】（グレー）」のボタンをクリックすると、選択した予定が一括更新されます。'
+      '「一括【確定】（緑）」「一括【仮】（黄）」「一括【キャンセル】（グレー）」のボタンをクリックすると、選択した予定が一括更新されます。'
     ],
     tips: '選択した行の上で右クリックして表示されるコンテキストメニューからも、一括ステータス変更が可能です。',
     keywords: ['複数選択', '一括', 'まとめて', '確定', '仮', 'キャンセル', 'ctrl', 'shift', '複数行', '選択', 'ステータス', '変更'],
@@ -456,20 +456,20 @@ export const HELP_GUIDE_DATA: HelpGuideItem[] = [
   // === 画面の見方・基本ルール ===
   {
     id: 'status-colors',
-    title: 'カレンダーの予定の色（赤、黄、グレー等）にはどんな意味がある？',
+    title: 'カレンダーの予定の色（緑、黄、グレー等）にはどんな意味がある？',
     category: 'rules',
     categoryName: '画面の見方・基本ルール',
     targetScreen: '全画面',
     summary: '予定の進行状態（ステータス）が一目でわかるよう、色分けで管理されています。',
     steps: [
-      '【確定（赤色）】: 左端に赤帯が付き、背景が薄い赤になります。日時や担当者が本決まりした確定予定です。',
+      '【確定（緑色）】: 左端に緑帯が付き、背景が薄い緑になります。日時や担当者が本決まりした確定予定です。',
       '【仮（黄色）】: 左端に黄帯が付き、斜線ストライプが入ります。日程調整中や依頼確認待ちの状態です。',
       '【フリー（通常）】: 通常の背景色です。通常予定や枠のみ確保された状態です。',
       '【キャンセル（グレー）】: テキストに打ち消し線が入り、グレーアウト表示されます。中止・キャンセルされた予定です。'
     ],
-    tips: '画面下部の一括操作バーやコンテキストメニューのボタン色も、このステータス色（確定: 赤、仮: 黄、キャンセル: グレー）と完全に一致しています。',
-    keywords: ['色', 'カラー', '赤', '黄色', 'グレー', 'ステータス', '確定', '仮', 'フリー', 'キャンセル', '意味', '配色の違い'],
-    intents: ['色意味', 'ステータス違い', '赤黄色意味']
+    tips: '画面下部の一括操作バーやコンテキストメニューのボタン色も、このステータス色（確定: 緑、仮: 黄、キャンセル: グレー）と完全に一致しています。',
+    keywords: ['色', 'カラー', '緑', '赤', '黄色', 'グレー', 'ステータス', '確定', '仮', 'フリー', 'キャンセル', '意味', '配色の違い'],
+    intents: ['色意味', 'ステータス違い', '緑黄色意味', '赤黄色意味']
   },
   {
     id: 'audit-tracking',
@@ -597,7 +597,7 @@ function matchGuidesByNaturalLanguage(input: string): { guides: HelpGuideItem[];
       if (item.id === 'bulk-move') score += 25;
       if (item.id === 'bulk-delete') score += 25;
     }
-    if (cleanInput.includes('確定') || cleanInput.includes('仮') || cleanInput.includes('赤') || cleanInput.includes('黄色') || cleanInput.includes('色')) {
+    if (cleanInput.includes('確定') || cleanInput.includes('仮') || cleanInput.includes('赤') || cleanInput.includes('緑') || cleanInput.includes('黄色') || cleanInput.includes('色')) {
       if (item.id === 'status-colors') score += 35;
       if (item.id === 'bulk-status') score += 30;
     }
@@ -639,8 +639,8 @@ function matchGuidesByNaturalLanguage(input: string): { guides: HelpGuideItem[];
       reply = '印刷機能についてですね！「行動予定」の下のタブ（カード・表）で自分の予定を絞り込んで「印刷プレビュー」を開くことで、A4用紙に最適化された綺麗な印刷ができます。使い捨てメモも添えられますよ：';
     } else if (cleanInput.includes('まとめて') || cleanInput.includes('一括') || cleanInput.includes('複数')) {
       reply = '複数予定の一括操作ですね！カレンダー上で Ctrl キーを押しながら複数行をクリックすると、画面下に一括操作バーが表示され、まとめて確定・仮・キャンセルや移動が行えます：';
-    } else if (cleanInput.includes('色') || cleanInput.includes('赤') || cleanInput.includes('黄色')) {
-      reply = 'カレンダーの配色の意味についてですね！赤は【確定】、黄色ストライプは【仮】、グレー打ち消し線は【キャンセル】を表しています：';
+    } else if (cleanInput.includes('色') || cleanInput.includes('赤') || cleanInput.includes('緑') || cleanInput.includes('黄色')) {
+      reply = 'カレンダーの配色の意味についてですね！緑は【確定】、黄色ストライプは【仮】、グレー打ち消し線は【キャンセル】を表しています：';
     } else if (cleanInput.includes('コピペ') || cleanInput.includes('貼り付け') || cleanInput.includes('スプシ')) {
       reply = 'スプレッドシートからのコピペ・貼り付けですね！右上の「スプレッドシートから貼り付け」ボタンから一括取込ができるほか、カレンダーのセルに直接 Ctrl+V で対応者名を貼ることも可能です：';
     } else if (cleanInput.includes('同行') || cleanInput.includes('相番')) {

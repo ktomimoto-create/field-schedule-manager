@@ -23,8 +23,8 @@
   line-height: 1.5;
 }
 
-/* 状態の色: 確定=赤 / 仮=黄 / 通常=灰 / キャンセル=淡灰（月間予定表の行の色と同じ） */
-.tone-confirmed { --tone: #ef4444; --tone-bg: rgba(239, 68, 68, 0.06); }
+/* 状態の色: 確定=緑 / 仮=黄 / 通常=灰 / キャンセル=淡灰（月間予定表の行の色と同じ） */
+.tone-confirmed { --tone: #10b981; --tone-bg: rgba(16, 185, 129, 0.06); }
 .tone-draft { --tone: #eab308; --tone-bg: rgba(234, 179, 8, 0.07); }
 .tone-free { --tone: #94a3b8; --tone-bg: transparent; }
 .tone-cancelled { --tone: #cbd5e1; --tone-bg: transparent; }

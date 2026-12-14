@@ -4,7 +4,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -16,6 +16,7 @@ import { progressOf, type Progress } from '../utils/scheduleDisplay';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
+import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
 import DatePicker from './shared/DatePicker';
 import './GridView.css';
 
@@ -287,6 +288,8 @@ export const GridView: React.FC<GridViewProps> = ({
   }, [initialMyScheduleOnly]);
   const [filterStaff, setFilterStaff] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  // 区分（FTS・委託・未定）の絞り込み。組み合わせは 1 つのプルダウンから選ぶ（バッジを増やさない）
+  const [filterDivision, setFilterDivision] = useState<string>('all');
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
   // 表示の切替: カード一覧（既定）/ 時間軸 / 表
@@ -375,9 +378,14 @@ export const GridView: React.FC<GridViewProps> = ({
     s => s.date === selectedDate && s.work_type !== '休暇'
   );
   
-  const remainingCount = daySchedules.filter(
-    s => s.result !== '完了' && s.status !== 'cancelled'
-  ).length;
+  // 残件数: キャンセルは数えない。委託は既定では数えず、切り替えで数える（端末ごとに覚える）
+  const [countConsignment, setCountConsignment] = useState<boolean>(() => {
+    try { return localStorage.getItem('field_app_remaining_include_consignment') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_remaining_include_consignment', countConsignment ? '1' : '0'); } catch { /* noop */ }
+  }, [countConsignment]);
+  const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
 
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
@@ -405,6 +413,9 @@ export const GridView: React.FC<GridViewProps> = ({
       return false;
     }
     if (filterStatus !== 'all' && s.status !== filterStatus) {
+      return false;
+    }
+    if (!matchesDivisionFilter(s, filterDivision)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -1021,7 +1032,16 @@ export const GridView: React.FC<GridViewProps> = ({
             <div className="remaining-counter-badge">
               <span className="counter-title">本日の残件数</span>
               <span className="counter-number">{remainingCount}</span>
-              <span className="counter-total">/ {daySchedules.length}件中</span>
+              <span className="counter-total">/ {remainingTotal}件中</span>
+              <button
+                type="button"
+                className={`counter-consign-toggle${countConsignment ? ' active' : ''}`}
+                onClick={() => setCountConsignment(v => !v)}
+                title={countConsignment ? '委託を数えています（押すと委託を除く）' : '委託を除いています（押すと委託も数える）'}
+                aria-pressed={countConsignment}
+              >
+                <Handshake size={16} />
+              </button>
             </div>
           </div>
         </div>
@@ -1062,6 +1082,16 @@ export const GridView: React.FC<GridViewProps> = ({
                   { value: 'cancelled', label: 'キャンセル' },
                 ]}
                 aria-label="状況で絞り込み"
+              />
+            </div>
+
+            <div className="filter-item">
+              <Select
+                className="form-control filter-select"
+                value={filterDivision}
+                onChange={setFilterDivision}
+                options={DIVISION_FILTER_OPTIONS}
+                aria-label="区分で絞り込み"
               />
             </div>
 
