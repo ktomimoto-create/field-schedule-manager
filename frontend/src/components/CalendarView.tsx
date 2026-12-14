@@ -9,6 +9,7 @@ import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
 import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
+import { dayRowSlot } from '../utils/sheetSync';
 import './CalendarView.css';
 
 // ローカルタイムゾーン基準で YYYY-MM-DD 形式の日付文字列を生成する
@@ -2838,7 +2839,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           });
 
 
-          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）もいちばん下の行として数える
+          // 最多の予定行数を求める (デフォルトで32名いるため、最低でも32行)。名残（灰色の行）も予定のすぐ下の行として数える
           const maxRows = Math.max(...parsedDaysData.map((d, i) => d.schedules.length + (remnantsByDate[weekDays[i].dateStr]?.length ?? 0)), 32);
           
           const startDate = weekDays[0].date;
@@ -3410,14 +3411,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         </thead>
                         <tbody>
                           {Array.from({ length: maxRows }).map((_, rowIndex) => {
-                            // いちばん下の行は名残（移動済み・キャンセル・戻し）。予定の行・空の行より下に、灰色で出す
+                            // 名残（移動済み・キャンセル・戻し）は、その日の予定の行のすぐ下に灰色で出す（その下が空の行）
                             const dayRemnants = remnantsByDate[day.dateStr] ?? [];
-                            const remnantIndex = rowIndex - (maxRows - dayRemnants.length);
-                            if (remnantIndex >= 0) {
+                            const slot = dayRowSlot(rowIndex, daySchedules.length, dayRemnants.length);
+                            if (slot.kind === 'remnant') {
                               return (
                                 <SheetRemnantRow
-                                  key={`remnant-${dayRemnants[remnantIndex].id}`}
-                                  item={dayRemnants[remnantIndex]}
+                                  key={`remnant-${dayRemnants[slot.index].id}`}
+                                  item={dayRemnants[slot.index]}
                                   fields={FIELD_ORDER as string[]}
                                   cellClassName={isToday ? 'today-td' : ''}
                                 />

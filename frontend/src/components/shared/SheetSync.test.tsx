@@ -40,3 +40,17 @@ describe('SheetNoticeBar', () => {
     expect(container.firstChild).toBeNull()
   })
 })
+
+describe('SheetRemnantRow の吹き出し', () => {
+  it('文字のあるセルにマウスを合わせると全文が出るよう title を付ける（空のセルには付けない）', () => {
+    const long = 'キャリブレーション実施も現地タッチパネルの表示が戻らず、後日あらためて訪問する'
+    const item = { id: 2, work_date: '2026-12-09', label: 'キャンセル', moved_to: null, unit_number: '32569', property_name: 'ルクレ住吉', work_type: '依頼者承認済', staff_text: null, sort_order: 1, cells: { unit_number: '32569', description: long } }
+    const { container } = render(
+      <table><tbody><SheetRemnantRow item={item} fields={['unit_number', 'description', 'staff_name', 'notes']} /></tbody></table>
+    )
+    const tds = Array.from(container.querySelectorAll('td'))
+    expect(tds[1].getAttribute('title')).toBe(long)
+    expect(tds[2].hasAttribute('title')).toBe(false)
+    expect(tds[3].getAttribute('title')).toBe('キャンセル')
+  })
+})

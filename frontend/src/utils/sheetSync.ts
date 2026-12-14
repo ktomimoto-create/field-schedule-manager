@@ -46,6 +46,19 @@ export function remnantCell(r: SheetRemnant, field: string): string {
   return r.cells?.[field] ?? ''
 }
 
+/**
+ * 月間予定の表で、その日の rowIndex 行目に何を出すか。
+ * 予定の行のすぐ下に名残（移動済み・キャンセル・戻し）を置き、その下を空の行にする
+ * （表の行数はいちばん行の多い日に合わせるので、名残を表の最下段に置くと、ほかの日の行が多いときに下へ行き過ぎて気づけない）。
+ */
+export function dayRowSlot(rowIndex: number, scheduleCount: number, remnantCount: number):
+  { kind: 'schedule'; index: number } | { kind: 'remnant'; index: number } | { kind: 'empty' } {
+  if (rowIndex < scheduleCount) return { kind: 'schedule', index: rowIndex }
+  const r = rowIndex - scheduleCount
+  if (r < remnantCount) return { kind: 'remnant', index: r }
+  return { kind: 'empty' }
+}
+
 export async function fetchRemnants(from: string, to: string): Promise<SheetRemnant[]> {
   const { data, error } = await supabase.from('fsm_sheet_remnants').select('*').gte('work_date', from).lte('work_date', to)
   if (error) throw error
