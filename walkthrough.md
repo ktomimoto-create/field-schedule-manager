@@ -1475,3 +1475,9 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
 - 対応: 上田さんの PR #22〜#27（残件数・区分の絞り込み・時間軸の完了の寄せ・確定の緑）を develop に取り込み（衝突なし）、develop を main（b1451df）に入れて画面を本番に出した。本番の列の型（schedules.date・status・notes・division・updated_by が text、sort_order が integer、staff.default_course が text、is_active が integer）を読むだけの SQL で確かめてから、富本さんが main の `sql/sheet_sync.sql` を本番に流した（成功）。テストの「本番に入っている版」を main b1451df に置き換えた。
 - 検証: 画面のビルド 0 件・vitest 189 件成功。本番で読むだけの確認: 5 引数の `fsm_sync_sheet_day` が 1、4 引数の旧版が 0、トリガー `fsm_schedules_staff_change` が 1、`fsm_sheet_remnants`・`fsm_sheet_notices` が 2、`staff.system_managed` が 1、anon は `fsm_notice` を実行できない（false）。
 - 残り: 上田さんの Apps Script に `month-parse.gs` を足し、`sheet-sync.gs` を新しい版に入れ替える（`dryRunMonthly` で試してから `startSchedule`）。「システム入力」の対象メンバーは、まだ誰も付けていない。
+
+## 2026-12-14: 上田さんの PR #28（キャンセルから戻った月間の予定を移行済みにする）を本番に流す
+- 要望: 上田さんから「PR #28 を main に入れたので main の sql/sheet_sync.sql をもう一度流してほしい」。
+- 対応: PR #28 の SQL を確かめ（取り込み元を変えずにキャンセルし、行動予定表に写されて戻ったら移行済みにする・キャンセルの備考を消す）、富本さんが本番に main（0ef51c5）の sql/sheet_sync.sql を流した（成功）。develop に main を取り込み（衝突なし）、テストの「本番に入っている版」を main 0ef51c5 に置き換えた。
+- 検証: 本番に入っていた版（b1451df）の上に流し直すテストを含め、scripts/sheet-sync の npm test 28 件すべて成功。
+- 残り: 上田さんの Apps Script の入れ替え。
