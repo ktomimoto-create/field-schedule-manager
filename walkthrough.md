@@ -1469,3 +1469,9 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
 - 要望: 上田さんから「PR #21 を main に入れたので main の sql/sheet_sync.sql を流してほしい」「develop に main を取り込んでほしい」。
 - 対応: PR #21 の SQL を PGlite で試し（号機で 1 件に決まるときだけ補う・2 回目で食い違いにならない・シートに番号が書かれたらシート優先）、本番の fc_requests の列がすべて text であることを確かめてから、富本さんが本番に main（7c2f989）の sql/sheet_sync.sql を流した（成功）。develop に main を取り込み、sql/sheet_sync.sql の衝突は両方の変更を残して合わせた。テストの「本番に入っている版」を main 7c2f989 に置き換え、PR #21 のテストを足した。
 - 検証: scripts/sheet-sync の npm test 27 件すべて成功（本番の版に今の版を流し直すテストも含む）。画面のコードは変えていない。
+
+## 2026-12-14: 月間予定表・行動予定表の自動取り込みを本番に適用（画面と DB）
+- 要望: 上田さんの確認 OK を受け、富本さんから「本番に適用」。
+- 対応: 上田さんの PR #22〜#27（残件数・区分の絞り込み・時間軸の完了の寄せ・確定の緑）を develop に取り込み（衝突なし）、develop を main（b1451df）に入れて画面を本番に出した。本番の列の型（schedules.date・status・notes・division・updated_by が text、sort_order が integer、staff.default_course が text、is_active が integer）を読むだけの SQL で確かめてから、富本さんが main の `sql/sheet_sync.sql` を本番に流した（成功）。テストの「本番に入っている版」を main b1451df に置き換えた。
+- 検証: 画面のビルド 0 件・vitest 189 件成功。本番で読むだけの確認: 5 引数の `fsm_sync_sheet_day` が 1、4 引数の旧版が 0、トリガー `fsm_schedules_staff_change` が 1、`fsm_sheet_remnants`・`fsm_sheet_notices` が 2、`staff.system_managed` が 1、anon は `fsm_notice` を実行できない（false）。
+- 残り: 上田さんの Apps Script に `month-parse.gs` を足し、`sheet-sync.gs` を新しい版に入れ替える（`dryRunMonthly` で試してから `startSchedule`）。「システム入力」の対象メンバーは、まだ誰も付けていない。

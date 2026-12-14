@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
 const SQL = readFileSync(new URL('../../../sql/sheet_sync.sql', import.meta.url), 'utf8')
-// 本番に入っている版（2026-12-11 に main 7c2f989 = PR #21 まで を流した）。本番に流すたびに main の版で置き換える。本番に流し直したときに壊れないかを試すためだけに使う
+// 本番に入っている版（2026-12-14 に main b1451df = 月間予定表の取り込みまで を流した）。本番に流すたびに main の版で置き換える。本番に流し直したときに壊れないかを試すためだけに使う
 const APPLIED_SQL = readFileSync(new URL('./fixtures/sheet_sync_applied.sql', import.meta.url), 'utf8')
 export const TOKEN = 'test-token-for-pglite'
 
