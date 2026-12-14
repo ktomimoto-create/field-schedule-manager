@@ -2419,9 +2419,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         }}
       >
         {field === 'target_time' ? (
-          normalizeTargetTime(cleanMetadata(value))
+          // 「10:00or13:00」のような長い指定も、セルの中で折り返して読めるようにする（行の高さを変えないよう 2 行まで。全文はマウスを合わせると出る）
+          <div className="cell-clamp-2 cell-break-anywhere">{normalizeTargetTime(cleanMetadata(value))}</div>
         ) : field === 'time_limit' ? (
-          toHalfWidth(cleanMetadata(value))
+          <div className="cell-clamp-2 cell-break-anywhere">{toHalfWidth(cleanMetadata(value))}</div>
         ) : field === 'description' ? (
           <div className="cell-clamp-3">{cleanMetadata(value)}</div>
         ) : field === 'notes' ? (
@@ -3503,7 +3504,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   {renderEditableCell(schedule, rowIndex, 'property_name', `${statusClass} ${isToday ? 'today-td' : ''} font-bold-cell`, schedule.property_name)}
                                   {renderEditableCell(schedule, rowIndex, 'work_type', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'description', `${statusClass} ${isToday ? 'today-td' : ''}`, schedule.description || '')}
-                                  {renderEditableCell(schedule, rowIndex, 'target_time', `${statusClass} ${isToday ? 'today-td' : ''} time-limit-cell`, undefined, {
+                                  {renderEditableCell(schedule, rowIndex, 'target_time', `${statusClass} ${isToday ? 'today-td' : ''} time-limit-cell`, normalizeTargetTime(cleanMetadata(schedule.target_time)) || undefined, {
                                     color: schedule.target_time === '必ず' ? 'var(--danger)' : 'inherit',
                                     fontWeight: schedule.target_time === '必ず' ? 'bold' : 'normal'
                                   })}
@@ -3643,7 +3644,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   {renderEditableCell(schedule, rowIndex, 'prefecture', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'transport', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'co_worker', `${statusClass} ${isToday ? 'today-td' : ''}`)}
-                                  {renderEditableCell(schedule, rowIndex, 'time_limit', `${statusClass} ${isToday ? 'today-td' : ''}`)}
+                                  {renderEditableCell(schedule, rowIndex, 'time_limit', `${statusClass} ${isToday ? 'today-td' : ''}`, toHalfWidth(cleanMetadata(schedule.time_limit)) || undefined)}
                                   {renderEditableCell(schedule, rowIndex, 'notes', `${statusClass} ${isToday ? 'today-td' : ''} text-muted-cell`, schedule.notes || '')}
                                 </tr>
                               );

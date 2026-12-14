@@ -485,6 +485,13 @@
   font-weight: 500;
 }
 
+/* 時間・TIME の列: 区切りの無い長い指定（「10:00or13:00」など）もどこででも折り返す */
+.day-calendar-table .cell-break-anywhere {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .staff-tag-cell {
   padding: 0.1rem 0.3rem;
   border-radius: 3px;
