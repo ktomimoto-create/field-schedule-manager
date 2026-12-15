@@ -4,6 +4,7 @@ import type { Branch, Schedule, Staff } from '../types'
 import { resolveScheduleBranch } from '../types'
 import { detectProgressEvent } from '../utils/timeline/progress'
 import { unreadCount, type ProgressNotice } from '../utils/timeline/notification'
+import { requestOsNotifyPermission, showOsNotice } from '../utils/osNotify'
 
 const LAST_READ_KEY = 'field_app_last_read_notification_at'
 const MAX_ITEMS = 50
@@ -24,9 +25,11 @@ interface Options {
   staff: Staff[]
   /** 自分の名前（updated_by に入る名前）。自分が押したものは通知しない */
   selfName: string
+  /** 画面を見ていないときに出す Windows の通知を押したときに、その予定を開く */
+  onOpenNotice?: (scheduleId: number) => void
 }
 
-export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, selfName }: Options) => {
+export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, selfName, onOpenNotice }: Options) => {
   const [items, setItems] = useState<ProgressNotice[]>([])
   const [latest, setLatest] = useState<ProgressNotice | null>(null)
   const [lastReadAt, setLastReadAt] = useState<number>(readLastRead)
@@ -36,6 +39,10 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
   const selfNameRef = useRef(selfName)
   const staffRef = useRef(staff)
   const schedulesRef = useRef(schedules)
+  const onOpenRef = useRef(onOpenNotice)
+  useEffect(() => {
+    onOpenRef.current = onOpenNotice
+  }, [onOpenNotice])
   useEffect(() => {
     branchRef.current = branch
     selfNameRef.current = selfName
@@ -52,6 +59,11 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
       if (!prevRef.current.has(id)) prevRef.current.set(id, s)
     }
   }, [schedules])
+
+  // 通知を受け取る人には、最小化中も Windows の通知を出せるよう、最初に一度だけ許可を聞く（Contact と同じ）
+  useEffect(() => {
+    if (enabled) void requestOsNotifyPermission()
+  }, [enabled])
 
   useEffect(() => {
     if (!enabled) return
@@ -83,6 +95,8 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
         }
         setItems(list => [notice, ...list].slice(0, MAX_ITEMS))
         setLatest(notice)
+        // 最小化・別タブ・別のアプリを見ているときは、Windows の通知でも知らせる
+        showOsNotice(notice, scheduleId => onOpenRef.current?.(scheduleId))
       })
       .subscribe(status => {
         // 接続できた時点の最新一覧で作り直す
