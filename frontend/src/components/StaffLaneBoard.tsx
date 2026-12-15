@@ -43,7 +43,7 @@ const WT_ICON: Record<string, React.FC<{ size?: number }>> = {
 
 /** 訪問カードの中身（カード表示と時間軸で共通）:
  *  1 行目 番号・号機・時間指定 ／ 2 行目 種別のアイコン・物件名 ／ 3 行目 作業内容の要約 ／ 4 行目 場所のバッジ（区・市と、県・方面の色の丸）
- *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠 */
+ *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑・結果が NG＝橙）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠 */
 export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; timeOverride?: string; grip?: boolean; place?: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, lock, timeOverride, grip, place: placeProp }) => {
   const time = normalizeTargetTime(s.target_time);
   const summary = summarizeDescription(s.description);
@@ -54,7 +54,7 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
   return (
     <>
       <div className="lane-card-top">
-        <span className={`lane-no p-${progress}`} title={PROGRESS_LABEL[progress]}>{noLabel ?? no}</span>
+        <span className={`lane-no p-${progress}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : PROGRESS_LABEL[progress]}>{noLabel ?? no}</span>
         <span className="lane-unit">{s.unit_number || ''}</span>
         {time === '必ず' ? <span className="lane-must">必ず</span> : (time || timeOverride) ? <span className={`lane-time${time ? ' is-set' : ''}`}>{time || timeOverride}</span> : null}
         {lock && <Lock size={12} className="lane-lock" />}

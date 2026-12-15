@@ -14,7 +14,8 @@ type ProgressFields = Pick<Schedule, 'status' | 'result'> & Partial<Pick<Schedul
 export const progressOf = (s: ProgressFields): Progress => {
   // 結果欄だけを見る（旧画面は結果を戻しても時刻を消さないので、時刻からは決めない）
   if (s.status === 'cancelled' || s.result === 'キャンセル') return 'cancelled'
-  if (s.result === '完了') return 'done'
+  // NG もその日の対応は済んだので完了と同じ扱い（カードの印は ActionCard で「NG」と出す）
+  if (s.result === '完了' || s.result === 'NG') return 'done'
   if (s.result === '作業中') return 'active'
   return 'todo'
 }

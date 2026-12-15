@@ -532,7 +532,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     resultValue: string,
     startedAt?: string | null,
     completedAt?: string | null,
-    reportNotes?: string | null
+    reportNotes?: string | null,
+    statusValue?: string
   ) => {
     try {
       const getEditorName = () => {
@@ -559,6 +560,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               if (startedAt !== undefined) u.started_at = startedAt || undefined;
               if (completedAt !== undefined) u.completed_at = completedAt || undefined;
               if (reportNotes !== undefined) u.report_notes = reportNotes || undefined;
+              if (statusValue !== undefined) u.status = statusValue as Schedule['status'];
               return u;
             }
             return s;
@@ -573,6 +575,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       if (startedAt !== undefined) payload.started_at = startedAt;
       if (completedAt !== undefined) payload.completed_at = completedAt;
       if (reportNotes !== undefined) payload.report_notes = reportNotes;
+      // 結果を「キャンセル」にしたときは予定もキャンセル、キャンセルから戻したときは確定に戻す
+      if (statusValue !== undefined) payload.status = statusValue;
 
       const { error: patchError } = await withTimeout(
         supabase.from('schedules').update(payload).eq('id', idVal),

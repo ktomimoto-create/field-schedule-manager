@@ -7,6 +7,7 @@ describe('progressOf', () => {
     expect(progressOf(makeSchedule())).toBe('todo')
     expect(progressOf(makeSchedule({ result: '作業中', started_at: '10:00' }))).toBe('active')
     expect(progressOf(makeSchedule({ result: '完了' }))).toBe('done')
+    expect(progressOf(makeSchedule({ result: 'NG' }))).toBe('done')
     expect(progressOf(makeSchedule({ result: '', completed_at: '11:00' }))).toBe('todo')
     expect(progressOf(makeSchedule({ result: 'キャンセル' }))).toBe('cancelled')
     expect(progressOf(makeSchedule({ status: 'cancelled', result: '完了' }))).toBe('cancelled')
