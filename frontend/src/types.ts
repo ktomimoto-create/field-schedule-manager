@@ -127,6 +127,10 @@ export const getShortName = (name: string | null | undefined): string => {
   ) {
     return 'フーギー';
   }
+  // 佐藤が 2 人いる（東京の佐藤 健文・大阪の佐藤 正治）。大阪の佐藤さんは苗字だけにせず「佐藤正治」と出す（2026-12-15 上田さん）
+  if (trimmed.replace(/[\s　]+/g, '') === '佐藤正治') {
+    return '佐藤正治';
+  }
 
   // FE, SF, FR などのプレフィックス付き（委託・外部パートナー）の処理
   // 例: "FE武田" -> "武田", "FR土屋" -> "土屋", "FR 金谷" -> "金谷"
