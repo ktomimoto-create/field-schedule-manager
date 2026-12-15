@@ -314,7 +314,7 @@ header {
 }
 .time-wheel-scroll {
   position: relative;
-  box-sizing: content-box;
+  box-sizing: border-box;
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   overscroll-behavior: contain;

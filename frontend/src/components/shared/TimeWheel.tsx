@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Clock } from 'lucide-react'
 import { HOUR_OPTIONS, minuteOptions } from '../../utils/timeRoll'
 
-// 時・分を時計のロール（ホイール）で選ぶ部品（2026-12-15 上田さん「時計みたいにロールモーダルで選ぶようにしたい」）。
+// 時・分を時計のロール（ホイール）で選ぶ部品。ロールの枠は border-box で高さ ITEM*VISIBLE（上下の PAD は内側）（2026-12-15 上田さん「時計みたいにロールモーダルで選ぶようにしたい」）。
 // ボタンを押すと小さなパネルが開き、時・分の 2 本のロールを回して（スクロール・ドラッグ・クリック・上下キー）選ぶ。
 // 「決定」で書き込み、外を押す・Esc・「キャンセル」では書き込まない。
 
