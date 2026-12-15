@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
 import { X, Mail, Lock } from 'lucide-react';
 import { Select } from './shared/Select';
+import { DurationRoll, TargetTimeRoll } from './shared/TimeRollFields';
+import { isDurationComplete } from '../utils/timeRoll';
 import { resolveAddress } from '../utils/addressResolver';
 import { supabase } from '../supabaseClient';
 import { findStaffByName, getShortName, toHalfWidth, normalizeTargetTime, splitCoWorkers, canManageSchedules } from '../types';
@@ -538,6 +540,10 @@ ${description || ''}
       alert('物件名と対応日は必須です。');
       return;
     }
+    if (!isDurationComplete(timeLimit)) {
+      alert('TIME は数と単位（m・h・d）の両方を選んでください。');
+      return;
+    }
 
     const isEdit = !!(selectedSchedule && selectedSchedule.id && !String(selectedSchedule.id).startsWith('temp-'));
 
@@ -885,43 +891,7 @@ ${description || ''}
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="target_time">時間（指定時間）</label>
-                <input
-                  type="text"
-                  id="target_time"
-                  className="form-control"
-                  value={targetTime}
-                  onChange={(e) => setTargetTime(e.target.value)}
-                  onBlur={() => setTargetTime(normalizeTargetTime(targetTime))}
-                  disabled={isInputDisabled}
-                />
-                {/* 定型チップ: 必ず・AM・PM の3つのみ (注釈文字なし) */}
-                <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>定型:</span>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip urgent ${targetTime === '必ず' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('必ず')}
-                    disabled={isInputDisabled}
-                  >
-                    必ず
-                  </button>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip standard ${targetTime === 'AM' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('AM')}
-                    disabled={isInputDisabled}
-                  >
-                    AM
-                  </button>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip standard ${targetTime === 'PM' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('PM')}
-                    disabled={isInputDisabled}
-                  >
-                    PM
-                  </button>
-                </div>
+                <TargetTimeRoll value={targetTime} onChange={setTargetTime} disabled={isInputDisabled} />
               </div>
             </div>
 
@@ -1085,7 +1055,6 @@ ${description || ''}
                     { value: 'FTS', label: 'FTS' },
                     { value: '委託', label: '委託' },
                     { value: '未定', label: '未定' },
-                    { value: '直行直帰', label: '直行直帰' },
                   ]}
                 />
               </div>
@@ -1152,15 +1121,7 @@ ${description || ''}
 
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="time_limit">TIME</label>
-                <input
-                  type="text"
-                  id="time_limit"
-                  className="form-control"
-                  value={timeLimit}
-                  onChange={(e) => setTimeLimit(e.target.value)}
-                  onBlur={() => setTimeLimit(toHalfWidth(timeLimit))}
-                  disabled={isInputDisabled}
-                />
+                <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
               </div>
             </div>
 
