@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fillPrefectureFromArea } from './fillPrefecture';
 import type { Schedule } from '../types';
 
-const s = (id: number, area: string | null, prefecture: string | null) =>
-  ({ id, area, prefecture } as Schedule);
+const s = (id: number, area: string | null, prefecture: string | null, unit_number: string | null = null) =>
+  ({ id, area, prefecture, unit_number } as Schedule);
 
 describe('fillPrefectureFromArea', () => {
   it('県別が空の予定に、同じエリアのほかの予定で一番多い県別を入れる', () => {
@@ -57,5 +57,18 @@ describe('fillPrefectureFromArea', () => {
   it('入れるものが無ければ元の配列をそのまま返す', () => {
     const input = [s(1, '台東区', '23')];
     expect(fillPrefectureFromArea(input)).toBe(input);
+  });
+
+  it('号機の物件マスタの住所から決めた県別を、いちばん先に使う', () => {
+    const out = fillPrefectureFromArea(
+      [s(1, '南区', '', '1234'), s(2, '台東区', '23'), s(3, '台東区', '', '999'), s(4, '南区', '', ' 5678 ')],
+      { '1234': '神奈川', '999': '都下', '5678': '埼玉' },
+    );
+    expect(out.map(x => x.prefecture)).toEqual(['神奈川', '23', '都下', '埼玉']);
+  });
+
+  it('住所から決まらない号機は、今までどおりエリアから決める', () => {
+    const out = fillPrefectureFromArea([s(1, '台東区', '23'), s(2, '台東区', '', '1')], { '2': '千葉' });
+    expect(out.find(x => x.id === 2)!.prefecture).toBe('23');
   });
 });

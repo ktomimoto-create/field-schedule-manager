@@ -26,6 +26,7 @@ import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
+import { fetchAddressesByUnit } from './utils/geocode';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
@@ -76,8 +77,31 @@ function App() {
   const [staff, setStaff] = useState<Staff[]>([]);
 
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
-  // 県別が空の予定は、エリアから県別を入れて表示する（DB は書き換えない）
-  const displaySchedules = useMemo(() => fillPrefectureFromArea(schedules), [schedules]);
+  // 県別が空の予定は、号機の物件マスタの住所 → エリアの順に県別を入れて表示する（DB は書き換えない）
+  const [prefByUnit, setPrefByUnit] = useState<Record<string, string>>({});
+  const prefLookedUpUnits = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const namesByUnit: Record<string, string> = {};
+    for (const s of schedules) {
+      const unit = (s.unit_number || '').trim();
+      if (!unit || (s.prefecture || '').trim() || prefLookedUpUnits.current.has(unit)) continue;
+      namesByUnit[unit] = s.property_name || '';
+    }
+    const units = Object.keys(namesByUnit);
+    if (units.length === 0) return;
+    units.forEach(u => prefLookedUpUnits.current.add(u));
+    fetchAddressesByUnit(units, namesByUnit)
+      .then(addresses => {
+        const found: Record<string, string> = {};
+        for (const [unit, address] of Object.entries(addresses)) {
+          const { prefecture } = resolveAddress(address);
+          if (prefecture) found[unit] = prefecture;
+        }
+        if (Object.keys(found).length > 0) setPrefByUnit(prev => ({ ...prev, ...found }));
+      })
+      .catch(() => units.forEach(u => prefLookedUpUnits.current.delete(u)));
+  }, [schedules]);
+  const displaySchedules = useMemo(() => fillPrefectureFromArea(schedules, prefByUnit), [schedules, prefByUnit]);
 
   const branchSchedules = useMemo(() => {
     return displaySchedules.filter(s => resolveScheduleBranch(s) === currentBranch);
