@@ -25,6 +25,7 @@ import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
+import { fillPrefectureFromArea } from './utils/fillPrefecture';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
@@ -75,9 +76,12 @@ function App() {
   const [staff, setStaff] = useState<Staff[]>([]);
 
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
+  // 県別が空の予定は、エリアから県別を入れて表示する（DB は書き換えない）
+  const displaySchedules = useMemo(() => fillPrefectureFromArea(schedules), [schedules]);
+
   const branchSchedules = useMemo(() => {
-    return schedules.filter(s => resolveScheduleBranch(s) === currentBranch);
-  }, [schedules, currentBranch]);
+    return displaySchedules.filter(s => resolveScheduleBranch(s) === currentBranch);
+  }, [displaySchedules, currentBranch]);
 
   const branchStaff = useMemo(() => {
     return staff.filter(st => resolveStaffBranch(st) === currentBranch);
@@ -1962,7 +1966,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 )}
                 {activeTab === 'fe' && (
                   <FeActionView
-                    schedules={schedules}
+                    schedules={displaySchedules}
                     staff={staff}
                     currentStaffId={currentStaffId}
                     isSandbox={isSandboxMode}

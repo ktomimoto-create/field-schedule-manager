@@ -72,6 +72,17 @@ const normPrefKey = (p: string) => {
   return t;
 };
 
+/** エリアだけから県別の値（'23'・'都下'・'神奈川'・'千葉'・'埼玉'）を決める。印付きの区か、1 つの県にしか無い名前のときだけ。分からなければ空 */
+export const prefKeyFromArea = (areaRaw: string): string => {
+  const areaTrim = (areaRaw || '').trim();
+  const m = /^(.+区)([A-Z])$/.exec(areaTrim);
+  if (m && SUFFIX_PREF[m[2]]) return SUFFIX_PREF[m[2]];
+  const area = m ? m[1] : areaTrim;
+  if (!area) return '';
+  const hits = PREFS.filter(p => p.groups.some(g => g.areas.includes(area)));
+  return hits.length === 1 ? hits[0].key : '';
+};
+
 /** 予定の県別（'23'・'都下'・'神奈川' など）とエリア（'中央区T' など、印付きのまま）から、出す文字と丸の色を決める。どちらも空なら null */
 export const placeTone = (prefRaw: string, areaRaw: string): PlaceTone | null => {
   const areaTrim = (areaRaw || '').trim();
