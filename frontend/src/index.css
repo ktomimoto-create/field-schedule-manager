@@ -725,8 +725,8 @@ main {
 /* 予定の編集の「時間（指定時間）」「TIME」のロール（TimeRollFields） */
 .time-roll { display: flex; flex-direction: column; gap: 6px; }
 .time-roll-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.time-roll .time-roll-num.form-control { width: 76px; flex: 0 0 76px; min-width: 0; }
-.time-roll .time-roll-unit.form-control { width: 76px; flex: 0 0 76px; min-width: 0; }
+.time-roll .time-roll-num.form-control { width: 88px; flex: 0 0 88px; min-width: 0; }
+.time-roll .time-roll-unit.form-control { width: 88px; flex: 0 0 88px; min-width: 0; }
 .time-roll-sep { color: var(--text-muted); }
 .time-roll-until { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; line-height: 1.4; color: var(--text-secondary); cursor: pointer; }
 .time-roll-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }

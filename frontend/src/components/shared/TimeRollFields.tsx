@@ -57,6 +57,8 @@ export function TargetTimeRoll({ value, onChange, disabled }: TargetProps) {
     <div className="time-roll">
       <div className="time-roll-row">
         <ClockRoll value={start} onChange={s => write(s, clock?.until ?? false, clock?.end)} disabled={disabled} label="開始" />
+      </div>
+      <div className="time-roll-row">
         <label className="time-roll-until" title="その時刻までに対応する（17:00迄）">
           <input
             type="checkbox"
