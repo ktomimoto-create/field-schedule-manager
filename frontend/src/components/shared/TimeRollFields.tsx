@@ -84,8 +84,7 @@ export function TargetTimeRoll({ value, onChange, disabled }: TargetProps) {
         )}
       </div>
       {clock?.end && start && (
-        <div className="time-roll-row">
-          <span className="time-roll-hint">〜</span>
+        <div className="time-roll-row" title="終わりの時刻">
           <ClockRoll value={clock.end} onChange={e => write(start, false, e)} disabled={disabled} label="終わり" />
         </div>
       )}
