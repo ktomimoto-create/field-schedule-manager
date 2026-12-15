@@ -94,6 +94,18 @@ describe('予定の並び（compareSchedules）', () => {
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([2, 5, 4, 1, 3])
   })
 
+  it('担当者のいない予定（委託など）は、種別が「委託」の予定を「設置」などのあとにまとめる（それぞれの中はエリア順のまま）', () => {
+    const rows = [
+      row(1, { work_type: '設置', area: '荒川区' }),
+      row(2, { work_type: '委託', area: '市川市' }),
+      row(3, { work_type: '設置', area: '杉並区' }),
+      row(4, { work_type: '委託', area: '世田谷区' }),
+      row(5, { work_type: '設置', area: '西区S' }),
+      row(6, { staff_id: 27, work_type: '委託', area: '港区' }),
+    ]
+    expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([6, 1, 3, 5, 2, 4])
+  })
+
   it('コースがある予定はコース順のまま', () => {
     const rows = [row(1, { staff_id: 9, course: '3' }), row(2, { staff_id: 1, course: '10' }), row(3, { staff_id: 5, course: '1' })]
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([3, 1, 2])

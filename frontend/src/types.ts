@@ -557,6 +557,13 @@ export const compareSchedules = (a: Schedule, b: Schedule): number => {
   if (aHasStaff !== bHasStaff) return aHasStaff ? -1 : 1;
   if (aHasStaff && bHasStaff && a.staff_id !== b.staff_id) return Number(a.staff_id) - Number(b.staff_id);
 
+  // 3c. 担当者のいない予定（委託の会社名だけの行など）は、種別が「委託」の予定を「設置」などのあとにまとめる（2026-12-15 富本さん）
+  if (!aHasStaff && !bHasStaff) {
+    const aItaku = a.work_type === '委託';
+    const bItaku = b.work_type === '委託';
+    if (aItaku !== bItaku) return aItaku ? 1 : -1;
+  }
+
   // 4. 第2キー: エリア（area）昇順（空欄は末尾）
   const areaCmp = compareValuesWithEmptyLast(a.area, b.area, false);
   if (areaCmp !== 0) return areaCmp;
