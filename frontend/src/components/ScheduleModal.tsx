@@ -1043,7 +1043,6 @@ ${description || ''}
                     { value: 'FTS', label: 'FTS' },
                     { value: '委託', label: '委託' },
                     { value: '未定', label: '未定' },
-                    { value: '直行直帰', label: '直行直帰' },
                   ]}
                 />
               </div>
