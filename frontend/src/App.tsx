@@ -1064,6 +1064,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     schedules,
     staff,
     selfName: selfEditorName,
+    onOpenNotice: id => handleOpenNotice(id),
   });
   const handleOpenNotice = (scheduleId: number) => {
     if (isModalOpen && !modalReadOnly && !window.confirm('編集中の予定を閉じて、通知の予定を開きますか？')) return;
