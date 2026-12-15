@@ -570,6 +570,35 @@
   border-color: rgba(16, 185, 129, 0.3);
 }
 
+/* 結果のボタン（押すと選択肢が出る）。色は今の結果で決め、マウスを合わせても色を変えない（未対応が緑に見えて完了と紛らわしかったため） */
+.btn-result {
+  --c: var(--text-secondary);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 4px;
+  background: var(--bg-primary);
+  color: var(--c);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+.btn-result-done { --c: #059669; background: color-mix(in srgb, #059669 12%, var(--bg-primary)); }
+.btn-result-ng { --c: #d97706; background: color-mix(in srgb, #d97706 12%, var(--bg-primary)); }
+.btn-result-cancel { --c: #64748b; background: color-mix(in srgb, #64748b 12%, var(--bg-primary)); }
+.btn-result:hover { border-color: var(--c); }
+.btn-result-label { display: inline-flex; align-items: center; gap: 4px; }
+.btn-result-time { font-size: 0.65rem; opacity: 0.8; }
+.result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
+.result-badge-ng { color: #d97706; background: color-mix(in srgb, #d97706 12%, transparent); }
+.result-badge-cancel { color: #64748b; background: color-mix(in srgb, #64748b 12%, transparent); }
+.result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
+
 /* ステータスセル */
 .status-badge-cell {
   padding: 0.2rem 0.4rem;

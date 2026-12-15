@@ -230,6 +230,7 @@
 }
 .lane-no.p-working { background: #dc2626; }
 .lane-no.p-done { background: #059669; }
+.lane-no.p-done.is-ng { background: #d97706; }
 .lane-must {
   flex-shrink: 0;
   padding: 0 6px;

@@ -18,7 +18,15 @@ import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
 import DatePicker from './shared/DatePicker';
+import { ResultMenu } from './shared/ResultMenu';
+import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import './GridView.css';
+
+// 結果の色分け（完了＝緑、NG＝橙、キャンセル＝灰、未対応＝枠だけ）
+const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel' | 'todo' => {
+  const r = (result || '').trim();
+  return r === '完了' ? 'done' : r === 'NG' ? 'ng' : r === 'キャンセル' ? 'cancel' : 'todo';
+};
 
 const parseTSV = (text: string): string[][] => {
   const result: string[][] = [];
@@ -125,7 +133,7 @@ interface GridViewProps {
   viewDate?: string;
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
-  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null) => Promise<void>;
+  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -522,24 +530,23 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
 
-  // 表の「未対応／完了」ボタン。FE 画面や右クリックと同じく、完了にしたら完了の時刻（開始が空なら開始も）を記録し、
-  // 戻したら開始・完了の時刻も消す（開始だけ残ると「対応中」に見えるため）
-  const handleQuickCompleteToggle = async (schedule: Schedule) => {
-    const completing = schedule.result !== '完了';
-    const now = nowHmJst();
+  // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
+  // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
+  const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
+  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice) => {
+    const c = resultChange(schedule, choice, nowHmJst());
     try {
       if (onUpdateResult) {
-        if (completing) await onUpdateResult(schedule.id, '完了', schedule.started_at || now, now);
-        else await onUpdateResult(schedule.id, '', null, null);
+        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status);
       } else {
-        await onSave(
-          completing
-            ? { id: schedule.id, result: '完了', started_at: schedule.started_at || now, completed_at: now }
-            : { id: schedule.id, result: '', started_at: null, completed_at: null }
-        );
+        await onSave({
+          id: schedule.id, result: c.result, started_at: c.startedAt, completed_at: c.completedAt,
+          ...(c.status ? { status: c.status } : {}),
+        });
       }
     } catch (error) {
       console.error('Failed to quick update status:', error);
+      throw error;
     }
   };
 
@@ -1360,7 +1367,6 @@ export const GridView: React.FC<GridViewProps> = ({
             ) : (
               sortedSchedules.map((schedule, rowIndex) => {
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
-                const isCompleted = schedule.result === '完了';
                 // 行の色: 完了＝緑、対応中＝黄（結果の「完了」と同じ色の付け方。文字は薄くしない）
                 const rowProgress = progressOf(schedule, feEvents);
 
@@ -1602,42 +1608,31 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 13)}
                     >
                       {isAdmin ? (
-                        isCompleted ? (
-                          <button
-                            className="btn-result-completed"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickCompleteToggle(schedule);
-                            }}
-                            title="未完了に戻す"
-                            style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px', padding: '0.2rem 0.5rem', height: 'auto', minHeight: 'unset' }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <CheckCircle2 size={12} />
-                              完了
-                            </div>
-                            {schedule.completed_at && (
-                              <span style={{ fontSize: '0.65rem', opacity: 0.8 }}>{schedule.completed_at}</span>
-                            )}
-                          </button>
-                        ) : (
-                          <button
-                            className="btn-result-incomplete"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickCompleteToggle(schedule);
-                            }}
-                            title="完了にする"
-                          >
-                            未対応
-                          </button>
-                        )
+                        <button
+                          type="button"
+                          className={`btn-result btn-result-${resultTone(schedule.result)}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
+                          }}
+                          title="押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）"
+                          aria-haspopup="menu"
+                        >
+                          <span className="btn-result-label">
+                            {resultTone(schedule.result) === 'done' && <CheckCircle2 size={12} />}
+                            {resultLabel(schedule.result)}
+                          </span>
+                          {isResultClosed(schedule.result) && schedule.completed_at && (
+                            <span className="btn-result-time">{schedule.completed_at}</span>
+                          )}
+                        </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell ${isCompleted ? 'status-confirmed' : 'status-draft'}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {isCompleted ? '完了' : '未対応'}
+                          <span className={`status-badge-cell result-badge-${resultTone(schedule.result)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {resultLabel(schedule.result)}
                           </span>
-                          {isCompleted && schedule.completed_at && (
+                          {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
                           )}
                         </div>
@@ -1682,6 +1677,15 @@ export const GridView: React.FC<GridViewProps> = ({
         initialFilterStaff={myScheduleOnly && currentStaffId !== null ? String(currentStaffId) : filterStaff}
       />
 
+
+      {resultMenu && (
+        <ResultMenu
+          at={resultMenu.at}
+          current={resultMenu.schedule.result || ''}
+          onSelect={choice => handleResultChoice(resultMenu.schedule, choice)}
+          onClose={() => setResultMenu(null)}
+        />
+      )}
 
       {/* スプレッドシート風コピートースト通知 */}
       {copyToast && (

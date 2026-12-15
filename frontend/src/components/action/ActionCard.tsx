@@ -46,7 +46,7 @@ export function ActionCard({ schedule: s, order, canReport, busy, onOpen, onStar
       <div className="ac-head">
         <span className="ac-order tl-num">{order}</span>
         <span className="tl-badge tl-wt-badge">{s.work_type || '種別なし'}</span>
-        <span className="tl-badge ac-progress-badge">{PROGRESS_LABEL[progress]}</span>
+        <span className="tl-badge ac-progress-badge">{s.result === 'NG' ? 'NG' : PROGRESS_LABEL[progress]}</span>
         {badge && (
           <span className="tl-badge ac-urgent" title="指定時間">
             <Clock size={12} />

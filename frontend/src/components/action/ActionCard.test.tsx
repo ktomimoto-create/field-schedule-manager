@@ -36,6 +36,12 @@ describe('ActionCard', () => {
     expect(screen.getByText('10:40')).toBeInTheDocument()
   })
 
+  it('NG: 印は「NG」と出し、ボタンは出さない', () => {
+    renderCard({ result: 'NG', started_at: '10:05', completed_at: '10:40' })
+    expect(screen.getByText('NG')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /開始|完了/ })).toBeNull()
+  })
+
   it('報告ボタン: 状態によらず出て、押してもカードは開かない', () => {
     const h = renderCard({ result: '完了', started_at: '10:05', completed_at: '10:40' })
     fireEvent.click(screen.getByRole('button', { name: '結果を報告・直す' }))

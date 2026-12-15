@@ -301,6 +301,47 @@ test('今日の行が「完了」になると completed_at に「HH:MM」の文�
   assert.equal(p.completed_at, null)
 })
 
+test('結果の「NG」「キャンセル」も完了と同じく結果に入る（NG は今日なら完了の時刻も入る。キャンセルは予定もキャンセル）', async () => {
+  const db = await freshDb()
+  await addStaff(db, '鈴木 一郎')
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
+  const blank = [
+    row({ unit: '6001', property: '物件NG', staff: '鈴木', result: '' }),
+    row({ unit: '6002', property: '物件CX', staff: '鈴木', result: '' }),
+  ]
+  await syncDay(db, today, blank)
+  await syncDay(db, today, [
+    row({ unit: '6001', property: '物件NG', staff: '鈴木', result: 'NG' }),
+    row({ unit: '6002', property: '物件CX', staff: '鈴木', result: 'キャンセル' }),
+  ])
+  const by = async name => (await schedulesOn(db, today)).find(s => s.property_name === name)
+  const ng = await by('物件NG')
+  assert.equal(ng.result, 'NG')
+  assert.match(ng.completed_at, /^\d{1,2}:\d{2}$/)
+  const cx = await by('物件CX')
+  assert.equal(cx.result, 'キャンセル')
+  assert.equal(cx.status, 'cancelled')
+  assert.equal(cx.completed_at, null)
+
+  // 最初から NG・キャンセルで書かれた行も入る
+  const past = '2026-12-02'
+  await syncDay(db, past, [
+    row({ unit: '6003', property: '物件NG2', staff: '鈴木', result: 'NG' }),
+    row({ unit: '6004', property: '物件CX2', staff: '鈴木', result: 'キャンセル' }),
+  ])
+  const rows = await schedulesOn(db, past)
+  assert.equal(rows.find(s => s.property_name === '物件NG2').result, 'NG')
+  assert.equal(rows.find(s => s.property_name === '物件CX2').result, 'キャンセル')
+
+  // アプリで入れた結果は、シートの結果で上書きしない（完了と同じ）
+  await db.query(`update schedules set result = '完了' where id = $1`, [ng.id])
+  await syncDay(db, today, [
+    row({ unit: '6001', property: '物件NG', staff: '鈴木', result: 'NG' }),
+    row({ unit: '6002', property: '物件CX', staff: '鈴木', result: 'キャンセル' }),
+  ])
+  assert.equal((await by('物件NG')).result, '完了')
+})
+
 test('行動予定表ができた日に月間予定表へ後から足された行だけを「行動予定表に書いてください」と知らせる', async () => {
   const db = await freshDb()
   await addStaff(db, '鈴木 一郎')
