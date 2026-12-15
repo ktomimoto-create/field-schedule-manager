@@ -17,6 +17,7 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
+import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import './GridView.css';
 
@@ -398,8 +399,17 @@ export const GridView: React.FC<GridViewProps> = ({
     .filter(h => h.name)
     .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
 
+  // 全体事項: 行動予定表の 1 行目の社内予定（「吉沼：営業」→「営業対応：吉沼」、「賞与授与式 9:00（本社3F）」）。表には出さず、公休の右に出す
+  const dayNotices = dayNoticesOf(
+    schedules.filter(s => s.date === selectedDate),
+    s => {
+      const st = staff.find(x => x.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
+      return getShortName(st ? st.name : s.staff_name || '');
+    }
+  );
+
   const filteredSchedules = schedules.filter(s => {
-    if (s.work_type === '休暇') {
+    if (s.work_type === '休暇' || isOfficeNotice(s)) {
       return false;
     }
     if (s.date !== selectedDate) {
@@ -1198,9 +1208,9 @@ export const GridView: React.FC<GridViewProps> = ({
         </div>
       </div>
 
-      {holidayStaff.length > 0 && (
+      {(holidayStaff.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
-          <span className="holiday-label">本日の公休：</span>
+          {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
             <span key={name} className="holiday-badge" style={{ gap: '6px' }}>
               {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
@@ -1214,6 +1224,14 @@ export const GridView: React.FC<GridViewProps> = ({
               {name}
             </span>
           ))}
+          {dayNotices.length > 0 && (
+            <span className="day-notices">
+              <span className="holiday-label">全体事項：</span>
+              {dayNotices.map(n => (
+                <span key={n.key} className="day-notice">{n.text}</span>
+              ))}
+            </span>
+          )}
         </div>
       )}
 

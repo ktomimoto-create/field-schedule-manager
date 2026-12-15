@@ -1,4 +1,5 @@
 import type { Schedule } from '../types';
+import { isOfficeNotice } from './dayNotices';
 
 /** 委託の予定（行動予定表の区分が「委託」、または種別が「委託」） */
 export const isConsignment = (s: Pick<Schedule, 'division' | 'work_type'>): boolean =>
@@ -13,7 +14,7 @@ export const countRemaining = (
   includeConsignment: boolean
 ): { remaining: number; total: number } => {
   const target = daySchedules.filter(
-    s => s.work_type !== '休暇' && s.status !== 'cancelled' && (includeConsignment || !isConsignment(s))
+    s => s.work_type !== '休暇' && !isOfficeNotice(s) && s.status !== 'cancelled' && (includeConsignment || !isConsignment(s))
   );
   return { remaining: target.filter(s => s.result !== '完了').length, total: target.length };
 };
