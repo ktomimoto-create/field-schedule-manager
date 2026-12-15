@@ -17,6 +17,8 @@ const timeOf = (s: Pick<Schedule, 'target_time'>): string => {
   return t && t !== '指定なし' ? t : ''
 }
 
+const TIME_ONLY = /^\d{1,2}([:：]\d{2}|時(\d{1,2}分)?)\s*([～〜~-]\s*(\d{1,2}([:：]\d{2}|時))?)?$/
+
 export interface DayNotice {
   key: string
   /** 「営業対応：吉沼」「健康診断：下田 8:30・池宮 10:00」「賞与授与式 9:00（本社3F）」 */
@@ -39,7 +41,9 @@ export const dayNoticesOf = (
     const desc = (s.description || '').trim() || '社内用務'
     const note = cleanMetadata(s.notes)
     const time = timeOf(s)
-    const name = s.staff_id || (s.staff_name || '').trim() ? nameOf(s) : ''
+    // 担当の欄が時刻だけ（前の取り込みで「9:00」を人として読んだもの）は人がいない扱い
+    const rawStaff = (s.staff_name || '').trim()
+    const name = s.staff_id || (rawStaff && !TIME_ONLY.test(rawStaff)) ? nameOf(s) : ''
     if (!name) {
       events.push({ key: `event-${s.id}`, text: `${desc}${time ? ` ${time}` : ''}${note ? `（${note}）` : ''}` })
       continue

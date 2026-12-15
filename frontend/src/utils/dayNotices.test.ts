@@ -16,6 +16,11 @@ describe('全体事項（行動予定表の 1 行目の社内予定）', () => {
     expect(out.map(n => n.text)).toEqual(['営業対応：吉沼', '賞与授与式 9:00（本社3F）'])
   })
 
+  it('前の取り込みで担当が「9:00」になった全員の行事も、人のいない行事として出す', () => {
+    const old = office({ id: 3, staff_id: null, staff_name: '9:00', description: '賞与授与式', target_time: '9:00', notes: '本社3F' })
+    expect(dayNoticesOf([old], s => s.staff_name || '').map(n => n.text)).toEqual(['賞与授与式 9:00（本社3F）'])
+  })
+
   it('同じ用務の人は 1 つにまとめ、時刻を付ける', () => {
     const list = [
       office({ id: 1, staff_id: 1, staff_name: '下田 二郎', description: '健康診断', target_time: '8:30' }),
