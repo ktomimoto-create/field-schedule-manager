@@ -1183,12 +1183,36 @@ tr:hover .cell-edit-modal-btn {
   padding-left: 0;
   border-left: none;
 }
+/* 全体事項は公休より目立たせる（黄色系で強調・2026-12-15 上田さん） */
+.day-notices-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #b45309;
+}
 .day-notice {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
   font-size: 0.8rem;
   line-height: 1.5;
-  color: var(--text-primary);
-  padding: 0.15rem 0.6rem;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #78350f;
+  padding: 0.2rem 0.65rem;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
   border-radius: 6px;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15);
   overflow-wrap: anywhere;
 }
+.day-notice-title { font-weight: 700; }
+.day-notice-icon { color: #d97706; flex: none; }
+.day-notice-sep { color: #b45309; }
+.day-notice-person { display: inline-flex; align-items: center; gap: 4px; }
+.day-notice-detail { font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif; font-variant-numeric: tabular-nums; }
+.dark-theme .day-notices-label { color: #fbbf24; }
+.dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }

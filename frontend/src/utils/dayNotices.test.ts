@@ -16,6 +16,17 @@ describe('全体事項（行動予定表の 1 行目の社内予定）', () => {
     expect(out.map(n => n.text)).toEqual(['営業対応：吉沼', '賞与授与式 9:00（本社3F）'])
   })
 
+  it('人の用務は人ごとに（顔写真を出せるよう）、行事は見出しと時刻・場所に分けて持つ', () => {
+    const list = [
+      office({ id: 1, staff_id: 3, staff_name: '吉沼 亮', description: '営業' }),
+      office({ id: 2, staff_id: null, staff_name: undefined, description: '賞与授与式', target_time: '9:00', notes: '本社3F' }),
+    ]
+    const [task, event] = dayNoticesOf(list, s => (s.staff_name || '').split(' ')[0])
+    expect(task).toMatchObject({ kind: 'task', title: '営業対応', detail: '' })
+    expect(task.people.map(p => [p.name, p.extra, p.schedule.id])).toEqual([['吉沼', '', 1]])
+    expect(event).toMatchObject({ kind: 'event', title: '賞与授与式', detail: '9:00（本社3F）', people: [] })
+  })
+
   it('前の取り込みで担当が「9:00」になった全員の行事も、人のいない行事として出す', () => {
     const old = office({ id: 3, staff_id: null, staff_name: '9:00', description: '賞与授与式', target_time: '9:00', notes: '本社3F' })
     expect(dayNoticesOf([old], s => s.staff_name || '').map(n => n.text)).toEqual(['賞与授与式 9:00（本社3F）'])

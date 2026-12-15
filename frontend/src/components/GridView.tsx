@@ -4,7 +4,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -22,6 +22,16 @@ import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import './GridView.css';
+
+/** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
+const StaffFace: React.FC<{ name: string; avatarUrl?: string | null }> = ({ name, avatarUrl }) =>
+  avatarUrl ? (
+    <img src={avatarUrl} alt={name} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+  ) : (
+    <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
+      {name.substring(0, 1)}
+    </span>
+  );
 
 const parseTSV = (text: string): string[][] => {
   const result: string[][] = [];
@@ -1216,21 +1226,35 @@ export const GridView: React.FC<GridViewProps> = ({
           {holidayStaff.map(({ name, member }) => (
             <span key={name} className="holiday-badge" style={{ gap: '6px' }}>
               {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-              {member?.avatar_url ? (
-                <img src={member.avatar_url} alt={name} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-              ) : (
-                <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
-                  {name.substring(0, 1)}
-                </span>
-              )}
+              <StaffFace name={name} avatarUrl={member?.avatar_url} />
               {name}
             </span>
           ))}
           {dayNotices.length > 0 && (
             <span className="day-notices">
-              <span className="holiday-label">全体事項：</span>
+              <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
               {dayNotices.map(n => (
-                <span key={n.key} className="day-notice">{n.text}</span>
+                <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
+                  {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
+                  <span className="day-notice-title">{n.title}</span>
+                  {n.kind === 'task' ? (
+                    <>
+                      <span className="day-notice-sep">：</span>
+                      {n.people.map((p, i) => {
+                        const member = staff.find(x => x.id === p.schedule.staff_id) ?? findStaffByName(staff, p.schedule.staff_name);
+                        return (
+                          <span key={p.schedule.id} className="day-notice-person">
+                            {i > 0 && <span className="day-notice-sep">・</span>}
+                            <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
+                            {p.name}{p.extra}
+                          </span>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    n.detail && <span className="day-notice-detail">{n.detail}</span>
+                  )}
+                </span>
               ))}
             </span>
           )}
