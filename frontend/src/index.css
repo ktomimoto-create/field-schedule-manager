@@ -810,6 +810,9 @@ main {
 .time-roll-sep { color: var(--text-muted); }
 .time-roll-until { display: inline-flex; align-items: center; gap: 4px; height: 28px; font-size: 0.8rem; line-height: 1; color: var(--text-secondary); cursor: pointer; }
 .time-roll-until input { margin: 0; width: 14px; height: 14px; }
+/* .form-group label（display:block・下の余白）に負けないよう、迄・〜のラベルと × を同じ高さで縦の中央にそろえる */
+.time-roll .time-roll-row .time-roll-until { display: inline-flex; align-items: center; margin: 0; padding: 0; height: 28px; }
+.time-roll .time-roll-row .time-roll-clear { margin: 0; }
 .time-roll-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .time-roll-clear:hover { color: var(--text-primary); background: rgba(148, 163, 184, 0.15); }
 .time-roll-hint { font-size: 0.72rem; color: var(--text-muted); }
