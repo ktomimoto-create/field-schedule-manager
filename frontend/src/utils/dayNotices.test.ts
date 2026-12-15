@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { dayNoticesOf, isOfficeNotice } from './dayNotices'
+import { countRemaining } from './remainingCount'
+import { makeSchedule } from '../test/factories'
+
+const office = (o: Parameters<typeof makeSchedule>[0]) =>
+  makeSchedule({ property_name: '（社内用務）', work_type: '社内', target_time: '指定なし', ...o })
+
+describe('全体事項（行動予定表の 1 行目の社内予定）', () => {
+  it('「吉沼：営業」は「営業対応：吉沼」、全員の行事は時刻と場所を付けて出す', () => {
+    const list = [
+      office({ id: 1, staff_id: 3, staff_name: '吉沼 亮', description: '営業' }),
+      office({ id: 2, staff_id: null, staff_name: undefined, description: '賞与授与式', target_time: '9:00', notes: '本社3F\n\n[__branch:tokyo__]' }),
+    ]
+    const out = dayNoticesOf(list, s => (s.staff_name || '').split(' ')[0])
+    expect(out.map(n => n.text)).toEqual(['営業対応：吉沼', '賞与授与式 9:00（本社3F）'])
+  })
+
+  it('同じ用務の人は 1 つにまとめ、時刻を付ける', () => {
+    const list = [
+      office({ id: 1, staff_id: 1, staff_name: '下田 二郎', description: '健康診断', target_time: '8:30' }),
+      office({ id: 2, staff_id: 2, staff_name: '池宮 秀平', description: '健康診断', target_time: '10:00' }),
+    ]
+    expect(dayNoticesOf(list, s => (s.staff_name || '').split(' ')[0]).map(n => n.text)).toEqual(['健康診断：下田 8:30・池宮 10:00'])
+  })
+
+  it('現地の予定は全体事項にせず、全体事項は残件数に数えない', () => {
+    const site = makeSchedule({ id: 9, property_name: 'A物件', work_type: '障害' })
+    const notice = office({ id: 2, description: '賞与授与式', target_time: '9:00' })
+    expect(isOfficeNotice(site)).toBe(false)
+    expect(isOfficeNotice(notice)).toBe(true)
+    expect(countRemaining([site, notice], true)).toEqual({ remaining: 1, total: 1 })
+  })
+})
