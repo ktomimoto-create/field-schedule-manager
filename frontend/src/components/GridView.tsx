@@ -16,6 +16,8 @@ import { progressOf, type Progress } from '../utils/scheduleDisplay';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
+import { AddedBadge } from './shared/AddedBadge';
+import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
 import DatePicker from './shared/DatePicker';
 import './GridView.css';
@@ -1414,7 +1416,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 3)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                     >
-                      {schedule.box}
+                      {boxText(schedule.box)}
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1436,6 +1438,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
                           {schedule.property_name}
+                          <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
                               <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
