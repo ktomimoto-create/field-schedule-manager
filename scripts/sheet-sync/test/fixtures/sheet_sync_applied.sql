@@ -543,12 +543,13 @@ begin
         if p_source = 'daily' and v_map.source = 'monthly' then
           update schedules set is_transferred = 1 where id = v_target;
         end if;
-        -- シートの結果が「完了」で、アプリの結果が空なら入れる。
-        -- 完了の時刻はシートに無いので、取り込みが「完了」を初めて見た時刻（＝シートに完了と書いた時刻。数秒〜5 分の遅れ）にする。
-        -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない
-        if v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then
-          update schedules set result = '完了',
-            completed_at = case when coalesce(completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+        -- シートの結果が「完了」「NG」「キャンセル」で、アプリの結果が空なら入れる（2026-12-15 NG・キャンセルを追加）。
+        -- 完了の時刻はシートに無いので、取り込みが「完了」「NG」を初めて見た時刻（＝シートに書いた時刻。数秒〜5 分の遅れ）にする。
+        -- 今日の分だけ（過去の日を流し直したときに、流した時刻が入らないように）。アプリで入っている時刻は消さない。キャンセルは時刻を入れない
+        if v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了', 'NG', 'キャンセル') then
+          update schedules set result = trim(r->>'result'),
+            completed_at = case when trim(r->>'result') in ('完了', 'NG') and coalesce(completed_at, '') = ''
+                                     and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
                                 then v_hm else completed_at end
           where id = v_target and coalesce(result, '') = '';
         end if;
@@ -635,10 +636,10 @@ begin
           -- 状況は確定にする（シートの結果が「キャンセル」ならキャンセル）。アプリでキャンセルにした予定はキャンセルのまま
           status = case when s.status = 'cancelled' and v_new->>'status' <> 'cancelled' then s.status else v_new->>'status' end,
           sort_order = i, -- シートの行の順
-          -- シートの結果が「完了」で、アプリの結果が空なら入れる（完了の時刻は取り込み済みの行と同じ決め方）
-          result = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
-                        then '完了' else s.result end,
-          completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' and coalesce(s.result, '') = ''
+          -- シートの結果が「完了」「NG」「キャンセル」で、アプリの結果が空なら入れる（完了の時刻は取り込み済みの行と同じ決め方）
+          result = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了', 'NG', 'キャンセル') and coalesce(s.result, '') = ''
+                        then trim(r->>'result') else s.result end,
+          completed_at = case when v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了', 'NG') and coalesce(s.result, '') = ''
                                    and coalesce(s.completed_at, '') = '' and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
                               then v_hm else s.completed_at end,
           is_transferred = case when p_source = 'daily' then 1 else s.is_transferred end,
@@ -667,9 +668,9 @@ begin
               (v_new->>'staff_id')::bigint, v_new->>'staff_name', v_new->>'area', v_new->>'prefecture', v_new->>'transport',
               v_new->>'co_worker', v_new->>'request_number', v_new->>'course', v_new->>'notes',
               v_new->>'disorder_type', v_new->>'level', v_new->>'level_3',
-              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了' then '完了' else null end,
-              -- 最初から「完了」で入る行（完了してから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
-              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) = '完了'
+              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了', 'NG', 'キャンセル') then trim(r->>'result') else null end,
+              -- 最初から「完了」「NG」で入る行（済んでから足した行）も、今日の分は取り込んだ時刻を完了の時刻にする
+              case when v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了', 'NG')
                         and p_date = to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD') then v_hm else null end,
               i, case when p_source = 'daily' then 1 else 0 end, 'シート取り込み', 'シート取り込み')
       returning id into v_new_id;
