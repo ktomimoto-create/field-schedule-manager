@@ -20,8 +20,9 @@ import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
-import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch } from './types';
+import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
+import { fetchLrtSchedules, lrtFetchRange, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -76,6 +77,11 @@ function App() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
 
+  // LRT（工事進行管理）から読み込んだ予定（表示専用。DB・お試しモードの保存には混ぜない）
+  const [lrtRaw, setLrtRaw] = useState<LrtExternalSchedule[]>([]);
+  const [lrtError, setLrtError] = useState<string | null>(null);
+  const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff), [lrtRaw, staff]);
+
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
   // 県別が空の予定は、号機の物件マスタの住所 → エリアの順に県別を入れて表示する（DB は書き換えない）
   const [prefByUnit, setPrefByUnit] = useState<Record<string, string>>({});
@@ -107,11 +113,16 @@ function App() {
     return displaySchedules.filter(s => resolveScheduleBranch(s) === currentBranch);
   }, [displaySchedules, currentBranch]);
 
+  // LRT の予定も入れた一覧（表示する画面だけに渡す。保存・取り込み・分析には混ぜない）
+  const branchSchedulesWithLrt = useMemo(() => {
+    return [...displaySchedules, ...lrtSchedules].filter(s => resolveScheduleBranch(s) === currentBranch);
+  }, [displaySchedules, lrtSchedules, currentBranch]);
+
   const branchStaff = useMemo(() => {
     return staff.filter(st => resolveStaffBranch(st) === currentBranch);
   }, [staff, currentBranch]);
 
-  const transferredSchedules = useMemo(() => branchSchedules.filter(s => s.is_transferred === 1), [branchSchedules]);
+  const transferredSchedules = useMemo(() => branchSchedulesWithLrt.filter(s => s.is_transferred === 1), [branchSchedulesWithLrt]);
 
   const handleSwitchBranch = (branch: Branch) => {
     setCurrentBranch(branch);
@@ -427,6 +438,35 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     };
   }, []);
 
+  // LRT の予定を読み込む（ログイン中だけ。5分ごとと「再読み込み」で読み直す）
+  const [lrtReloadKey, setLrtReloadKey] = useState(0);
+  const loadLrtSchedules = useCallback(() => setLrtReloadKey(k => k + 1), []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const load = () => {
+      const { from, to } = lrtFetchRange();
+      fetchLrtSchedules(from, to)
+        .then(items => {
+          if (cancelled) return;
+          setLrtRaw(items);
+          setLrtError(null);
+        })
+        .catch((e: unknown) => {
+          if (cancelled) return;
+          console.warn('[LRT]', e);
+          setLrtError(e instanceof Error ? e.message : 'LRT の予定を読み込めませんでした');
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [user?.id, lrtReloadKey]);
+
   const handleLogin = async () => {
     const proceed = window.confirm(
       "Microsoftログインを開始します。\n\n※Supabase側でのAzure AD (Entra ID) 連携設定が完了していない場合、エラー画面へ遷移して元の画面が消えてしまう（リダイレクトされる）可能性があります。\n続行しますか？\n(手軽な動作確認には「デモログイン」をお使いください)"
@@ -535,6 +575,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     reportNotes?: string | null,
     statusValue?: string
   ) => {
+    if (String(scheduleId).startsWith('lrt:')) {
+      alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
+      return;
+    }
     try {
       const getEditorName = () => {
         if (!user) return 'system';
@@ -612,6 +656,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // 管理者確認（対応者が完了・NG にした予定を、管理者が見て「確認した」にする。取り消しもできる）
   const handleAdminCheck = async (scheduleId: number | string, checked: boolean) => {
+    if (String(scheduleId).startsWith('lrt:')) return; // LRT の予定は予定表の DB に無い
     const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
     const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
     const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
@@ -650,6 +695,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 対応状況を変える（管理側・カードの右クリック）。結果・開始・完了の時刻を合わせて直し、変更履歴に残す
   const SANDBOX_STATUS_HISTORY_KEY = 'field_app_sandbox_status_history';
   const handleSetProgress = async (s: Schedule, p: Progress) => {
+    if (isLrtSchedule(s)) {
+      alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
+      return;
+    }
     const d = new Date();
     const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const label = { todo: '未着手', working: '対応中', done: '完了' }[p];
@@ -691,7 +740,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     return items.sort((a, b) => b.at.localeCompare(a.at));
   };
 
-  const handleReorderSchedules = async (orders: { id: number | string; sort_order: number }[]) => {
+  const handleReorderSchedules = async (allOrders: { id: number | string; sort_order: number }[]) => {
+    // LRT の予定は並び順を保存しない
+    const orders = allOrders.filter(o => !String(o.id).startsWith('lrt:'));
+    if (orders.length === 0) return;
     try {
       // お試しモード時はローカルのschedules配列のみ更新
       if (isSandboxMode) {
@@ -1083,6 +1135,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleOpenEditModal = (schedule: Schedule) => {
+    // LRT の予定は編集画面ではなく LRT の案件ページを開く
+    if (isLrtSchedule(schedule)) {
+      if (schedule.lrt_url) window.open(schedule.lrt_url, '_blank', 'noopener');
+      return;
+    }
     setSelectedSchedule(schedule);
     setSelectedDate(schedule.date);
     setModalReadOnly(false);
@@ -1090,6 +1147,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleOpenDetailModal = (schedule: Schedule) => {
+    // LRT の予定は詳細画面ではなく LRT の案件ページを開く
+    if (isLrtSchedule(schedule)) {
+      if (schedule.lrt_url) window.open(schedule.lrt_url, '_blank', 'noopener');
+      return;
+    }
     setSelectedSchedule(schedule);
     setSelectedDate(schedule.date);
     setModalReadOnly(true);
@@ -1110,6 +1172,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     schedules,
     staff,
     selfName: selfEditorName,
+    onOpenNotice: id => handleOpenNotice(id),
   });
   const handleOpenNotice = (scheduleId: number) => {
     if (isModalOpen && !modalReadOnly && !window.confirm('編集中の予定を閉じて、通知の予定を開きますか？')) return;
@@ -1118,11 +1181,22 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleSaveSchedule = async (scheduleData: Partial<Schedule>) => {
+    // LRT の予定（id が "lrt:..."、または画面側で Number() されて NaN になったもの）は保存しない
+    if (
+      (typeof scheduleData.id === 'string' && scheduleData.id.startsWith('lrt:')) ||
+      (typeof scheduleData.id === 'number' && Number.isNaN(scheduleData.id))
+    ) {
+      alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
+      return;
+    }
     const isEdit = !!scheduleData.id;
 
     try {
       let res;
       const payload = { ...scheduleData };
+      // LRT の予定をコピーして作った予定でも、表示用の項目は DB に送らない
+      delete payload.source;
+      delete payload.lrt_url;
       delete (payload as any).created_at;
       delete (payload as any).updated_at;
 
@@ -1457,6 +1531,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDeleteSchedule = async (id: number) => {
+    if (String(id).startsWith('lrt:') || Number.isNaN(id)) {
+      alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
+      return;
+    }
     try {
       // お試しモード時はローカル配列のみ更新
       if (isSandboxMode) {
@@ -1911,6 +1989,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           </header>
 
           <main className="main-content">
+            {lrtError && (
+              <div className="lrt-error-bar" role="status">
+                <AlertCircle size={14} />
+                <span>{lrtError}（LRT の予定は表示されていません）</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={loadLrtSchedules}>
+                  再読み込み
+                </button>
+              </div>
+            )}
             {loading && schedules.length === 0 ? (
               <SpinnerBlock />
             ) : error ? (
@@ -1977,7 +2064,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 {canManageSchedules(currentUserRole) && activeTab === 'month' && (monthView === 'calendar' || monthView === 'heatmap') && (
                   <MonthView
                     mode={monthView}
-                    schedules={branchSchedules}
+                    schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
                     onOpenAdd={handleOpenAddModal}
                     onOpenEdit={handleOpenEditModal}
@@ -2058,7 +2145,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 {canManageSchedules(currentUserRole) && activeTab === 'month' && (monthView === 'card' || monthView === 'table') && (
                   <CalendarView
                     viewMode={monthView}
-                    schedules={branchSchedules}
+                    schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
                     onOpenAddModal={handleOpenAddModal}
                     onOpenEditModal={handleOpenEditModal}

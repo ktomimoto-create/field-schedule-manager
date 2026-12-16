@@ -25,6 +25,10 @@ describe('needsAdminCheck（管理者の確認待ちか）', () => {
     expect(needsAdminCheck(s({ date: '2026-12-15' }), TODAY)).toBe(false)
   })
 
+  it('LRT（工事進行管理）から読み込んだ予定は対象にしない（予定表の DB に無く、確認を保存できない）', () => {
+    expect(needsAdminCheck(s({ id: 'lrt:p1:2026-12-16:1', source: 'lrt' }), TODAY)).toBe(false)
+  })
+
   it('休暇の行は対象にしない', () => {
     expect(needsAdminCheck(s({ work_type: '休暇' }), TODAY)).toBe(false)
   })

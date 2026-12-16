@@ -497,6 +497,8 @@ function readDay_(date, file) {
  * - 「16:30」の「:」はラベルの区切りにしない。ラベルの中の時刻はその予定の時間にする
  * - かっこの中が時刻（8:30・10:00・15時）なら時間、それ以外（15時帰社 など）は備考（note）
  * - 名前の区切りは / ／ 、 , と、かっこの閉じの後ろ（「・」は外国籍の方の名前に入るので区切らない）
+ * - 名前の所が時刻だけ（「賞与授与式：9:00（本社3F）」のような全員の行事）は、担当の無い社内予定にする
+ *   （時刻を名前として読むと「9:00」という担当ができていた。アプリでは表に出さず、公休の右に全体事項として出す。2026-12-15）
  */
 function parseHeader_(line) {
   var out = [];
@@ -520,6 +522,10 @@ function parseHeader_(line) {
       var person = m[1].trim();
       var paren = (m[2] || '').trim();
       if (!person) return;
+      if (/^\d{1,2}([:：]\d{2}|時(\d{1,2}分)?)\s*([～〜~\-]\s*(\d{1,2}([:：]\d{2}|時))?)?$/.test(person)) {
+        out.push({ kind: 'header', label: label, staff_name: '', target_time: person.replace(/：/g, ':').replace(/[～〜]/g, '~').replace(/\s+/g, ''), note: paren });
+        return;
+      }
       var isTime = /^\d{1,2}([:：]\d{2}|時(\d{1,2}分)?)\s*([～〜~\-]\s*(\d{1,2}([:：]\d{2}|時))?)?$/.test(paren);
       out.push({
         kind: 'header',

@@ -1257,3 +1257,28 @@ tr:hover .cell-edit-modal-btn {
   font-weight: 800;
   line-height: 1;
 }
+
+/* 全体事項（行動予定表の 1 行目の社内予定）: 公休の右に並べる。人の名前を含むのでバッジにせず、薄い枠の文字で出す */
+.day-notices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+.holiday-summary-bar > .day-notices:first-child {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+.day-notice {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  padding: 0.15rem 0.6rem;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}

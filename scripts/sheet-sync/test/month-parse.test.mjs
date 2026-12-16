@@ -91,3 +91,16 @@ test('同じ人の休暇がメモの欄と休暇の行の両方にあっても�
   assert.deepEqual(vac('2026-12-01'), [['有休', '本間'], ['休暇', '高城'], ['休暇', '清水']])
   assert.deepEqual(vac('2026-12-02'), [['休暇', '本間']])
 })
+
+test('行動予定表の 1 行目で、名前の所が時刻だけの全員の行事（賞与授与式：9:00（本社3F））は、担当の無い社内予定にする', () => {
+  const line = '休暇：藤田/高田(PM)/伊比/池宮　　吉沼：営業　　　　賞与授与式：9:00（本社3F）'
+  const out = JSON.parse(JSON.stringify(ctx.parseHeader_(line)))
+  assert.deepEqual(out.map(h => [h.label, h.staff_name, h.target_time, h.note]),
+    [['休暇', '藤田', '', ''], ['休暇', '高田', '', 'PM'], ['休暇', '伊比', '', ''], ['休暇', '池宮', '', ''], ['吉沼', '営業', '', ''],
+     ['賞与授与式', '', '9:00', '本社3F']])
+  // 時刻の書き方が違っても同じ（13時・10:00～12:00）
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.parseHeader_('全体朝礼：13時　安全大会：10:00～12:00（本社）'))).map(h => [h.label, h.staff_name, h.target_time, h.note]),
+    [['全体朝礼', '', '13時', ''], ['安全大会', '', '10:00~12:00', '本社']])
+  // 人の名前に時刻のかっこが付くのは今までどおり（下田（8:30））
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.parseHeader_('健康診断：下田（8:30）'))).map(h => [h.staff_name, h.target_time]), [['下田', '8:30']])
+})

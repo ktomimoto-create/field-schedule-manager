@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSchedules, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
+import { compareSchedules, getShortName, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -109,5 +109,13 @@ describe('予定の並び（compareSchedules）', () => {
   it('コースがある予定はコース順のまま', () => {
     const rows = [row(1, { staff_id: 9, course: '3' }), row(2, { staff_id: 1, course: '10' }), row(3, { staff_id: 5, course: '1' })]
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([3, 1, 2])
+  })
+})
+
+describe('getShortName（佐藤が 2 人）', () => {
+  it('大阪の佐藤 正治さんは「佐藤正治」、東京の佐藤 健文さんは「佐藤」', () => {
+    expect(getShortName('佐藤正治')).toBe('佐藤正治')
+    expect(getShortName('佐藤 正治')).toBe('佐藤正治')
+    expect(getShortName('佐藤 健文')).toBe('佐藤')
   })
 })

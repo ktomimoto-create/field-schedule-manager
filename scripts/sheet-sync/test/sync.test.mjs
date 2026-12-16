@@ -281,6 +281,21 @@ test('1 行目の読み方（上田さんの PR #11）が残っている: 「吉
   assert.ok(by('下田 二郎', '休暇'))
 })
 
+test('1 行目の全員の行事（担当の無い「賞与授与式：9:00（本社3F）」）は、担当の無い社内予定として入り、何度流しても 1 件のまま', async () => {
+  const db = await freshDb()
+  const ev = { kind: 'header', label: '賞与授与式', staff_name: '', target_time: '9:00', note: '本社3F' }
+  const res = await syncDay(db, D, [ev])
+  assert.deepEqual(res.unresolved_staff, [])
+  await syncDay(db, D, [ev])
+  const rows = (await schedulesOn(db, D)).filter(s => s.description === '賞与授与式')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].staff_id, null)
+  assert.equal(rows[0].staff_name, null)
+  assert.equal(rows[0].work_type, '社内')
+  assert.equal(rows[0].target_time, '9:00')
+  assert.equal(rows[0].notes, '本社3F')
+})
+
 test('今日の行が「完了」になると completed_at に「HH:MM」の文字で入る（日時を入れない）', async () => {
   // 2026-12-11 の PR #17 で日時（timestamptz）を文字の列に入れ、その日の取り込みが止まった。その戻りを防ぐ
   const db = await freshDb()

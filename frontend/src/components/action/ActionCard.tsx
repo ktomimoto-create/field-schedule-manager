@@ -5,6 +5,8 @@ import { PROGRESS_LABEL, progressOf } from '../../utils/timeline/progress'
 import { targetTimeBadge } from '../../utils/timeline/parseTargetTime'
 import { workTone } from '../../utils/timeline/workTone'
 import { Spinner } from '../shared/Spinner'
+import { AddedBadge } from '../shared/AddedBadge'
+import { boxText } from '../../utils/addedSchedule'
 
 interface Props {
   schedule: Schedule
@@ -55,7 +57,7 @@ export function ActionCard({ schedule: s, order, canReport, busy, onOpen, onStar
         )}
       </div>
 
-      <h3 className="ac-title">{s.property_name || '（物件名なし）'}</h3>
+      <h3 className="ac-title">{s.property_name || '（物件名なし）'}<AddedBadge schedule={s} /></h3>
 
       <dl className="ac-meta">
         {s.unit_number && (
@@ -64,10 +66,10 @@ export function ActionCard({ schedule: s, order, canReport, busy, onOpen, onStar
             <dd>{s.unit_number}</dd>
           </>
         )}
-        {s.box && (
+        {boxText(s.box) && (
           <>
             <dt><Box size={12} />BOX</dt>
-            <dd>{s.box}</dd>
+            <dd>{boxText(s.box)}</dd>
           </>
         )}
         {place && (

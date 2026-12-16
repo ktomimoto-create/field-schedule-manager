@@ -2,10 +2,21 @@ import React, { useState, useEffect, useMemo } from 'react';
 import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
 import { X, Mail, Lock } from 'lucide-react';
 import { Select } from './shared/Select';
+import { DurationRoll, TargetTimeRoll } from './shared/TimeRollFields';
+import { isDurationComplete } from '../utils/timeRoll';
 import { resolveAddress } from '../utils/addressResolver';
 import { supabase } from '../supabaseClient';
 import { findStaffByName, getShortName, toHalfWidth, normalizeTargetTime, splitCoWorkers, canManageSchedules } from '../types';
 import DatePicker from './shared/DatePicker';
+import { DISORDER_CATEGORIES, LEVELS, findDisorderCategory, levelOfDisorder } from '../utils/disorderLevel';
+
+// 障害区分のプルダウンで、区分名の左に出す level の印
+const levelTagStyle: React.CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  width: 18, height: 18, borderRadius: 4, boxSizing: 'border-box',
+  border: '1px solid var(--border-glass)', fontSize: '0.68rem', fontWeight: 700, lineHeight: 1,
+  fontFamily: '"BIZ UDGothic","BIZ UDゴシック",sans-serif', color: 'var(--text-secondary, #64748b)',
+};
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -354,8 +365,10 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       const hasNoSync = rawNotes.includes('[__no_sync__]');
       setNotes(rawNotes.replace(/\s*\[__no_sync__\]/g, '').trim());
       setIsSyncCoWorker(!hasNoSync);
-      setDisorderType(selectedSchedule.disorder_type || '');
-      setLevel(selectedSchedule.level || '');
+      // 障害区分は定義表の表記に揃える（空白の違いだけのものも同じ区分）。level が空なら区分から引く
+      const dt = selectedSchedule.disorder_type || '';
+      setDisorderType(findDisorderCategory(dt)?.name ?? dt);
+      setLevel(selectedSchedule.level || levelOfDisorder(dt) || '');
       setLevel3(selectedSchedule.level_3 || '');
 
       setPropertyAddress('');
@@ -527,6 +540,10 @@ ${description || ''}
       alert('物件名と対応日は必須です。');
       return;
     }
+    if (!isDurationComplete(timeLimit)) {
+      alert('TIME は数と単位（m・h・d）の両方を選んでください。');
+      return;
+    }
 
     const isEdit = !!(selectedSchedule && selectedSchedule.id && !String(selectedSchedule.id).startsWith('temp-'));
 
@@ -565,7 +582,8 @@ ${description || ''}
           return finalNotes || null;
         })(),
         disorder_type: disorderType.trim() || null,
-        level: level.trim() || null,
+        // level は障害区分から自動で出す（定義表にない古い区分のときだけ、入っていた値を残す）
+        level: (disorderType.trim() ? (levelOfDisorder(disorderType) ?? level.trim()) : '') || null,
         level_3: level3.trim() || null,
         is_transferred: isEdit && selectedSchedule ? (selectedSchedule.is_transferred ?? 0) : (defaultTransferred ?? 0)
       };
@@ -873,43 +891,7 @@ ${description || ''}
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="target_time">時間（指定時間）</label>
-                <input
-                  type="text"
-                  id="target_time"
-                  className="form-control"
-                  value={targetTime}
-                  onChange={(e) => setTargetTime(e.target.value)}
-                  onBlur={() => setTargetTime(normalizeTargetTime(targetTime))}
-                  disabled={isInputDisabled}
-                />
-                {/* 定型チップ: 必ず・AM・PM の3つのみ (注釈文字なし) */}
-                <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>定型:</span>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip urgent ${targetTime === '必ず' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('必ず')}
-                    disabled={isInputDisabled}
-                  >
-                    必ず
-                  </button>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip standard ${targetTime === 'AM' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('AM')}
-                    disabled={isInputDisabled}
-                  >
-                    AM
-                  </button>
-                  <button
-                    type="button"
-                    className={`schedule-time-chip standard ${targetTime === 'PM' ? 'active' : ''}`}
-                    onClick={() => setTargetTime('PM')}
-                    disabled={isInputDisabled}
-                  >
-                    PM
-                  </button>
-                </div>
+                <TargetTimeRoll value={targetTime} onChange={setTargetTime} disabled={isInputDisabled} />
               </div>
             </div>
 
@@ -1073,7 +1055,6 @@ ${description || ''}
                     { value: 'FTS', label: 'FTS' },
                     { value: '委託', label: '委託' },
                     { value: '未定', label: '未定' },
-                    { value: '直行直帰', label: '直行直帰' },
                   ]}
                 />
               </div>
@@ -1140,15 +1121,7 @@ ${description || ''}
 
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="time_limit">TIME</label>
-                <input
-                  type="text"
-                  id="time_limit"
-                  className="form-control"
-                  value={timeLimit}
-                  onChange={(e) => setTimeLimit(e.target.value)}
-                  onBlur={() => setTimeLimit(toHalfWidth(timeLimit))}
-                  disabled={isInputDisabled}
-                />
+                <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
               </div>
             </div>
 
@@ -1188,16 +1161,33 @@ ${description || ''}
               </h4>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.65rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px 92px', gap: '0.65rem' }}>
+              <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
                 <label htmlFor="disorder_type" style={{ fontSize: '0.78rem' }}>障害区分</label>
-                <input
-                  type="text"
+                <Select
                   id="disorder_type"
                   className="form-control"
                   value={disorderType}
-                  onChange={(e) => setDisorderType(e.target.value)}
+                  placeholder="-- 未設定 --"
+                  maxPanelHeight={320}
+                  onChange={(val) => {
+                    setDisorderType(val);
+                    // level は区分から自動で出す（区分を外したら level も空にする）
+                    setLevel(levelOfDisorder(val) ?? '');
+                  }}
                   disabled={isInputDisabled}
+                  options={[
+                    { value: '', label: '-- 未設定 --', selectedLabel: '未設定' },
+                    ...DISORDER_CATEGORIES.map((c) => ({
+                      value: c.name,
+                      label: c.name,
+                      icon: <span style={levelTagStyle}>{c.level}</span>,
+                    })),
+                    // 定義表にない古い区分は、消さずに選べるよう残す
+                    ...(disorderType && !findDisorderCategory(disorderType)
+                      ? [{ value: disorderType, label: `${disorderType}（定義表にない区分）` }]
+                      : []),
+                  ]}
                 />
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
@@ -1207,19 +1197,36 @@ ${description || ''}
                   id="level"
                   className="form-control"
                   value={level}
-                  onChange={(e) => setLevel(e.target.value)}
+                  placeholder="自動"
+                  readOnly
+                  tabIndex={-1}
+                  title={level3 ? 'level 2 が入っているので、level 2 を正とします' : '障害区分から自動で出します'}
+                  style={{
+                    cursor: 'default',
+                    textAlign: 'center',
+                    background: 'transparent',
+                    textDecoration: level3 && level ? 'line-through' : undefined,
+                    opacity: level3 && level ? 0.55 : 1,
+                  }}
                   disabled={isInputDisabled}
                 />
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="level3" style={{ fontSize: '0.78rem' }}>level 2</label>
-                <input
-                  type="text"
+                <Select
                   id="level3"
                   className="form-control"
                   value={level3}
-                  onChange={(e) => setLevel3(e.target.value)}
+                  placeholder="-- なし --"
+                  title="内容によって level を変えたいときに入れます。入っていれば、こちらを正とします"
+                  onChange={(val) => setLevel3(val)}
                   disabled={isInputDisabled}
+                  options={[
+                    { value: '', label: '-- なし --', selectedLabel: 'なし' },
+                    ...LEVELS.map((lv) => ({ value: lv, label: lv })),
+                    // A〜E 以外の古い値は、消さずに選べるよう残す
+                    ...(level3 && !(LEVELS as string[]).includes(level3) ? [{ value: level3, label: level3 }] : []),
+                  ]}
                 />
               </div>
             </div>

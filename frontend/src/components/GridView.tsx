@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
 import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake } from 'lucide-react';
@@ -16,9 +16,12 @@ import { progressOf, type Progress } from '../utils/scheduleDisplay';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
+import { AddedBadge } from './shared/AddedBadge';
+import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
 import { adminCheckLabel, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
+import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
 import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
@@ -180,7 +183,8 @@ export const GridView: React.FC<GridViewProps> = ({
       '区分', 'タイプ', 'BOX', '号機', '物件名', '種別', '作業内容', '時間', '対応者', 'エリア', '移動', '同行者', '依頼番号', '結果', '備考'
     ];
 
-    const rows = sortedSchedules.map(s => {
+    // LRT（工事進行管理）の予定は予定表のデータではないので Excel には出さない（貼り戻して重複しないように）
+    const rows = sortedSchedules.filter(s => !isLrtSchedule(s)).map(s => {
       const staffMember = staff.find(st => st.id === s.staff_id);
       return [
         s.division || '',
@@ -418,8 +422,17 @@ export const GridView: React.FC<GridViewProps> = ({
     .filter(h => h.name)
     .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
 
+  // 全体事項: 行動予定表の 1 行目の社内予定（「吉沼：営業」→「営業対応：吉沼」、「賞与授与式 9:00（本社3F）」）。表には出さず、公休の右に出す
+  const dayNotices = dayNoticesOf(
+    schedules.filter(s => s.date === selectedDate),
+    s => {
+      const st = staff.find(x => x.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
+      return getShortName(st ? st.name : s.staff_name || '');
+    }
+  );
+
   const filteredSchedules = schedules.filter(s => {
-    if (s.work_type === '休暇') {
+    if (s.work_type === '休暇' || isOfficeNotice(s)) {
       return false;
     }
     if (s.date !== selectedDate) {
@@ -1232,9 +1245,9 @@ export const GridView: React.FC<GridViewProps> = ({
         </div>
       </div>
 
-      {holidayStaff.length > 0 && (
+      {(holidayStaff.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
-          <span className="holiday-label">本日の公休：</span>
+          {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
             <span key={name} className="holiday-badge" style={{ gap: '6px' }}>
               {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
@@ -1248,6 +1261,14 @@ export const GridView: React.FC<GridViewProps> = ({
               {name}
             </span>
           ))}
+          {dayNotices.length > 0 && (
+            <span className="day-notices">
+              <span className="holiday-label">全体事項：</span>
+              {dayNotices.map(n => (
+                <span key={n.key} className="day-notice">{n.text}</span>
+              ))}
+            </span>
+          )}
         </div>
       )}
 
@@ -1398,20 +1419,22 @@ export const GridView: React.FC<GridViewProps> = ({
                 const rowProgress = progressOf(schedule, feEvents);
 
                 const isAdmin = canManageSchedules(currentUserRole);
+                const isLrt = isLrtSchedule(schedule);
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
                 return (
                   <tr 
                     key={schedule.id} 
-                    onDoubleClick={isAdmin ? () => {
+                    onDoubleClick={isAdmin || isLrt ? () => {
                       if (isLocked) {
                         alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                         return;
                       }
                       onOpenEditModal(schedule);
                     } : undefined}
-                    className={`spreadsheet-row ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで LRT の案件ページを開きます' : undefined}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1420,7 +1443,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
                     >
-                      {schedule.division}
+                      {isLrt ? <span className="lrt-badge">LRT</span> : schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1447,7 +1470,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 3)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                     >
-                      {schedule.box}
+                      {boxText(schedule.box)}
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1469,6 +1492,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
                           {schedule.property_name}
+                          <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
                               <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
@@ -1485,9 +1509,9 @@ export const GridView: React.FC<GridViewProps> = ({
                               alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                               return;
                             }
-                            if (isAdmin) onOpenEditModal(schedule);
+                            if (isAdmin || isLrt) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : "予定を編集"}
+                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "LRT の案件ページを開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>

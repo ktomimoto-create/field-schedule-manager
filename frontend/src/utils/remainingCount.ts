@@ -1,4 +1,5 @@
-import type { Schedule } from '../types';
+import { isLrtSchedule, type Schedule } from '../types';
+import { isOfficeNotice } from './dayNotices';
 import { isResultClosed } from './result';
 
 /** 委託の予定（行動予定表の区分が「委託」、または種別が「委託」） */
@@ -8,13 +9,14 @@ export const isConsignment = (s: Pick<Schedule, 'division' | 'work_type'>): bool
 /**
  * 本日の残件数: 休暇・キャンセルを除いた予定のうち、済んでいない（結果が完了・NG・キャンセルでない）もの。
  * 委託は既定では数えない（includeConsignment で数えるよう切り替える）。total も同じ対象で数える。
+ * LRT（工事進行管理）から読み込んだ予定は予定表の仕事ではないので数えない。
  */
 export const countRemaining = (
-  daySchedules: Pick<Schedule, 'division' | 'work_type' | 'result' | 'status'>[],
+  daySchedules: (Pick<Schedule, 'division' | 'work_type' | 'result' | 'status'> & Partial<Pick<Schedule, 'id' | 'source'>>)[],
   includeConsignment: boolean
 ): { remaining: number; total: number } => {
   const target = daySchedules.filter(
-    s => s.work_type !== '休暇' && s.status !== 'cancelled' && (includeConsignment || !isConsignment(s))
+    s => !isLrtSchedule(s) && s.work_type !== '休暇' && !isOfficeNotice(s) && s.status !== 'cancelled' && (includeConsignment || !isConsignment(s))
   );
   return { remaining: target.filter(s => !isResultClosed(s.result)).length, total: target.length };
 };

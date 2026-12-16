@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { BadgeCheck, ClipboardList, HardHat, Lock, PackagePlus, Repeat2, Stethoscope, Tag } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
-import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
+import { compareSchedules, findScheduleStaff, normalizeTargetTime, isLrtSchedule } from '../types';
 import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progress } from '../utils/scheduleDisplay';
 import type { FeEvent } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
@@ -65,7 +65,7 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
             <WtIcon size={12} />
           </span>
         )}
-        <span className="lane-property">{s.property_name}</span>
+        <span className="lane-property">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name}</span>
       </div>
       <div className="lane-summary-line">{summary || '\u00a0'}</div>
       <div className="lane-place">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { nowHmJst } from '../../utils/timeline/dates'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
+import { osNotifyPermission, requestOsNotifyPermission } from '../../utils/osNotify'
 import './Notification.css'
 
 interface Props {
@@ -43,9 +44,12 @@ export function NotificationBadge({ items, unread, onOpen, onMarkAllRead }: Prop
     }
   }, [open])
 
+  // 最小化中の Windows の通知の許可（ベルを押したときに、まだ聞いていなければ聞く）
+  const [permission, setPermission] = useState(osNotifyPermission)
   const toggle = () => {
     onMarkAllRead()
     setOpen(!open)
+    if (permission === 'default') void requestOsNotifyPermission().then(setPermission)
   }
 
   return (
@@ -64,6 +68,11 @@ export function NotificationBadge({ items, unread, onOpen, onMarkAllRead }: Prop
       {unread > 0 && <span className="nt-count">{unread > 99 ? '99+' : unread}</span>}
       {open && (
         <div className="nt-drawer" role="region" aria-label="通知の履歴">
+          {permission === 'denied' && (
+            <p className="nt-permission">
+              ブラウザの通知がブロックされているので、最小化中は知らせられません。アドレスバー左のアイコンから「通知」を許可してください
+            </p>
+          )}
           {items.length === 0 ? (
             <p className="nt-empty">まだ通知はありません</p>
           ) : (

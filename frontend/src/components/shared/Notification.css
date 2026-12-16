@@ -153,6 +153,17 @@
   text-align: center;
 }
 
+.nt-permission {
+  margin: 8px 12px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, #eab308 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, #eab308 8%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nt-toast {
     animation: none;
