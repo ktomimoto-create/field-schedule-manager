@@ -521,7 +521,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         {/* 中央部：詳細情報 */}
                         <div 
                           className="card-main-info" 
-                          title={isLrt ? 'LRT（工事進行管理）の予定です。クリックで LRT の案件ページを開きます' : undefined}
+                          title={isLrt ? 'LRT（工事進行管理）の予定です。クリックで詳細を開きます' : undefined}
                           onClick={() => {
                             if (isLrt || canManageSchedules(currentUserRole)) {
                               onOpenEditModal(schedule);

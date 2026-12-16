@@ -12,6 +12,7 @@ import type { Progress } from './utils/scheduleDisplay';
 import { MasterManagementView } from './components/MasterManagementView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { ScheduleModal } from './components/ScheduleModal';
+import { LrtDetailModal } from './components/LrtDetailModal';
 import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check } from 'lucide-react';
@@ -1127,6 +1128,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     };
   }, [user, isSandboxMode]);
 
+  const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
+
   const handleOpenAddModal = (dateStr: string) => {
     setSelectedSchedule(null);
     setSelectedDate(dateStr);
@@ -1135,9 +1138,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleOpenEditModal = (schedule: Schedule) => {
-    // LRT の予定は編集画面ではなく LRT の案件ページを開く
+    // LRT の予定は予定表では直せないので、見るだけの詳細画面を開く（そこから LRT へも行ける）
     if (isLrtSchedule(schedule)) {
-      if (schedule.lrt_url) window.open(schedule.lrt_url, '_blank', 'noopener');
+      setLrtDetailSchedule(schedule);
       return;
     }
     setSelectedSchedule(schedule);
@@ -1147,9 +1150,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleOpenDetailModal = (schedule: Schedule) => {
-    // LRT の予定は詳細画面ではなく LRT の案件ページを開く
+    // LRT の予定は予定表では直せないので、見るだけの詳細画面を開く（そこから LRT へも行ける）
     if (isLrtSchedule(schedule)) {
-      if (schedule.lrt_url) window.open(schedule.lrt_url, '_blank', 'noopener');
+      setLrtDetailSchedule(schedule);
       return;
     }
     setSelectedSchedule(schedule);
@@ -1197,6 +1200,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       // LRT の予定をコピーして作った予定でも、表示用の項目は DB に送らない
       delete payload.source;
       delete payload.lrt_url;
+      delete payload.lrt_detail;
       delete (payload as any).created_at;
       delete (payload as any).updated_at;
 
@@ -2200,6 +2204,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             readOnly={modalReadOnly}
             currentUserRole={currentUserRole}
           />
+
+          <LrtDetailModal schedule={lrtDetailSchedule} onClose={() => setLrtDetailSchedule(null)} />
 
           <PasteImportModal
             isOpen={isImportOpen}

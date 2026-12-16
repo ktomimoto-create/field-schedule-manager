@@ -14,6 +14,14 @@ const LRT_BASE_URL = (import.meta.env.VITE_LRT_URL || 'https://locker-pm-admin-o
 
 type LrtTaskStatus = 'pending' | 'scheduling' | 'confirmed' | 'done';
 
+/** LRT の画面と同じ呼び方 */
+export const LRT_TASK_STATUS_LABEL: Record<LrtTaskStatus, string> = {
+  pending: '未定',
+  scheduling: '予定調整中',
+  confirmed: '確定',
+  done: '完了',
+};
+
 export interface LrtExternalSchedule {
   date: string;
   email: string;
@@ -50,8 +58,15 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Sc
       id: `lrt:${item.projectId}:${item.date}:${member.id}`,
       source: 'lrt',
       lrt_url: `${LRT_BASE_URL}/projects/${item.projectId}`,
+      lrt_detail: {
+        role: item.role,
+        address: item.address,
+        tasks: item.tasks,
+        coWorkers: item.coWorkers,
+      },
       status: allFixed ? 'confirmed' : 'draft',
-      division: 'LRT',
+      // 区分は予定表で手入力したときと同じ決め方（コース90番台は委託、それ以外は FTS）
+      division: Number(member.default_course) >= 90 ? '委託' : 'FTS',
       type: null,
       box: null,
       unit_number: item.unitNumber,

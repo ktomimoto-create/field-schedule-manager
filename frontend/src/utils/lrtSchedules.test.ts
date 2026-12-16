@@ -34,13 +34,25 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
     expect(s.source).toBe('lrt')
     expect(isLrtSchedule(s)).toBe(true)
     expect(s.staff_id).toBe(10)
-    expect(s.division).toBe('LRT')
+    expect(s.division).toBe('FTS')
     expect(s.unit_number).toBe('A123')
     expect(s.property_name).toBe('ロッカー物件')
     expect(s.description).toBe('開口確認')
     expect(s.course).toBe('2')
     expect(s.is_transferred).toBe(1)
     expect(s.lrt_url).toMatch(/\/projects\/p-1$/)
+    // 詳細画面に出す中身（住所・作業ごとの状態）も持たせる
+    expect(s.lrt_detail).toEqual({
+      role: 'assignee',
+      address: '東京都江東区1-1',
+      tasks: [{ label: '開口確認', status: 'confirmed' }],
+      coWorkers: [],
+    })
+  })
+
+  it('区分は LRT ではなく、手入力と同じ決め方（コース90番台は委託、それ以外は FTS）', () => {
+    const [s] = toLrtSchedules([item({ email: 'itaku@fts.co.jp' })], [makeStaff({ id: 12, email: 'itaku@fts.co.jp', default_course: '91' })])
+    expect(s.division).toBe('委託')
   })
 
   it('予定表にいない人（メールが合わない人）の予定は出さない', () => {
