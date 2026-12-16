@@ -1676,14 +1676,15 @@ export const GridView: React.FC<GridViewProps> = ({
                         >
                           未確認
                         </button>
-                      ) : schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                      ) : isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                        // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
                         <span
-                          className={`admin-checked-label${isAdmin && onAdminCheck ? ' can-undo' : ''}`}
-                          title={isAdmin && onAdminCheck ? '管理者確認済み（押すと取り消す）' : '管理者確認済み'}
-                          onClick={isAdmin && onAdminCheck ? (e) => {
+                          className="admin-checked-label can-undo"
+                          title="管理者確認済み（押すと取り消す）"
+                          onClick={(e) => {
                             e.stopPropagation();
                             if (window.confirm('管理者確認を取り消しますか？')) void onAdminCheck(schedule.id, false);
-                          } : undefined}
+                          }}
                         >
                           <UserCheck size={11} />
                           {adminCheckLabel(schedule)}
