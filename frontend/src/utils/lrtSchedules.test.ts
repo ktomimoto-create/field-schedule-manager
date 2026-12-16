@@ -34,7 +34,7 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
     expect(s.source).toBe('lrt')
     expect(isLrtSchedule(s)).toBe(true)
     expect(s.staff_id).toBe(10)
-    expect(s.division).toBe('LRT')
+    expect(s.division).toBe('FTS')
     expect(s.unit_number).toBe('A123')
     expect(s.property_name).toBe('ロッカー物件')
     expect(s.description).toBe('開口確認')
@@ -48,6 +48,11 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
       tasks: [{ label: '開口確認', status: 'confirmed' }],
       coWorkers: [],
     })
+  })
+
+  it('区分は LRT ではなく、手入力と同じ決め方（コース90番台は委託、それ以外は FTS）', () => {
+    const [s] = toLrtSchedules([item({ email: 'itaku@fts.co.jp' })], [makeStaff({ id: 12, email: 'itaku@fts.co.jp', default_course: '91' })])
+    expect(s.division).toBe('委託')
   })
 
   it('予定表にいない人（メールが合わない人）の予定は出さない', () => {

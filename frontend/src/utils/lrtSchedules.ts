@@ -65,7 +65,8 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Sc
         coWorkers: item.coWorkers,
       },
       status: allFixed ? 'confirmed' : 'draft',
-      division: 'LRT',
+      // 区分は予定表で手入力したときと同じ決め方（コース90番台は委託、それ以外は FTS）
+      division: Number(member.default_course) >= 90 ? '委託' : 'FTS',
       type: null,
       box: null,
       unit_number: item.unitNumber,
