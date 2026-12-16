@@ -1433,7 +1433,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       }
                       onOpenEditModal(schedule);
                     } : undefined}
-                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで LRT の案件ページを開きます' : undefined}
+                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
                     className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
@@ -1511,7 +1511,7 @@ export const GridView: React.FC<GridViewProps> = ({
                             }
                             if (isAdmin || isLrt) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "LRT の案件ページを開く" : "予定を編集"}
+                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "詳細を開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>

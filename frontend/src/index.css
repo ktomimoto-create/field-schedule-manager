@@ -1216,3 +1216,88 @@ main {
   background: rgba(239, 68, 68, 0.08);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
+
+/* LRT の工事予定の詳細（見るだけ） */
+.modal-content.lrt-detail {
+  max-width: 480px;
+  padding: 1.5rem;
+  color: var(--text-primary);
+}
+
+.modal-content.lrt-detail .modal-header {
+  margin-bottom: 1rem;
+}
+
+.lrt-detail-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.lrt-detail-grid dt {
+  color: var(--text-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lrt-detail-grid dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+.lrt-detail-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lrt-detail-tasks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lrt-task-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.lrt-task-status-confirmed,
+.lrt-task-status-done {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.dark-theme .lrt-task-status-confirmed,
+.dark-theme .lrt-task-status-done {
+  border-color: #2dd4bf;
+  color: #2dd4bf;
+}
+
+.lrt-detail-note {
+  margin: 1rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.lrt-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 1rem;
+}
+
+.lrt-detail-open {
+  text-decoration: none;
+}

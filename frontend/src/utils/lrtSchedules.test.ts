@@ -41,6 +41,13 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
     expect(s.course).toBe('2')
     expect(s.is_transferred).toBe(1)
     expect(s.lrt_url).toMatch(/\/projects\/p-1$/)
+    // 詳細画面に出す中身（住所・作業ごとの状態）も持たせる
+    expect(s.lrt_detail).toEqual({
+      role: 'assignee',
+      address: '東京都江東区1-1',
+      tasks: [{ label: '開口確認', status: 'confirmed' }],
+      coWorkers: [],
+    })
   })
 
   it('予定表にいない人（メールが合わない人）の予定は出さない', () => {

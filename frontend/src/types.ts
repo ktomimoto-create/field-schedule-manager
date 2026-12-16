@@ -100,6 +100,15 @@ export interface Schedule {
   staff_color?: string;
   source?: 'lrt'; // 外部から読み込んだ予定（LRT）。DBには保存しない読み取り専用
   lrt_url?: string; // LRT の案件ページ
+  lrt_detail?: LrtScheduleDetail; // LRT の詳細画面に出す中身
+}
+
+/** LRT の予定の詳細（予定表の列に入らないもの） */
+export interface LrtScheduleDetail {
+  role: 'assignee' | 'companion'; // 担当 / 同行
+  address: string | null;
+  tasks: { label: string; status: 'pending' | 'scheduling' | 'confirmed' | 'done' }[];
+  coWorkers: string[];
 }
 
 // LRT（工事進行管理）から読み込んだ読み取り専用の予定か
