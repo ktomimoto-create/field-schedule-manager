@@ -1,0 +1,75 @@
+import { describe, expect, it, vi } from 'vitest'
+
+// supabaseClient は import しただけで接続を作るので、テストでは差し替える
+vi.mock('../supabaseClient', () => ({ supabase: { auth: { getSession: vi.fn() } } }))
+
+import { lrtFetchRange, toLrtSchedules, type LrtExternalSchedule } from './lrtSchedules'
+import { isLrtSchedule } from '../types'
+import { makeStaff } from '../test/factories'
+
+const item = (overrides: Partial<LrtExternalSchedule> = {}): LrtExternalSchedule => ({
+  date: '2026-12-16',
+  email: 'sato@fts.co.jp',
+  name: '佐藤',
+  role: 'assignee',
+  projectId: 'p-1',
+  unitNumber: 'A123',
+  propertyName: 'ロッカー物件',
+  prefecture: '東京都',
+  address: '東京都江東区1-1',
+  tasks: [{ label: '開口確認', status: 'confirmed' }],
+  coWorkers: [],
+  ...overrides,
+})
+
+describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
+  const staff = [
+    makeStaff({ id: 10, name: '佐藤 太郎', email: 'Sato@fts.co.jp', default_course: '2' }),
+    makeStaff({ id: 11, name: '鈴木 花子', email: 'suzuki@fts.co.jp' }),
+  ]
+
+  it('メールアドレスでスタッフにひも付け、読み取り専用の予定にする（大文字小文字は区別しない）', () => {
+    const [s] = toLrtSchedules([item()], staff)
+    expect(s.id).toBe('lrt:p-1:2026-12-16:10')
+    expect(s.source).toBe('lrt')
+    expect(isLrtSchedule(s)).toBe(true)
+    expect(s.staff_id).toBe(10)
+    expect(s.division).toBe('LRT')
+    expect(s.unit_number).toBe('A123')
+    expect(s.property_name).toBe('ロッカー物件')
+    expect(s.description).toBe('開口確認')
+    expect(s.course).toBe('2')
+    expect(s.is_transferred).toBe(1)
+    expect(s.lrt_url).toMatch(/\/projects\/p-1$/)
+  })
+
+  it('予定表にいない人（メールが合わない人）の予定は出さない', () => {
+    expect(toLrtSchedules([item({ email: 'nobody@fts.co.jp' })], staff)).toEqual([])
+  })
+
+  it('全部のタスクが確定以上なら確定予定、そうでなければ仮予定', () => {
+    const fixed = toLrtSchedules([item({ tasks: [{ label: 'a', status: 'confirmed' }, { label: 'b', status: 'done' }] })], staff)[0]
+    const draft = toLrtSchedules([item({ tasks: [{ label: 'a', status: 'confirmed' }, { label: 'b', status: 'scheduling' }] })], staff)[0]
+    expect(fixed.status).toBe('confirmed')
+    expect(draft.status).toBe('draft')
+  })
+
+  it('全部のタスクが完了なら結果は「完了」。タスク名は「・」でつなぐ', () => {
+    const s = toLrtSchedules([item({ tasks: [{ label: '清掃', status: 'done' }, { label: '検査', status: 'done' }] })], staff)[0]
+    expect(s.result).toBe('完了')
+    expect(s.description).toBe('清掃・検査')
+  })
+
+  it('同行は作業内容に（同行）を付け、同行者は「、」でつなぐ', () => {
+    const s = toLrtSchedules([item({ email: 'suzuki@fts.co.jp', role: 'companion', coWorkers: ['佐藤', '田中'] })], staff)[0]
+    expect(s.staff_id).toBe(11)
+    expect(s.description).toBe('開口確認（同行）')
+    expect(s.co_worker).toBe('佐藤、田中')
+  })
+})
+
+describe('lrtFetchRange（読み込む期間）', () => {
+  it('前月の1日から4か月後の月末まで', () => {
+    expect(lrtFetchRange(new Date(2026, 11, 16))).toEqual({ from: '2026-11-01', to: '2027-04-30' })
+  })
+})

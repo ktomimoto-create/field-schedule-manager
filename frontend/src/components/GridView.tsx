@@ -170,7 +170,8 @@ export const GridView: React.FC<GridViewProps> = ({
       '区分', 'タイプ', 'BOX', '号機', '物件名', '種別', '作業内容', '時間', '対応者', 'エリア', '移動', '同行者', '依頼番号', '結果', '備考'
     ];
 
-    const rows = sortedSchedules.map(s => {
+    // LRT（工事進行管理）の予定は予定表のデータではないので Excel には出さない（貼り戻して重複しないように）
+    const rows = sortedSchedules.filter(s => !isLrtSchedule(s)).map(s => {
       const staffMember = staff.find(st => st.id === s.staff_id);
       return [
         s.division || '',

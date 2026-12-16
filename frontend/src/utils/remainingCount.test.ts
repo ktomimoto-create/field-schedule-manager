@@ -20,6 +20,15 @@ describe('countRemaining（本日の残件数）', () => {
     expect(countRemaining(day, true)).toEqual({ remaining: 2, total: 4 })
   })
 
+  it('LRT（工事進行管理）から読み込んだ予定は数えない', () => {
+    const withLrt = [
+      ...day,
+      makeSchedule({ id: 'lrt:p1:2026-10-16:1', source: 'lrt', division: 'LRT', work_type: '工事', result: null }),
+    ]
+    expect(countRemaining(withLrt, false)).toEqual({ remaining: 1, total: 2 })
+    expect(countRemaining(withLrt, true)).toEqual({ remaining: 2, total: 4 })
+  })
+
   it('委託の見分け: 区分または種別が「委託」', () => {
     expect(isConsignment({ division: '委託', work_type: '工事' })).toBe(true)
     expect(isConsignment({ division: 'FTS', work_type: '委託' })).toBe(true)
