@@ -1443,7 +1443,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
                     >
-                      {isLrt ? <span className="lrt-badge">LRT</span> : schedule.division}
+                      {schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1491,7 +1491,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
-                          {schedule.property_name}
+                          {isLrt && <span className="lrt-badge">LRT</span>}{schedule.property_name}
                           <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
