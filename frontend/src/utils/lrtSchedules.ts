@@ -34,7 +34,12 @@ export interface LrtExternalSchedule {
   address: string | null;
   tasks: { label: string; status: LrtTaskStatus }[];
   coWorkers: string[];
+  /** 予定表で並び替えた順番（並び替えていなければ null） */
+  sortOrder?: number | null;
 }
+
+/** 並び替えたときに置く番号が無い LRT の予定は、その人の予定の最後に出す */
+export const LRT_DEFAULT_SORT_ORDER = 9999;
 
 /** 予定表のスタッフにひも付けて Schedule の形にする（ひも付かないものは捨てる） */
 export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Schedule[] => {
@@ -59,6 +64,8 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Sc
       source: 'lrt',
       lrt_url: `${LRT_BASE_URL}/projects/${item.projectId}`,
       lrt_detail: {
+        projectId: item.projectId,
+        email: (item.email || '').toLowerCase().trim(),
         role: item.role,
         address: item.address,
         tasks: item.tasks,
@@ -89,7 +96,7 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Sc
       is_transferred: 1,
       level: null,
       level_3: null,
-      sort_order: 9999,
+      sort_order: item.sortOrder ?? LRT_DEFAULT_SORT_ORDER,
       created_at: '',
       updated_at: '',
       branch: resolveStaffBranch(member),
@@ -125,4 +132,60 @@ export const lrtFetchRange = (today = new Date()): { from: string; to: string } 
   const from = new Date(today.getFullYear(), today.getMonth() - 1, 1);
   const to = new Date(today.getFullYear(), today.getMonth() + 5, 0);
   return { from: toYmd(from), to: toYmd(to) };
+};
+
+export interface LrtOrder {
+  projectId: string;
+  date: string;
+  email: string;
+  sortOrder: number;
+}
+
+const orderKeyOf = (projectId: string, date: string, email: string) =>
+  `${projectId}|${date}|${email.toLowerCase().trim()}`;
+
+/**
+ * 並び替えの結果（id と番号）のうち LRT の予定のぶんを、LRT に保存する形にする。
+ * 見つからない id（読み直しで消えた予定など）は捨てる。
+ */
+export const toLrtOrders = (
+  orders: { id: number | string; sort_order: number }[],
+  lrtSchedules: Schedule[],
+): LrtOrder[] => {
+  const byId = new Map(lrtSchedules.map(s => [String(s.id), s]));
+  const result: LrtOrder[] = [];
+  for (const o of orders) {
+    const s = byId.get(String(o.id));
+    const d = s?.lrt_detail;
+    if (!s || !d) continue;
+    result.push({ projectId: d.projectId, date: s.date, email: d.email, sortOrder: o.sort_order });
+  }
+  return result;
+};
+
+/** 保存した順番を、読み込んだ LRT の予定に反映する（読み直しを待たずに画面を変える） */
+export const applyLrtOrders = (items: LrtExternalSchedule[], orders: LrtOrder[]): LrtExternalSchedule[] => {
+  if (orders.length === 0) return items;
+  const byKey = new Map(orders.map(o => [orderKeyOf(o.projectId, o.date, o.email), o.sortOrder]));
+  return items.map(item => {
+    const next = byKey.get(orderKeyOf(item.projectId, item.date, item.email || ''));
+    return next === undefined ? item : { ...item, sortOrder: next };
+  });
+};
+
+/** 予定表で並び替えた LRT の予定の順番を LRT に保存する。保存できないときは理由つきで投げる */
+export const saveLrtOrders = async (orders: LrtOrder[]): Promise<void> => {
+  if (orders.length === 0) return;
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error('ログインし直してから並び替えてください。');
+  const res = await fetch(`${LRT_BASE_URL}/api/external/schedules`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orders }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(`LRT の予定の並び順を保存できませんでした (${res.status}${body?.error ? `: ${body.error}` : ''})`);
+  }
 };

@@ -17,6 +17,8 @@ const lrt = makeSchedule({
   property_name: 'ロッカー物件',
   prefecture: '東京都',
   lrt_detail: {
+    projectId: 'p-1',
+    email: 'sato@fts.co.jp',
     role: 'companion',
     address: '東京都江東区1-1',
     tasks: [
