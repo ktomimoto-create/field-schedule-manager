@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule } from '../types'
-import { adminCheckLabel, countUnchecked, needsAdminCheck } from './adminCheck'
+import { adminCheckLabel, adminCheckTime, countUnchecked, needsAdminCheck } from './adminCheck'
 
 const s = (o: Partial<Schedule>): Schedule =>
   ({ id: 1, date: '2026-12-16', result: '完了', status: 'confirmed', work_type: '障害', ...o }) as Schedule
@@ -53,5 +53,10 @@ describe('adminCheckLabel（確認した人と時刻）', () => {
 
   it('確認していなければ空', () => {
     expect(adminCheckLabel(s({}))).toBe('')
+  })
+
+  it('時刻だけも出せる（名前が長くても時刻は切らずに出すため）', () => {
+    expect(adminCheckTime(s({ admin_checked_by: '配車担当（予定管理者デモ）', admin_checked_at: '2026-12-16T02:52:00Z' }))).toBe('11:52')
+    expect(adminCheckTime(s({}))).toBe('')
   })
 })

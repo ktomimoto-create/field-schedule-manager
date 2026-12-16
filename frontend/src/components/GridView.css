@@ -1197,18 +1197,33 @@ tr:hover .cell-edit-modal-btn {
   visibility: hidden;
 }
 
+/* 結果の欄: 上下の余白を詰め、結果のボタンと管理者確認を縦に並べる（58px の行に収める） */
+.spreadsheet-table td.result-cell {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.result-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
 /* 管理者確認（結果の下）: 未確認＝橙の枠のボタン、確認済み＝確認した人と時刻 */
 .btn-admin-check {
   display: block;
-  margin: 3px auto 0;
-  padding: 1px 8px;
+  box-sizing: border-box;
+  height: 13px;
+  margin: 0;
+  padding: 0 8px;
   border: 1px solid #d97706;
   border-radius: 4px;
   background: #fffbeb;
   color: #b45309;
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 11px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1219,10 +1234,25 @@ tr:hover .cell-edit-modal-btn {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-top: 3px;
-  font-size: 0.65rem;
+  font-size: 0.62rem;
+  line-height: 1.3;
   color: var(--text-muted);
   white-space: nowrap;
+}
+.admin-checked-label {
+  max-width: 100%;
+}
+.admin-checked-label svg {
+  flex-shrink: 0;
+}
+.admin-checked-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.admin-checked-time {
+  flex-shrink: 0;
+  margin-left: 2px;
 }
 .admin-checked-label.can-undo {
   cursor: pointer;

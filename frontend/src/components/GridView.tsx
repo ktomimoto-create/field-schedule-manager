@@ -19,7 +19,7 @@ import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
-import { adminCheckLabel, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
+import { adminCheckTime, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
@@ -1653,11 +1653,13 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-13`}
-                      className={getCellClassName(rowIndex, 13, '')}
+                      className={getCellClassName(rowIndex, 13, 'result-cell')}
                       style={{ textAlign: 'center', verticalAlign: 'middle' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 13)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 13)}
                     >
+                      {/* 結果のボタンと、その下の管理者確認（未確認・確認した人と時刻）を縦に並べ、行の高さ（58px）に収める */}
+                      <div className="result-cell-stack">
                       {isAdmin ? (
                         <button
                           type="button"
@@ -1704,16 +1706,18 @@ export const GridView: React.FC<GridViewProps> = ({
                         // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
                         <span
                           className="admin-checked-label can-undo"
-                          title="管理者確認済み（押すと取り消す）"
+                          title={`管理者確認: ${schedule.admin_checked_by || ''} ${adminCheckTime(schedule)}（押すと取り消す）`}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (window.confirm('管理者確認を取り消しますか？')) void onAdminCheck(schedule.id, false);
                           }}
                         >
                           <UserCheck size={11} />
-                          {adminCheckLabel(schedule)}
+                          <span className="admin-checked-text">{getShortName(schedule.admin_checked_by || '')}</span>
+                          <span className="admin-checked-time">{adminCheckTime(schedule)}</span>
                         </span>
                       ) : null}
+                      </div>
                       {isBottomRightSelectedCell(rowIndex, 13) && <div className="cell-fill-handle" />}
                     </td>
                     <td 

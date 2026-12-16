@@ -30,10 +30,15 @@ export const countUnchecked = (
   today: string
 ): number => schedules.filter(s => needsAdminCheck(s, today)).length;
 
+/** 確認した時刻（日本時間の「13:25」）。確認していなければ空 */
+export const adminCheckTime = (s: Pick<Schedule, 'admin_checked_at'>): string => {
+  if (!s.admin_checked_at) return '';
+  const d = new Date(s.admin_checked_at);
+  return Number.isNaN(d.getTime()) ? '' : nowHmJst(d);
+};
+
 /** 確認した人と時刻（「富本 13:25」）。確認していなければ空 */
 export const adminCheckLabel = (s: Pick<Schedule, 'admin_checked_by' | 'admin_checked_at'>): string => {
   if (!s.admin_checked_at) return '';
-  const d = new Date(s.admin_checked_at);
-  const hm = Number.isNaN(d.getTime()) ? '' : nowHmJst(d);
-  return [getShortName(s.admin_checked_by || ''), hm].filter(Boolean).join(' ');
+  return [getShortName(s.admin_checked_by || ''), adminCheckTime(s)].filter(Boolean).join(' ');
 };
