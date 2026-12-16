@@ -367,7 +367,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [editingCell, setEditingCell] = useState<{ id: number | string; field: keyof Schedule } | null>(null);
 
   const startEditingCell = React.useCallback((id: number | string, field: keyof Schedule) => {
-    // LRT の予定はセル編集せず、LRT の案件ページを開く
+    // LRT の予定はセル編集せず、見るだけの詳細画面を開く
     if (typeof id === 'string' && id.startsWith('lrt:')) {
       const target = schedules.find(s => s.id === id);
       if (target) onOpenEditModal(target);
@@ -3467,7 +3467,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               return (
                                 <tr 
                                   key={rowIndex} 
-                                  title={isLrtSchedule(schedule) ? 'LRT（工事進行管理）の予定です。ダブルクリックで LRT の案件ページを開きます' : undefined}
+                                  title={isLrtSchedule(schedule) ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
                                   className={`parallel-calendar-row ${isLrtSchedule(schedule) ? 'lrt-row' : ''} ${isSelected ? 'selected-row' : ''} ${isLocked ? 'locked-by-other-row' : ''} ${searchClass}`}
                                   onClick={(e) => {
                                     // Ctrl または Shift キーが押されている時のみ、複数行一括操作用の行選択を発火
@@ -3782,7 +3782,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   setContextMenu(null);
                 }}
               >
-                LRT の案件ページを開く
+                詳細を開く
               </button>
               <button
                 type="button"

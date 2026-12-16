@@ -1433,7 +1433,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       }
                       onOpenEditModal(schedule);
                     } : undefined}
-                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで LRT の案件ページを開きます' : undefined}
+                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
                     className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
@@ -1443,7 +1443,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
                     >
-                      {isLrt ? <span className="lrt-badge">LRT</span> : schedule.division}
+                      {schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1491,7 +1491,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
-                          {schedule.property_name}
+                          {isLrt && <span className="lrt-badge">LRT</span>}{schedule.property_name}
                           <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
@@ -1511,7 +1511,7 @@ export const GridView: React.FC<GridViewProps> = ({
                             }
                             if (isAdmin || isLrt) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "LRT の案件ページを開く" : "予定を編集"}
+                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "詳細を開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>
