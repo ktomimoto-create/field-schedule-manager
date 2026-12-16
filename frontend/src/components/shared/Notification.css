@@ -158,3 +158,25 @@
     animation: none;
   }
 }
+
+/* 完了の通知の「確認した」（管理者確認） */
+.nt-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--pg-done);
+  border-radius: 6px;
+  background: var(--pg-done);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nt-check-btn:hover {
+  filter: brightness(0.92);
+}

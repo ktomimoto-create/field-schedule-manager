@@ -30,6 +30,20 @@ describe('NotificationToast', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('完了の通知には「確認した」があり、押すと管理者確認をして閉じる', () => {
+    const onCheck = vi.fn()
+    const onClose = vi.fn()
+    render(<NotificationToast notice={notice} onOpen={vi.fn()} onCheck={onCheck} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: '確認した' }))
+    expect(onCheck).toHaveBeenCalledWith(5)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('開始の通知には「確認した」を出さない', () => {
+    render(<NotificationToast notice={{ ...notice, kind: 'start' }} onOpen={vi.fn()} onCheck={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: '確認した' })).toBeNull()
+  })
+
   it('通知が無ければ何も出さない', () => {
     const { container } = render(<NotificationToast notice={null} onOpen={vi.fn()} onClose={vi.fn()} />)
     expect(container).toBeEmptyDOMElement()

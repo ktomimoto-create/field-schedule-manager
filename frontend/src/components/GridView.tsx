@@ -4,7 +4,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -17,6 +17,8 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
+import { adminCheckLabel, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
+import { todayJst } from '../utils/timeline/dates';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
 import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
@@ -134,6 +136,8 @@ interface GridViewProps {
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
   onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string) => Promise<void>;
+  /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
+  onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -158,6 +162,7 @@ export const GridView: React.FC<GridViewProps> = ({
   viewDate,
   onViewDateChange,
   onUpdateResult,
+  onAdminCheck,
   onReorder,
   onSetProgress,
   loadStatusHistory,
@@ -394,6 +399,13 @@ export const GridView: React.FC<GridViewProps> = ({
     try { localStorage.setItem('field_app_remaining_include_consignment', countConsignment ? '1' : '0'); } catch { /* noop */ }
   }, [countConsignment]);
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
+  // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
+  const today = todayJst();
+  const uncheckedCount = countUnchecked(daySchedules, today);
+  const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  useEffect(() => {
+    if (uncheckedCount === 0) setOnlyUnchecked(false);
+  }, [uncheckedCount]);
 
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
@@ -424,6 +436,9 @@ export const GridView: React.FC<GridViewProps> = ({
       return false;
     }
     if (!matchesDivisionFilter(s, filterDivision)) {
+      return false;
+    }
+    if (onlyUnchecked && !needsAdminCheck(s, today)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -1050,6 +1065,18 @@ export const GridView: React.FC<GridViewProps> = ({
                 <Handshake size={16} />
               </button>
             </div>
+            {canManageSchedules(currentUserRole) && onAdminCheck && uncheckedCount > 0 && (
+              <button
+                type="button"
+                className={`admin-unchecked-badge${onlyUnchecked ? ' active' : ''}`}
+                onClick={() => setOnlyUnchecked(v => !v)}
+                aria-pressed={onlyUnchecked}
+                title={onlyUnchecked ? '押すとすべての予定に戻す' : '押すと管理者が未確認の予定だけを出す'}
+              >
+                <span className="admin-unchecked-title">管理者 未確認</span>
+                <span className="admin-unchecked-number">{uncheckedCount}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1353,7 +1380,7 @@ export const GridView: React.FC<GridViewProps> = ({
               <th style={{ width: '75px' }}>エリア</th>
               <th style={{ width: '48px' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              <th style={{ width: '72px', textAlign: 'center' }}>結果</th>
+              <th style={{ width: '80px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
@@ -1637,6 +1664,31 @@ export const GridView: React.FC<GridViewProps> = ({
                           )}
                         </div>
                       )}
+                      {isAdmin && onAdminCheck && needsAdminCheck(schedule, today) ? (
+                        <button
+                          type="button"
+                          className="btn-admin-check"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onAdminCheck(schedule.id, true);
+                          }}
+                          title="中身を見たら押す（管理者確認）"
+                        >
+                          未確認
+                        </button>
+                      ) : schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                        <span
+                          className={`admin-checked-label${isAdmin && onAdminCheck ? ' can-undo' : ''}`}
+                          title={isAdmin && onAdminCheck ? '管理者確認済み（押すと取り消す）' : '管理者確認済み'}
+                          onClick={isAdmin && onAdminCheck ? (e) => {
+                            e.stopPropagation();
+                            if (window.confirm('管理者確認を取り消しますか？')) void onAdminCheck(schedule.id, false);
+                          } : undefined}
+                        >
+                          <UserCheck size={11} />
+                          {adminCheckLabel(schedule)}
+                        </span>
+                      ) : null}
                       {isBottomRightSelectedCell(rowIndex, 13) && <div className="cell-fill-handle" />}
                     </td>
                     <td 

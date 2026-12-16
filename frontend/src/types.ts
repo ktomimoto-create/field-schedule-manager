@@ -82,6 +82,8 @@ export interface Schedule {
   completed_at?: string | null; // 完了時刻 (HH:MM)
   notes: string | null; // 備考
   report_notes?: string | null; // 対応報告メモ
+  admin_checked_by?: string | null; // 管理者確認をした人（sql/admin_check.sql）
+  admin_checked_at?: string | null; // 管理者確認をした時刻（timestamptz）
   disorder_type: string | null; // 障害区分
   is_transferred?: number; // 行動予定表へ移行済みフラグ
   level: string | null; // レベル

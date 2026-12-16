@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import type { Schedule } from '../types'
+import { adminCheckLabel, countUnchecked, needsAdminCheck } from './adminCheck'
+
+const s = (o: Partial<Schedule>): Schedule =>
+  ({ id: 1, date: '2026-12-16', result: '完了', status: 'confirmed', work_type: '障害', ...o }) as Schedule
+
+const TODAY = '2026-12-16'
+
+describe('needsAdminCheck（管理者の確認待ちか）', () => {
+  it('今日の完了・NG で、まだ確認していないものは確認待ち', () => {
+    expect(needsAdminCheck(s({ result: '完了' }), TODAY)).toBe(true)
+    expect(needsAdminCheck(s({ result: ' NG ' }), TODAY)).toBe(true)
+  })
+
+  it('確認済み・未対応・キャンセル・作業中は確認待ちにしない', () => {
+    expect(needsAdminCheck(s({ admin_checked_at: '2026-12-16T04:25:00Z', admin_checked_by: '富本 夏瑞' }), TODAY)).toBe(false)
+    expect(needsAdminCheck(s({ result: '' }), TODAY)).toBe(false)
+    expect(needsAdminCheck(s({ result: null }), TODAY)).toBe(false)
+    expect(needsAdminCheck(s({ result: 'キャンセル', status: 'cancelled' }), TODAY)).toBe(false)
+    expect(needsAdminCheck(s({ result: '作業中' }), TODAY)).toBe(false)
+  })
+
+  it('今日より前の日の分は確認済みとして扱う（未確認だらけにしない）', () => {
+    expect(needsAdminCheck(s({ date: '2026-12-15' }), TODAY)).toBe(false)
+  })
+
+  it('休暇の行は対象にしない', () => {
+    expect(needsAdminCheck(s({ work_type: '休暇' }), TODAY)).toBe(false)
+  })
+})
+
+describe('countUnchecked（管理者 未確認の件数）', () => {
+  it('確認待ちの数だけ数える', () => {
+    const list = [
+      s({ id: 1 }),
+      s({ id: 2, result: 'NG' }),
+      s({ id: 3, admin_checked_at: '2026-12-16T04:25:00Z' }),
+      s({ id: 4, result: '' }),
+    ]
+    expect(countUnchecked(list, TODAY)).toBe(2)
+  })
+})
+
+describe('adminCheckLabel（確認した人と時刻）', () => {
+  it('苗字と日本時間の HH:MM を出す', () => {
+    expect(adminCheckLabel(s({ admin_checked_by: '富本 夏瑞', admin_checked_at: '2026-12-16T04:25:00Z' }))).toBe('富本 13:25')
+  })
+
+  it('確認していなければ空', () => {
+    expect(adminCheckLabel(s({}))).toBe('')
+  })
+})

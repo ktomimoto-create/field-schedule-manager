@@ -557,6 +557,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 result: resultValue,
                 updated_by: editorName
               };
+              // 結果が変わったら管理者確認を消す（本番は sql/admin_check.sql のトリガーが消す）
+              if ((s.result || '') !== resultValue) {
+                u.admin_checked_by = null;
+                u.admin_checked_at = null;
+              }
               if (startedAt !== undefined) u.started_at = startedAt || undefined;
               if (completedAt !== undefined) u.completed_at = completedAt || undefined;
               if (reportNotes !== undefined) u.report_notes = reportNotes || undefined;
@@ -602,6 +607,43 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
       throw err;
+    }
+  };
+
+  // 管理者確認（対応者が完了・NG にした予定を、管理者が見て「確認した」にする。取り消しもできる）
+  const handleAdminCheck = async (scheduleId: number | string, checked: boolean) => {
+    const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
+    const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
+    const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
+    const by = metaName || matched?.name || user?.email || '管理者';
+    const patch = checked
+      ? { admin_checked_by: by, admin_checked_at: new Date().toISOString() }
+      : { admin_checked_by: null, admin_checked_at: null };
+    if (isSandboxMode) {
+      setSchedules(prev => {
+        const updated = prev.map(s => (s.id === idVal ? { ...s, ...patch } : s));
+        localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updated));
+        return updated;
+      });
+      return;
+    }
+    try {
+      const { error: patchError } = await withTimeout(
+        supabase.from('schedules').update(patch).eq('id', idVal),
+        15_000,
+        '管理者確認'
+      );
+      if (patchError) throw new Error('管理者確認を保存できませんでした。');
+      const target = schedules.find(s => s.id === idVal);
+      void saveAuditLog(
+        idVal,
+        'update_result',
+        target ? target.property_name : '',
+        checked ? `管理者確認をしました（${by}）` : '管理者確認を取り消しました'
+      );
+      void fetchData(true);
+    } catch (err: any) {
+      alert(err.message || 'エラーが発生しました。');
     }
   };
 
@@ -1955,6 +1997,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     initialMyScheduleOnly={!canManageDay || openedFromFe}
                     feEvents={feEvents}
                     onUpdateResult={handleUpdateScheduleResult}
+                    onAdminCheck={handleAdminCheck}
                     onReorder={handleReorderSchedules}
                     onSetProgress={handleSetProgress}
                     loadStatusHistory={loadStatusHistory}
@@ -2087,6 +2130,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             key={notifications.latest?.id ?? 'none'}
             notice={isModalOpen || isImportOpen || isHelpGuideOpen ? null : notifications.latest}
             onOpen={handleOpenNotice}
+            onCheck={id => void handleAdminCheck(id, true)}
             onClose={notifications.dismissLatest}
           />
 

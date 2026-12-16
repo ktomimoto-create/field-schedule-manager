@@ -1196,3 +1196,64 @@ tr:hover .cell-edit-modal-btn {
 .btn-toggle-view.is-placeholder {
   visibility: hidden;
 }
+
+/* 管理者確認（結果の下）: 未確認＝橙の枠のボタン、確認済み＝確認した人と時刻 */
+.btn-admin-check {
+  display: block;
+  margin: 3px auto 0;
+  padding: 1px 8px;
+  border: 1px solid #d97706;
+  border-radius: 4px;
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-admin-check:hover {
+  background: #fef3c7;
+}
+.admin-checked-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 3px;
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.admin-checked-label.can-undo {
+  cursor: pointer;
+}
+.admin-checked-label.can-undo:hover {
+  text-decoration: underline;
+}
+
+/* 画面上の「管理者 未確認 ◯」。押すと未確認だけに絞る */
+.admin-unchecked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  padding: 6px 12px;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #b45309;
+  cursor: pointer;
+}
+.admin-unchecked-badge.active {
+  background: #f59e0b;
+  color: #ffffff;
+}
+.admin-unchecked-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.admin-unchecked-number {
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1;
+}
