@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ChevronDown, Lock, Pencil } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, normalizeTargetTime } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, normalizeTargetTime, isLrtSchedule } from '../types';
 import { statusMeta } from '../utils/scheduleDisplay';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
@@ -116,7 +116,7 @@ export const DayScheduleCards: React.FC<DayScheduleCardsProps> = ({ schedules, s
               <span className="sc-unit sc-num">{s.unit_number || '—'}</span>
               <span className="sc-title">
                 <span className="sc-property">
-                  {s.property_name}
+                  {isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name}
                   <AddedBadge schedule={s} />
                   {lock && (
                     <span className="sc-lock" title={`${lock.userName} さんが編集中`}>
@@ -221,7 +221,7 @@ export const CompactScheduleCard: React.FC<CompactScheduleCardProps> = ({ schedu
         <span className="scc-staff"><StaffCell schedule={s} staff={staff} /></span>
       </div>
       <div className="scc-property">
-        {s.property_name}
+        {isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name}
         <AddedBadge schedule={s} />
         {lock && (
           <span className="sc-lock" title={`${lock.userName} さんが編集中`}>

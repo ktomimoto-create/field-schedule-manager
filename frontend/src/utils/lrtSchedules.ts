@@ -1,0 +1,113 @@
+import { supabase } from '../supabaseClient';
+import { resolveStaffBranch, type Schedule, type Staff } from '../types';
+
+/**
+ * LRT（宅配ロッカー工事進行管理）の予定を読み込み、予定表の Schedule の形にする。
+ *
+ * - LRT の API に、予定表にログインしている人のアクセストークンを付けて問い合わせる
+ *   （LRT 側がこのトークンを予定表の Supabase に確かめる。予定表側に秘密の鍵は要らない）
+ * - 担当者はメールアドレスで予定表のスタッフにひも付ける。予定表にいない人の予定は出さない
+ * - 予定表の DB には保存しない（表示用。id は "lrt:..." の文字列）
+ */
+
+const LRT_BASE_URL = (import.meta.env.VITE_LRT_URL || 'https://locker-pm-admin-omega.vercel.app').replace(/\/$/, '');
+
+type LrtTaskStatus = 'pending' | 'scheduling' | 'confirmed' | 'done';
+
+export interface LrtExternalSchedule {
+  date: string;
+  email: string;
+  name: string;
+  role: 'assignee' | 'companion';
+  projectId: string;
+  unitNumber: string;
+  propertyName: string;
+  prefecture: string | null;
+  address: string | null;
+  tasks: { label: string; status: LrtTaskStatus }[];
+  coWorkers: string[];
+}
+
+/** 予定表のスタッフにひも付けて Schedule の形にする（ひも付かないものは捨てる） */
+export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Schedule[] => {
+  const staffByEmail = new Map<string, Staff>();
+  for (const st of staff) {
+    const email = (st.email || '').toLowerCase().trim();
+    if (email) staffByEmail.set(email, st);
+  }
+
+  const result: Schedule[] = [];
+  for (const item of items) {
+    const member = staffByEmail.get((item.email || '').toLowerCase().trim());
+    if (!member) continue;
+
+    const statuses = item.tasks.map(t => t.status);
+    const allDone = statuses.length > 0 && statuses.every(s => s === 'done');
+    const allFixed = statuses.length > 0 && statuses.every(s => s === 'confirmed' || s === 'done');
+    const taskLabel = item.tasks.map(t => t.label).join('・');
+
+    result.push({
+      id: `lrt:${item.projectId}:${item.date}:${member.id}`,
+      source: 'lrt',
+      lrt_url: `${LRT_BASE_URL}/projects/${item.projectId}`,
+      status: allFixed ? 'confirmed' : 'draft',
+      division: 'LRT',
+      type: null,
+      box: null,
+      unit_number: item.unitNumber,
+      property_name: item.propertyName,
+      work_type: '工事',
+      description: item.role === 'companion' ? `${taskLabel}（同行）` : taskLabel,
+      target_time: null,
+      date: item.date,
+      staff_id: member.id,
+      area: null,
+      prefecture: item.prefecture,
+      transport: null,
+      co_worker: item.coWorkers.length > 0 ? item.coWorkers.join('、') : null,
+      request_number: null,
+      time_limit: null,
+      course: member.default_course ?? null,
+      result: allDone ? '完了' : null,
+      notes: null,
+      disorder_type: null,
+      is_transferred: 1,
+      level: null,
+      level_3: null,
+      sort_order: 9999,
+      created_at: '',
+      updated_at: '',
+      branch: resolveStaffBranch(member),
+      staff_name: member.name,
+      staff_email: member.email,
+      staff_course: member.default_course,
+    });
+  }
+  return result;
+};
+
+/** 期間（YYYY-MM-DD）の LRT の予定を読み込む。読めないときは理由つきで投げる */
+export const fetchLrtSchedules = async (from: string, to: string): Promise<LrtExternalSchedule[]> => {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return [];
+
+  const url = `${LRT_BASE_URL}/api/external/schedules?from=${from}&to=${to}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(`LRT の予定を読み込めませんでした (${res.status}${body?.error ? `: ${body.error}` : ''})`);
+  }
+  const body = await res.json();
+  return Array.isArray(body?.schedules) ? body.schedules : [];
+};
+
+const toYmd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** 読み込む期間: 前月の1日 〜 4か月後の月末（LRT 側の上限 200 日以内） */
+export const lrtFetchRange = (today = new Date()): { from: string; to: string } => {
+  const from = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const to = new Date(today.getFullYear(), today.getMonth() + 5, 0);
+  return { from: toYmd(from), to: toYmd(to) };
+};
