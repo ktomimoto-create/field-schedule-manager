@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
 import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake } from 'lucide-react';
@@ -1385,20 +1385,22 @@ export const GridView: React.FC<GridViewProps> = ({
                 const rowProgress = progressOf(schedule, feEvents);
 
                 const isAdmin = canManageSchedules(currentUserRole);
+                const isLrt = isLrtSchedule(schedule);
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
                 return (
                   <tr 
                     key={schedule.id} 
-                    onDoubleClick={isAdmin ? () => {
+                    onDoubleClick={isAdmin || isLrt ? () => {
                       if (isLocked) {
                         alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                         return;
                       }
                       onOpenEditModal(schedule);
                     } : undefined}
-                    className={`spreadsheet-row ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで LRT の案件ページを開きます' : undefined}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1407,7 +1409,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
                     >
-                      {schedule.division}
+                      {isLrt ? <span className="lrt-badge">LRT</span> : schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1473,9 +1475,9 @@ export const GridView: React.FC<GridViewProps> = ({
                               alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                               return;
                             }
-                            if (isAdmin) onOpenEditModal(schedule);
+                            if (isAdmin || isLrt) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : "予定を編集"}
+                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "LRT の案件ページを開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>

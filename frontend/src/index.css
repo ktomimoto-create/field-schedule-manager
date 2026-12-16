@@ -1160,3 +1160,59 @@ main {
 }
 
 
+
+/* LRT（工事進行管理）から読み込んだ読み取り専用の予定 */
+.lrt-badge {
+  display: inline-flex;
+  align-items: center;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 4px;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.dark-theme .lrt-badge {
+  background: #2dd4bf;
+  color: #042f2e;
+}
+
+.lrt-row > td:first-child {
+  box-shadow: inset 3px 0 0 #0f766e;
+}
+
+.dark-theme .lrt-row > td:first-child {
+  box-shadow: inset 3px 0 0 #2dd4bf;
+}
+
+.lrt-row,
+.schedule-item-card.lrt-card {
+  cursor: pointer;
+}
+
+.schedule-item-card.lrt-card {
+  border-left: 3px solid #0f766e;
+}
+
+.dark-theme .schedule-item-card.lrt-card {
+  border-left-color: #2dd4bf;
+}
+
+.lrt-error-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}

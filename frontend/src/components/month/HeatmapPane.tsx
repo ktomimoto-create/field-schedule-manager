@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { isLrtSchedule } from '../../types'
 import { ListChecks } from 'lucide-react'
 import type { Schedule } from '../../types'
 import { getShortName } from '../../types'
@@ -179,7 +180,7 @@ export function HeatmapPane({ days, rows, cells, today, onJumpToDay }: Props) {
               <ul>
                 {popItems.map(s => (
                   <li key={s.id}>
-                    {s.property_name || '（物件名なし）'}
+                    {isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name || '（物件名なし）'}
                     {s.unit_number ? '　' + s.unit_number : ''}
                   </li>
                 ))}

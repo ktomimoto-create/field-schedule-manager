@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { isLrtSchedule } from '../../types'
 import { ArrowRightToLine } from 'lucide-react'
 import type { Schedule } from '../../types'
 import { getShortName } from '../../types'
@@ -70,7 +71,7 @@ function CalendarChip({ schedule: s, onOpen, onHover }: ChipProps) {
     >
       {/* 1 行に種別・物件名・時刻。号機や作業内容は乗せたときの吹き出しで見る */}
       <span className="cp-wt">{s.work_type || '種別なし'}</span>
-      <span className="cp-prop">{s.property_name || '（物件名なし）'}</span>
+      <span className="cp-prop">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name || '（物件名なし）'}</span>
       {badge && <span className="cp-time">{badge}</span>}
     </button>
   )
@@ -107,7 +108,7 @@ function DetailPopover({ hover }: { hover: Hover }) {
         {s.is_transferred !== 1 && <span className="cp-pop-note">行動予定へ未移行</span>}
       </div>
       <div className="cp-pop-title">
-        <span className="cp-pop-prop">{s.property_name || '（物件名なし）'}</span>
+        <span className="cp-pop-prop">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name || '（物件名なし）'}</span>
         {s.unit_number && <span className="cp-pop-unit tl-num">{s.unit_number}</span>}
       </div>
       {details.length > 0 && (

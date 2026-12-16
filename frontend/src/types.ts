@@ -96,7 +96,13 @@ export interface Schedule {
   staff_email?: string;
   staff_course?: string;
   staff_color?: string;
+  source?: 'lrt'; // 外部から読み込んだ予定（LRT）。DBには保存しない読み取り専用
+  lrt_url?: string; // LRT の案件ページ
 }
+
+// LRT（工事進行管理）から読み込んだ読み取り専用の予定か
+export const isLrtSchedule = (s: Partial<Schedule> | null | undefined): boolean =>
+  !!s && (s.source === 'lrt' || (typeof s.id === 'string' && s.id.startsWith('lrt:')));
 
 export interface AuditLog {
   id: number;
