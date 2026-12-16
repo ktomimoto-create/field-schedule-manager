@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, WorkType, UserRole } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
+import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
@@ -275,6 +276,8 @@ interface CalendarViewProps {
   zoomLevel?: number;
   /** シート取り込みの名残・お知らせを出すか（取り込みは東京だけなので、東京の画面のときだけ true） */
   sheetSyncEnabled?: boolean;
+  /** コース番号が無くても、在籍中の現地対応者を毎日「フリー」の行で出すか（大阪の画面のときだけ true） */
+  showAllStaffRows?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -293,6 +296,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onUnlockSchedule,
   zoomLevel = 100,
   sheetSyncEnabled = false,
+  showAllStaffRows = false,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
@@ -522,7 +526,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       .filter(t => t.is_internal === 1 && t.name !== '休暇')
       .map(t => t.name);
 
-    const activeStaffs = staff.filter(st => st.default_course && st.is_active !== 0);
+    const activeStaffs = getFreeRowStaff(staff, showAllStaffRows);
 
     calendarDates.forEach(targetDate => {
       const actualSchedules = schedules.filter(s => s.date === targetDate);
@@ -578,7 +582,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
         const hasScheduleForThisCourse = displaySchedules.some(s => 
           s.status !== 'cancelled' && (
-            (s.course && String(s.course).trim() === String(stItem.default_course).trim()) ||
+            matchesStaffCourse(stItem.default_course, s.course) ||
             (s.staff_id === stItem.id || (s.staff_name && s.staff_name.trim() === stItem.name.trim()))
           )
         );
@@ -672,7 +676,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates]);
+  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {

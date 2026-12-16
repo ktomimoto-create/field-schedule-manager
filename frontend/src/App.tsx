@@ -2161,6 +2161,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
                     sheetSyncEnabled={currentBranch === 'tokyo'}
+                    showAllStaffRows={currentBranch === 'osaka'}
                   />
                 )}
                 {currentUserRole === 'developer' && activeTab === 'master_management' && (
