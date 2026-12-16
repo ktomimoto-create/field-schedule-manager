@@ -3,6 +3,8 @@ import type { Schedule, Staff, WorkType, UserRole } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
+import { applyHolidayDuty, fetchHolidayDuty, isOffDay, type HolidayDuty } from '../utils/holidayDuty';
+import { getHolidaySet } from '../utils/holidays';
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
@@ -278,6 +280,8 @@ interface CalendarViewProps {
   sheetSyncEnabled?: boolean;
   /** コース番号が無くても、在籍中の現地対応者を毎日「フリー」の行で出すか（大阪の画面のときだけ true） */
   showAllStaffRows?: boolean;
+  /** 土日・祝日は休日出勤表の出勤者だけをフリーの行で出すか（東京の画面のときだけ true） */
+  holidayDutyEnabled?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -297,12 +301,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   zoomLevel = 100,
   sheetSyncEnabled = false,
   showAllStaffRows = false,
+  holidayDutyEnabled = false,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
   const sheetFrom = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1 - 7));
   const sheetTo = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 7));
   const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo, sheetSyncEnabled);
+  // 休日出勤表（東京だけ）。読めない間（表を作る前・未ログインなど）は null のままにし、今までどおり全員を出す
+  const [holidayDuty, setHolidayDuty] = useState<HolidayDuty | null>(null);
+  useEffect(() => {
+    if (!holidayDutyEnabled) { setHolidayDuty(null); return; }
+    let alive = true;
+    const load = () => {
+      fetchHolidayDuty(sheetFrom, sheetTo)
+        .then(d => { if (alive) setHolidayDuty(d); })
+        .catch(e => { console.warn('休日出勤表を読めませんでした', e); });
+    };
+    load();
+    const t = window.setInterval(load, 5 * 60_000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [holidayDutyEnabled, sheetFrom, sheetTo]);
 
   // 全文表示モード状態管理（物件名・作業内容・備考などのテキストを折り返して全表示）
   const [showFullText, setShowFullText] = useState<boolean>(() => {
@@ -527,6 +546,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       .map(t => t.name);
 
     const activeStaffs = getFreeRowStaff(staff, showAllStaffRows);
+    const offDays = calendarDates.length > 0 ? getHolidaySet(calendarDates[0], calendarDates[calendarDates.length - 1]) : new Set<string>();
 
     calendarDates.forEach(targetDate => {
       const actualSchedules = schedules.filter(s => s.date === targetDate);
@@ -575,7 +595,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return s;
       });
 
-      activeStaffs.forEach(stItem => {
+      // 東京の土日・祝日は、休日出勤表の外回りの出勤者だけ
+      const dayStaffs = holidayDutyEnabled
+        ? applyHolidayDuty(activeStaffs, targetDate, holidayDuty, isOffDay(targetDate, offDays))
+        : activeStaffs;
+      dayStaffs.forEach(stItem => {
         if (holidayStaffIds.has(stItem.id) || holidayStaffNames.has(stItem.name.trim())) {
           return;
         }
@@ -676,7 +700,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows]);
+  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows, holidayDutyEnabled, holidayDuty]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {

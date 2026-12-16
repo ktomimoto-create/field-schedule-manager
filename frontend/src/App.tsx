@@ -2166,6 +2166,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     zoomLevel={zoomLevel}
                     sheetSyncEnabled={currentBranch === 'tokyo'}
                     showAllStaffRows={currentBranch === 'osaka'}
+                    holidayDutyEnabled={currentBranch === 'tokyo'}
                   />
                 )}
                 {currentUserRole === 'developer' && activeTab === 'master_management' && (
