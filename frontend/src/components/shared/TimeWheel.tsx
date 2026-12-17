@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Clock } from 'lucide-react'
 import { HOUR_OPTIONS, minuteOptions } from '../../utils/timeRoll'
@@ -23,11 +23,33 @@ interface ColumnProps {
   label: string
 }
 
-/** ロール 1 本。スクロールが止まった位置の値を選ぶ（scroll-snap で段にぴったり止まる） */
+/** ホイールをこれだけ回したら 1 段進む（px）。マウスの 1 目盛り（約 100px）で 1 段、トラックパッドは少しずつためて 1 段 */
+const WHEEL_STEP = 30
+/** これだけ動かしたらドラッグとみなす（クリックと分ける・px） */
+const DRAG_SLOP = 4
+
+/**
+ * ロール 1 本。真ん中の段の値を選ぶ。
+ * - マウスホイール: 1 目盛りで 1 段（ブラウザ標準だと 1 目盛りで 3 段進み、13 時の次が 16 時になっていた）
+ * - ドラッグ: 掴んで上下に動かすと回り、離すと近い段に止まる
+ * - クリック: その段へ回す／上下キー: 1 段ずつ
+ * - タッチ: 指でのスクロール（scroll-snap で段にぴったり止まる）
+ */
 function WheelColumn({ values, value, onChange, format, label }: ColumnProps) {
   const ref = useRef<HTMLDivElement>(null)
   const timer = useRef<number | undefined>(undefined)
   const index = Math.max(0, values.indexOf(value))
+  // ホイール・ドラッグの中から最新の値を読むための控え（描画を待たずに続けて回せるように）
+  const cur = useRef(index)
+  const latest = useRef({ values, value, onChange })
+  const wheelAcc = useRef(0)
+  const dragMoved = useRef(false)
+  const [dragging, setDragging] = useState(false)
+
+  useEffect(() => {
+    cur.current = index
+    latest.current = { values, value, onChange }
+  })
 
   // 開いたとき、今の値を真ん中に置く
   useLayoutEffect(() => {
@@ -38,23 +60,76 @@ function WheelColumn({ values, value, onChange, format, label }: ColumnProps) {
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const goTo = (i: number) => {
-    const n = Math.min(values.length - 1, Math.max(0, i))
-    if (values[n] !== value) onChange(values[n])
+    const { values: vs, value: v, onChange: change } = latest.current
+    const n = Math.min(vs.length - 1, Math.max(0, i))
+    cur.current = n
+    if (vs[n] !== v) change(vs[n])
     ref.current?.scrollTo?.({ top: n * ITEM, behavior: 'smooth' })
   }
 
+  // ホイールは自分で 1 段ずつ回す（標準のスクロールは止める。passive では止められないので addEventListener で付ける）
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const dy = e.deltaMode === 1 ? e.deltaY * ITEM : e.deltaY
+      wheelAcc.current += dy
+      if (Math.abs(wheelAcc.current) < WHEEL_STEP) return
+      const step = wheelAcc.current > 0 ? 1 : -1
+      wheelAcc.current = 0
+      goTo(cur.current + step)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // マウスで掴んで上下に動かす。動かしている間は scroll-snap を切り、離したら近い段に止める
+  const onMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const el = ref.current
+    if (e.button !== 0 || !el) return
+    e.preventDefault() // 文字を選ばない
+    el.focus()
+    const startY = e.clientY
+    const startTop = el.scrollTop
+    dragMoved.current = false
+    const move = (ev: MouseEvent) => {
+      const dy = ev.clientY - startY
+      if (!dragMoved.current && Math.abs(dy) < DRAG_SLOP) return
+      if (!dragMoved.current) {
+        dragMoved.current = true
+        el.style.scrollSnapType = 'none'
+        setDragging(true)
+      }
+      el.scrollTop = startTop - dy
+    }
+    const up = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      if (!dragMoved.current) return
+      el.style.scrollSnapType = ''
+      setDragging(false)
+      goTo(Math.round(el.scrollTop / ITEM))
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+  }
+
   const onScroll = () => {
+    if (dragging) return
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
       if (!ref.current) return
-      const i = Math.min(values.length - 1, Math.max(0, Math.round(ref.current.scrollTop / ITEM)))
-      if (values[i] !== value) onChange(values[i])
+      const { values: vs, value: v, onChange: change } = latest.current
+      const i = Math.min(vs.length - 1, Math.max(0, Math.round(ref.current.scrollTop / ITEM)))
+      cur.current = i
+      if (vs[i] !== v) change(vs[i])
     }, 90)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); goTo(index + 1) }
-    if (e.key === 'ArrowUp') { e.preventDefault(); goTo(index - 1) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); goTo(cur.current + 1) }
+    if (e.key === 'ArrowUp') { e.preventDefault(); goTo(cur.current - 1) }
   }
 
   return (
@@ -64,14 +139,14 @@ function WheelColumn({ values, value, onChange, format, label }: ColumnProps) {
         <div className="time-wheel-band" aria-hidden />
         <div
           ref={ref}
-          className="time-wheel-scroll"
+          className={`time-wheel-scroll${dragging ? ' is-dragging' : ''}`}
           style={{ height: ITEM * VISIBLE, paddingTop: PAD, paddingBottom: PAD }}
           onScroll={onScroll}
           onKeyDown={onKey}
+          onMouseDown={onMouseDown}
           tabIndex={0}
           role="listbox"
           aria-label={label}
-          aria-activedescendant={undefined}
         >
           {values.map((v, i) => (
             <div
@@ -80,7 +155,11 @@ function WheelColumn({ values, value, onChange, format, label }: ColumnProps) {
               aria-selected={i === index}
               className={`time-wheel-item${i === index ? ' is-selected' : ''}`}
               style={{ height: ITEM }}
-              onClick={() => goTo(i)}
+              onClick={() => {
+                // ドラッグで離したときのクリックは段の選択にしない
+                if (dragMoved.current) { dragMoved.current = false; return }
+                goTo(i)
+              }}
             >
               {format(v)}
             </div>
