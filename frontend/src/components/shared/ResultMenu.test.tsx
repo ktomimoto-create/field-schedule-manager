@@ -25,6 +25,18 @@ describe('ResultMenu（結果の選択肢）', () => {
     expect(onSelect).toHaveBeenCalledWith('キャンセル')
   })
 
+  it('カーソルが選択肢から離れたら閉じ、選択肢の近く・ボタンのある側では閉じない', () => {
+    const onClose = vi.fn()
+    render(<ResultMenu at={{ x: 100, y: 100 }} current="" onSelect={vi.fn()} onClose={onClose} />)
+    const panel = screen.getByRole('menu')
+    panel.getBoundingClientRect = () => ({ left: 100, top: 100, right: 220, bottom: 260, width: 120, height: 160, x: 100, y: 100, toJSON: () => ({}) })
+    fireEvent.mouseMove(document, { clientX: 150, clientY: 70 }) // ボタンの上（選択肢の上 44px 以内）
+    fireEvent.mouseMove(document, { clientX: 230, clientY: 200 }) // 選択肢の右 16px 以内
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.mouseMove(document, { clientX: 500, clientY: 200 }) // 表のほかの所
+    expect(onClose).toHaveBeenCalled()
+  })
+
   it('Esc で閉じる', () => {
     const onClose = vi.fn()
     render(<ResultMenu at={{ x: 10, y: 10 }} current="" onSelect={vi.fn()} onClose={onClose} />)
