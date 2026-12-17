@@ -23,7 +23,7 @@ import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
-import { fetchLrtSchedules, lrtFetchRange, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
+import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -742,8 +742,21 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleReorderSchedules = async (allOrders: { id: number | string; sort_order: number }[]) => {
-    // LRT の予定は並び順を保存しない
+    // LRT の予定の順番は LRT 側に保存する（予定表の DB には LRT の予定が無いため）。
+    // 予定表の予定と同じ番号の付け方なので、障害などの予定と混ぜて並べられる
+    const lrtOrders = toLrtOrders(allOrders.filter(o => String(o.id).startsWith('lrt:')), lrtSchedules);
     const orders = allOrders.filter(o => !String(o.id).startsWith('lrt:'));
+    if (lrtOrders.length > 0) {
+      setLrtRaw(prev => applyLrtOrders(prev, lrtOrders));
+      if (!isSandboxMode) {
+        try {
+          await saveLrtOrders(lrtOrders);
+        } catch (err: any) {
+          alert(err.message || 'LRT の予定の並び順を保存できませんでした。');
+          loadLrtSchedules();
+        }
+      }
+    }
     if (orders.length === 0) return;
     try {
       // お試しモード時はローカルのschedules配列のみ更新

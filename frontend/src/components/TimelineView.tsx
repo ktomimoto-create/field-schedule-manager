@@ -476,11 +476,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     const isMySchedule = schedule.staff_id === currentStaffId;
                     const isLrt = isLrtSchedule(schedule);
                     const canEdit = !isLrt && (canManageSchedules(currentUserRole) || isMySchedule);
+                    // 並び替えは LRT の予定もできる（順番は LRT 側に保存する）
+                    const canReorder = canManageSchedules(currentUserRole) || isMySchedule;
 
                     return (
                       <div
                         key={schedule.id}
-                        draggable={canEdit}
+                        draggable={canReorder}
                         onDragStart={(e) => handleDragStart(e, schedule)}
                         onDragOver={handleDragOver}
                         onDrop={(e) => handleDrop(e, schedule, memberSchedules)}
@@ -488,9 +490,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       >
                         {/* 左部：移動・順序 */}
                         <div className="card-drag-handle">
-                          {canEdit && <GripVertical size={14} className="drag-icon" />}
+                          {canReorder && <GripVertical size={14} className="drag-icon" />}
                           <span className="card-order-number">{idx + 1}</span>
-                          {canEdit && (
+                          {canReorder && (
                             <div className="card-sort-buttons">
                               <button 
                                 className="btn-sort-action"

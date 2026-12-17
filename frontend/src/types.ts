@@ -105,6 +105,8 @@ export interface Schedule {
 
 /** LRT の予定の詳細（予定表の列に入らないもの） */
 export interface LrtScheduleDetail {
+  projectId: string; // LRT の案件 ID（並び順の保存に使う）
+  email: string; // LRT 側のメール（小文字。並び順の保存に使う）
   role: 'assignee' | 'companion'; // 担当 / 同行
   address: string | null;
   tasks: { label: string; status: 'pending' | 'scheduling' | 'confirmed' | 'done' }[];

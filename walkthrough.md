@@ -1565,3 +1565,8 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
 - 原因: 表（`GridView`）の区分の欄が、LRT の予定のときは区分の値の代わりに「LRT」のバッジを出していた。
 - 対応: 区分の欄は区分をそのまま出し、バッジはほかの画面と同じく物件名の前に移した（`specification.md` 35 章）。
 - 検証: `tsc -b` 0 件、vite build 成功、vitest すべて成功。
+
+## 2026-12-16: LRT の工事も障害などの予定と混ぜて並び替えられるようにする
+- 要望（黒川さん）: 工事（LRT の予定）も並び替えたい。障害の予定と混ぜて並べたい。
+- 対応: LRT の予定の順番は LRT 側（`external_schedule_orders`）に保存し、読み込み時に `sortOrder` として返してもらう。予定表の予定は従来どおり `schedules.sort_order`。両方とも同じ番号の付け方なので混ぜて並ぶ。予定表の DB は変えていない（`specification.md` 35 章）。
+- 検証: `tsc -b` 0 件、vite build 成功、vitest すべて成功（`lrtSchedules.test.ts` に並び順のテストを追加）。
