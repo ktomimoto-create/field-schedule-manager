@@ -7,6 +7,8 @@ import { ReportModal } from './ReportModal';
 import { ScheduleTimeAxis } from './ScheduleTimeAxis';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
+import { useConfirm } from './shared/useConfirm';
+import { resultConfirmOptions } from './shared/resultConfirm';
 import './TimelineView.css';
 
 interface TimelineViewProps {
@@ -70,6 +72,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   staffFilter,
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState<Set<number>>(() => new Set());
+  // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
+  const [confirm, confirmElement] = useConfirm();
+  const confirmResult = async (schedule: Schedule, next: string) => {
+    if (!(await confirm(resultConfirmOptions(schedule, next)))) return;
+    await onUpdateResult(schedule.id, next);
+  };
   const collapsed = collapsedIds ?? localCollapsed;
   const toggleCollapse = (id: number) => {
     if (onToggleCollapse) return onToggleCollapse(id);
@@ -398,7 +406,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               canEdit={canManageSchedules(currentUserRole)}
               activeLocks={{}}
               onOpenEditModal={onOpenEditModal}
-              onToggleComplete={s => void onUpdateResult(s.id, s.result === '完了' ? '' : '完了')}
+              onToggleComplete={s => void confirmResult(s, s.result === '完了' ? '' : '完了')}
               feEvents={feEvents}
             />
           </div>
@@ -578,7 +586,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             <Select
                               className="select-result"
                               value={schedule.result || ''}
-                              onChange={(v) => onUpdateResult(schedule.id, v)}
+                              onChange={(v) => void confirmResult(schedule, v)}
                               options={[
                                 { value: '', label: '- 未定 -' },
                                 { value: '作業中', label: '作業中' },
@@ -620,6 +628,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           }}
         />
       )}
+      {confirmElement}
     </div>
   );
 };
