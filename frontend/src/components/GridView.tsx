@@ -1448,6 +1448,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 const rowProgress = progressOf(schedule, feEvents);
                 // キャンセル（結果がキャンセル、または予定がキャンセル）の行は灰色にして、物件名に取り消し線
                 const rowCancelled = schedule.status === 'cancelled' || (schedule.result || '').trim() === 'キャンセル';
+                // 結果のボタンの見た目。予定がキャンセルで結果が空のときも「キャンセル」と出す（灰色の行に「未対応」と出て紛らわしいため）
+                const shownResult = schedule.status === 'cancelled' && !(schedule.result || '').trim() ? 'キャンセル' : schedule.result;
 
                 const isAdmin = canManageSchedules(currentUserRole);
                 const isLrt = isLrtSchedule(schedule);
@@ -1694,7 +1696,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(schedule.result)}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
@@ -1704,9 +1706,9 @@ export const GridView: React.FC<GridViewProps> = ({
                           aria-haspopup="menu"
                         >
                           <span className="btn-result-label">
-                            {resultTone(schedule.result) === 'done' && <CheckCircle2 size={12} />}
-                            {resultTone(schedule.result) === 'cancel' && <Ban size={12} />}
-                            {resultLabel(schedule.result)}
+                            {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                            {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span className="btn-result-time">{schedule.completed_at}</span>
@@ -1714,8 +1716,8 @@ export const GridView: React.FC<GridViewProps> = ({
                         </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell result-badge-${resultTone(schedule.result)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {resultLabel(schedule.result)}
+                          <span className={`status-badge-cell result-badge-${resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
