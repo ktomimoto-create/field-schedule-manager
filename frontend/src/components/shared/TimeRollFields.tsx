@@ -1,11 +1,12 @@
 import { X } from 'lucide-react'
 import { Select } from './Select'
+import { TimeWheelButton, type HM } from './TimeWheel'
 import {
-  DURATION_NUMBERS, DURATION_UNITS, HOUR_OPTIONS, formatClock, formatDuration, minuteOptions, parseDuration, parseTargetTime,
+  DURATION_NUMBERS, DURATION_UNITS, formatClock, formatDuration, parseDuration, parseTargetTime,
   type DurationUnit,
 } from '../../utils/timeRoll'
 
-// 予定の編集の「時間（指定時間）」と「TIME」。自由入力はやめて、ロール（共有 Select）で選ぶ（2026-12-15 上田さん）
+// 予定の編集の「時間（指定時間）」と「TIME」。自由入力はやめて、時・分は時計のロール、TIME は共有 Select で選ぶ（2026-12-15 上田さん）
 
 interface TargetProps {
   value: string
@@ -13,37 +14,7 @@ interface TargetProps {
   disabled?: boolean
 }
 
-type HM = { hour: number; minute: number }
-
-/** 時・分のロール 2 つ（開始・終わりで使う） */
-function ClockRoll({ value, onChange, disabled, label }: { value: HM | null; onChange: (v: HM) => void; disabled?: boolean; label: string }) {
-  return (
-    <>
-      <Select
-        className="form-control time-roll-num"
-        value={value ? String(value.hour) : ''}
-        options={HOUR_OPTIONS.map(h => ({ value: String(h), label: `${h}時` }))}
-        onChange={h => onChange({ hour: Number(h), minute: value?.minute ?? 0 })}
-        placeholder="時"
-        aria-label={`${label}の時`}
-        disabled={disabled}
-        maxPanelHeight={240}
-      />
-      <span className="time-roll-sep">:</span>
-      <Select
-        className="form-control time-roll-num"
-        value={value ? String(value.minute) : ''}
-        options={minuteOptions(value?.minute).map(m => ({ value: String(m), label: `${String(m).padStart(2, '0')}分`, selectedLabel: String(m).padStart(2, '0') }))}
-        onChange={m => value && onChange({ hour: value.hour, minute: Number(m) })}
-        placeholder="分"
-        aria-label={`${label}の分`}
-        disabled={disabled || !value}
-        maxPanelHeight={240}
-      />
-    </>
-  )
-}
-
+/** 時・分は時計のロール（TimeWheelButton）で選ぶ */
 /**
  * 時間（指定時間）: 時・分のロール＋定型（必ず・AM・PM）。
  * 「迄」に ✓ で「17:00迄」、「〜」に ✓ で終わりの時・分が出て「10:00~15:00」（どちらか一方だけ）
@@ -56,7 +27,7 @@ export function TargetTimeRoll({ value, onChange, disabled }: TargetProps) {
   return (
     <div className="time-roll">
       <div className="time-roll-row">
-        <ClockRoll value={start} onChange={s => write(s, clock?.until ?? false, clock?.end)} disabled={disabled} label="開始" />
+        <TimeWheelButton value={start} onChange={s => write(s, clock?.until ?? false, clock?.end)} disabled={disabled} label="開始の時刻" />
       </div>
       <div className="time-roll-row">
         <label className="time-roll-until" title="その時刻までに対応する（17:00迄）">
@@ -85,7 +56,8 @@ export function TargetTimeRoll({ value, onChange, disabled }: TargetProps) {
       </div>
       {clock?.end && start && (
         <div className="time-roll-row" title="終わりの時刻">
-          <ClockRoll value={clock.end} onChange={e => write(start, false, e)} disabled={disabled} label="終わり" />
+          <span className="time-roll-hint">〜</span>
+          <TimeWheelButton value={clock.end} onChange={e => write(start, false, e)} disabled={disabled} label="終わりの時刻" />
         </div>
       )}
       <div className="time-roll-row">

@@ -19,8 +19,24 @@ const timeOf = (s: Pick<Schedule, 'target_time'>): string => {
 
 const TIME_ONLY = /^\d{1,2}([:：]\d{2}|時(\d{1,2}分)?)\s*([～〜~-]\s*(\d{1,2}([:：]\d{2}|時))?)?$/
 
+export interface DayNoticePerson {
+  /** 名簿から顔写真を引くための予定 */
+  schedule: Schedule
+  name: string
+  /** 名前のあとに付ける時刻・場所（「 8:30」「（本社）」） */
+  extra: string
+}
+
 export interface DayNotice {
   key: string
+  /** task: 人の用務（営業対応：吉沼）、event: 全員の行事（賞与授与式） */
+  kind: 'task' | 'event'
+  /** 「営業対応」「賞与授与式」 */
+  title: string
+  /** task のときの人（顔写真付きで出す） */
+  people: DayNoticePerson[]
+  /** event のときの時刻・場所（「9:00（本社3F）」） */
+  detail: string
   /** 「営業対応：吉沼」「健康診断：下田 8:30・池宮 10:00」「賞与授与式 9:00（本社3F）」 */
   text: string
 }
@@ -33,7 +49,7 @@ export const dayNoticesOf = (
   daySchedules: Schedule[],
   nameOf: (s: Schedule) => string,
 ): DayNotice[] => {
-  const groups = new Map<string, string[]>()
+  const groups = new Map<string, DayNoticePerson[]>()
   const order: string[] = []
   const events: DayNotice[] = []
   for (const s of daySchedules) {
@@ -45,7 +61,8 @@ export const dayNoticesOf = (
     const rawStaff = (s.staff_name || '').trim()
     const name = s.staff_id || (rawStaff && !TIME_ONLY.test(rawStaff)) ? nameOf(s) : ''
     if (!name) {
-      events.push({ key: `event-${s.id}`, text: `${desc}${time ? ` ${time}` : ''}${note ? `（${note}）` : ''}` })
+      const detail = `${time}${note ? `（${note}）` : ''}`
+      events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}` })
       continue
     }
     const task = taskLabel(desc)
@@ -53,7 +70,11 @@ export const dayNoticesOf = (
       groups.set(task, [])
       order.push(task)
     }
-    groups.get(task)!.push(`${name}${time ? ` ${time}` : ''}${note ? `（${note}）` : ''}`)
+    groups.get(task)!.push({ schedule: s, name, extra: `${time ? ` ${time}` : ''}${note ? `（${note}）` : ''}` })
   }
-  return [...order.map(task => ({ key: `task-${task}`, text: `${task}：${groups.get(task)!.join('・')}` })), ...events]
+  const tasks: DayNotice[] = order.map(task => {
+    const people = groups.get(task)!
+    return { key: `task-${task}`, kind: 'task', title: task, people, detail: '', text: `${task}：${people.map(p => p.name + p.extra).join('・')}` }
+  })
+  return [...tasks, ...events]
 }
