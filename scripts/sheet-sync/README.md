@@ -74,7 +74,7 @@ Supabase の SQL Editor で `sql/sheet_sync.sql` を丸ごと実行する（表 
 
 ## 休日出勤表（東京の土日・祝日の出勤者）
 
-「新_休日出勤表」のスプレッドシートから、土日・祝日の「外回り」の出勤者を送る（`specification.md` 39 章）。月間予定の表で、その日のフリーの行を出勤者だけにする。
+「新_休日出勤表」のスプレッドシートから、土日・祝日の出勤者（ディス・事務・外回り・他部署）と「残」（必要な人数）を東京の分として送る（`specification.md` 39 章）。月間予定の表で、その日のフリーの行を外回りの出勤者だけにする。Waypoint の休日出勤表の画面（第 2 段階）に切り替えたら、`sheet-sync.gs` の `syncHolidayDutySafe_` の呼び出しを外して取り込みを止める。
 
 1. 富本さん: Supabase の SQL Editor で `sql/holiday_duty.sql` を丸ごと実行する（何度流してもよい。`sql/sheet_sync.sql` が先に入っていること）
 2. 上田さん: 同じ Apps Script のプロジェクトにファイル `holiday-duty.gs` を足して中身を貼り、`sheet-sync.gs` も貼り直す（`syncMonthly` の最後で休日出勤表も送るようにした）

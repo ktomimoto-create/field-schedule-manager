@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Staff } from '../types';
-import { applyHolidayDuty, buildHolidayDuty, isCompanionOnlyOnHoliday, isOffDay } from './holidayDuty';
+import { applyHolidayDuty, buildHolidayDuty, holidayCompanions, isCompanionOnlyOnHoliday, isOffDay } from './holidayDuty';
 
 const st = (id: number, name: string): Staff => ({ id, name, role: 'staff', is_active: 1, default_course: String(id) } as Staff);
 
@@ -12,10 +12,12 @@ const all = [hiramoto, abe, ikemiya];
 const duty = buildHolidayDuty(
   ['2027-01-09', '2027-01-10', '2027-01-11'],
   [
-    { date: '2027-01-09', staff_id: 18 },
-    { date: '2027-01-09', staff_id: 44 },
-    { date: '2027-01-09', staff_id: null },
-    { date: '2027-01-11', staff_id: 1 },
+    { date: '2027-01-09', slot: 'ディス', name: '平本　篤', staff_id: 1 },
+    { date: '2027-01-09', slot: '外回り1', name: '阿部　光男', staff_id: 18 },
+    { date: '2027-01-09', slot: '外回り2', name: '池宮　秀平', staff_id: 44 },
+    { date: '2027-01-09', slot: '外回り3', name: '小林　咲', staff_id: null },
+    { date: '2027-01-09', slot: '外回り4', name: 'ドルジ', staff_id: null },
+    { date: '2027-01-11', slot: '外回り1', name: '平本　篤', staff_id: 1 },
   ],
 );
 
@@ -42,7 +44,7 @@ describe('isCompanionOnlyOnHoliday', () => {
 });
 
 describe('applyHolidayDuty', () => {
-  it('休日出勤表に載っている日は、外回りの出勤者だけ（同行だけの人は出さない）', () => {
+  it('休日出勤表に載っている日は、外回りの出勤者だけ（ディスの人・同行だけの人は出さない）', () => {
     expect(applyHolidayDuty(all, '2027-01-09', duty, true).map(s => s.id)).toEqual([18]);
   });
 
@@ -63,11 +65,28 @@ describe('applyHolidayDuty', () => {
   });
 
   it('平日でも休日出勤表に載っている日（年末など）は出勤者だけ', () => {
-    const d = buildHolidayDuty(['2026-12-30'], [{ date: '2026-12-30', staff_id: 1 }]);
+    const d = buildHolidayDuty(['2026-12-30'], [{ date: '2026-12-30', slot: '外回り1', name: '平本　篤', staff_id: 1 }]);
     expect(applyHolidayDuty(all, '2026-12-30', d, false).map(s => s.id)).toEqual([1]);
   });
 
   it('休日出勤表をまだ読めていない（null）なら、今までどおり全員', () => {
     expect(applyHolidayDuty(all, '2027-01-09', null, true)).toEqual(all);
+  });
+
+  it('その拠点で、表示中の範囲に休日出勤表の日が 1 日も無ければ、土日も今までどおり全員（大阪が入れ始める前など）', () => {
+    const empty = buildHolidayDuty([], []);
+    expect(applyHolidayDuty(all, '2027-01-09', empty, true)).toEqual(all);
+  });
+});
+
+describe('holidayCompanions', () => {
+  it('その日の外回りに入っている同行だけの人の苗字（マスタに無い人も）', () => {
+    expect(holidayCompanions(duty, '2027-01-09')).toEqual(['池宮', '小林']);
+  });
+
+  it('同行だけの人がいない日・載っていない日は空', () => {
+    expect(holidayCompanions(duty, '2027-01-11')).toEqual([]);
+    expect(holidayCompanions(duty, '2027-01-16')).toEqual([]);
+    expect(holidayCompanions(null, '2027-01-09')).toEqual([]);
   });
 });

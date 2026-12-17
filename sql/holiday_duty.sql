@@ -5,22 +5,29 @@
 --   先に sql/sheet_sync.sql が入っていること（トークンの確認 fsm_check_token と名寄せ fsm_resolve_staff を使う）。
 --
 -- 足すもの:
---   - fsm_holiday_days: 休日出勤表に載っている日（土日・祝日・年末年始）
---   - fsm_holiday_duty: その日の「外回り」の人（枠・シートの名前・当てた担当者）
---   - fsm_sync_holiday_duty: Apps Script（scripts/sheet-sync/holiday-duty.gs）から月ごとにまとめて送る
+--   - fsm_holiday_days: 休日出勤表に載っている日（拠点ごと。土日・祝日・年末年始）と、その日に必要な人数
+--   - fsm_holiday_duty: その日の枠（ディス・事務・外回り・他部署）ごとの人（シートの名前・当てた担当者）
+--   - fsm_sync_holiday_duty: Apps Script（scripts/sheet-sync/holiday-duty.gs）から東京の分を月ごとにまとめて送る
+--   設計: docs/superpowers/specs/2026-12-17-holiday-duty-design.md（第 2 段階で Waypoint から入れる。そのときは source = 'app'）
 -- 既存の表・関数（schedules・sql/sheet_sync.sql）は変えない。シートは読むだけ。
 
 create table if not exists public.fsm_holiday_days (
-  date text primary key,              -- 'YYYY-MM-DD'（schedules.date と同じ形）
-  updated_at timestamptz not null default now()
+  branch text not null check (branch in ('tokyo', 'osaka')),
+  date text not null,                 -- 'YYYY-MM-DD'（schedules.date と同じ形）
+  required_count integer,             -- その日に必要な人数（シートの「残」の行）
+  source text not null default 'app' check (source in ('sheet', 'app')), -- sheet: シートから取り込み / app: Waypoint で入れた
+  updated_at timestamptz not null default now(),
+  primary key (branch, date)
 );
 
 create table if not exists public.fsm_holiday_duty (
-  date text not null references public.fsm_holiday_days(date) on delete cascade,
-  slot text not null,                 -- '外回り1' など
+  branch text not null,
+  date text not null,
+  slot text not null,                 -- 'ディス' 'ディス補佐' '事務1' '外回り1' '他部署1' など
   name text not null,                 -- シートの名前のまま
   staff_id bigint,                    -- 当てた担当者（当たらなければ null）
-  primary key (date, slot)
+  primary key (branch, date, slot),
+  foreign key (branch, date) references public.fsm_holiday_days(branch, date) on delete cascade
 );
 
 alter table public.fsm_holiday_days enable row level security;
@@ -35,9 +42,11 @@ create policy fsm_holiday_days_select on public.fsm_holiday_days for select to a
 drop policy if exists fsm_holiday_duty_select on public.fsm_holiday_duty;
 create policy fsm_holiday_duty_select on public.fsm_holiday_duty for select to authenticated using (true);
 
--- p_months: 送るタブの月（'YYYY-MM'）。この月の中で p_days に無い日は消す（シートから消えた日）
--- p_days:   [{"date":"2027-01-09","names":[{"slot":"外回り1","name":"阿部　光男"}, …]}, …]
--- 返り値:   {"days": 入れた日数, "names": 入れた名前の数, "unmatched": [担当者に当たらなかった名前]}
+-- 東京（シート）の取り込み。
+-- p_months: 送るタブの月（'YYYY-MM'）。この月の中で p_days に無い東京のシートの日は消す（シートから消えた日）
+-- p_days:   [{"date":"2027-01-09","required":9,"names":[{"slot":"外回り1","name":"阿部　光男"}, …]}, …]
+-- Waypoint で入れた日（source = 'app'）と大阪の日は、上書きも削除もしない
+-- 返り値:   {"days": 入れた日数, "names": 入れた名前の数, "unmatched": [担当者に当たらなかった名前], "skipped_app": Waypoint の日なので飛ばした日数}
 create or replace function public.fsm_sync_holiday_duty(p_token text, p_months text[], p_days jsonb, p_dry_run boolean default false)
 returns jsonb
 language plpgsql
@@ -49,8 +58,10 @@ declare
   v_name jsonb;
   v_date text;
   v_staff bigint;
+  v_req integer;
   v_days int := 0;
   v_names int := 0;
+  v_skipped int := 0;
   v_unmatched text[] := '{}';
   v_dates text[] := '{}';
 begin
@@ -62,12 +73,17 @@ begin
     if v_date is null or v_date !~ '^\d{4}-\d{2}-\d{2}$' or not (left(v_date, 7) = any(p_months)) then
       continue;
     end if;
-    v_days := v_days + 1;
     v_dates := v_dates || v_date;
+    if exists (select 1 from fsm_holiday_days where branch = 'tokyo' and date = v_date and source = 'app') then
+      v_skipped := v_skipped + 1;
+      continue;
+    end if;
+    v_days := v_days + 1;
+    v_req := case when (v_day->>'required') ~ '^\d+$' then (v_day->>'required')::int else null end;
     if not p_dry_run then
-      insert into fsm_holiday_days (date) values (v_date)
-        on conflict (date) do update set updated_at = now();
-      delete from fsm_holiday_duty where date = v_date;
+      insert into fsm_holiday_days (branch, date, required_count, source) values ('tokyo', v_date, v_req, 'sheet')
+        on conflict (branch, date) do update set required_count = excluded.required_count, updated_at = now();
+      delete from fsm_holiday_duty where branch = 'tokyo' and date = v_date;
     end if;
     for v_name in select * from jsonb_array_elements(coalesce(v_day->'names', '[]'::jsonb)) loop
       if coalesce(trim(v_name->>'name'), '') = '' or coalesce(trim(v_name->>'slot'), '') = '' then
@@ -79,19 +95,19 @@ begin
         v_unmatched := v_unmatched || (v_name->>'name');
       end if;
       if not p_dry_run then
-        insert into fsm_holiday_duty (date, slot, name, staff_id)
-          values (v_date, v_name->>'slot', v_name->>'name', v_staff)
-          on conflict (date, slot) do update set name = excluded.name, staff_id = excluded.staff_id;
+        insert into fsm_holiday_duty (branch, date, slot, name, staff_id)
+          values ('tokyo', v_date, v_name->>'slot', v_name->>'name', v_staff)
+          on conflict (branch, date, slot) do update set name = excluded.name, staff_id = excluded.staff_id;
       end if;
     end loop;
   end loop;
 
   if not p_dry_run then
     delete from fsm_holiday_days
-      where left(date, 7) = any(p_months) and not (date = any(v_dates));
+      where branch = 'tokyo' and source = 'sheet' and left(date, 7) = any(p_months) and not (date = any(v_dates));
   end if;
 
-  return jsonb_build_object('days', v_days, 'names', v_names,
+  return jsonb_build_object('days', v_days, 'names', v_names, 'skipped_app', v_skipped,
     'unmatched', to_jsonb((select coalesce(array_agg(distinct u), '{}') from unnest(v_unmatched) u)));
 end;
 $$;

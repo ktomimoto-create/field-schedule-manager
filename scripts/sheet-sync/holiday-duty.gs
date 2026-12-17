@@ -1,5 +1,6 @@
 /**
- * 休日出勤表（Google スプレッドシート「新_休日出勤表」）を読み、土日・祝日の「外回り」の出勤者を予定管理システムへ送る。
+ * 休日出勤表（Google スプレッドシート「新_休日出勤表」）を読み、土日・祝日の出勤者（ディス・事務・外回り・他部署）と
+ * 日ごとに必要な人数を予定管理システムへ東京の分として送る（月間予定の表に載せるのは外回りだけ）。
  * シートは読むだけで書き換えない。DB 側: sql/holiday_duty.sql（関数 fsm_sync_holiday_duty）。仕様: specification.md 39 章
  *
  * sheet-sync.gs・month-parse.gs と同じプロジェクトに、このファイルを足して貼る。
@@ -7,8 +8,9 @@
  *
  * タブの形（月ごと。名前は「27年1月」）:
  *   - B 列が「ディス」の行のすぐ上の行に、出勤日（「1月9日」）が C 列から右へ並ぶ
- *   - その下の B 列が「外回り1」〜「外回り12」の行に、日ごとの出勤者の名前
- *   - A 列が「現在」の行より下（必要数・別業務出勤枠）は読まない
+ *   - その下の B 列が「ディス」「ディス補佐」「事務1〜3」「外回り1〜12」「他部署1〜2」の行に、日ごとの出勤者の名前
+ *   - A 列が「現在」の行より下は名前を読まない。A 列が「残」の行の数を、その日に必要な人数として読む
+ *     （「必要数」の行は入っている人数を数える式なので読まない）
  */
 
 var HOLIDAY_DUTY_FILE_ID = '1NUmhLUDv1Df1ED509w2ODsrkjw2qmnDnj4XM0uEzuYM'; // 新_休日出勤表（ファイル ID は秘密ではない）
@@ -77,9 +79,12 @@ function cleanHolidayName_(v) {
   return String(v === null || v === undefined ? '' : v).replace(/[​-‍﻿]/g, '').replace(/^[\s　]+|[\s　]+$/g, '');
 }
 
+/** 読む枠（B 列の文字。空白は取ってから見る） */
+var HOLIDAY_SLOT_RE = /^(ディス|ディス補佐|事務\d+|外回り\d+|他部署\d+)$/;
+
 /**
- * タブの値（getDisplayValues）を日ごとの外回りの名前にする。
- * 返り値: [{ date: 'YYYY-MM-DD', names: [{ slot: '外回り1', name: '阿部　光男' }, …] }, …]（日付の順）
+ * タブの値（getDisplayValues）を日ごとの枠の名前と必要な人数にする。
+ * 返り値: [{ date: 'YYYY-MM-DD', required: 9 または null, names: [{ slot: '外回り1', name: '阿部　光男' }, …] }, …]（日付の順）
  */
 function parseHolidayGrid_(values, year, month) {
   var disRow = -1;
@@ -100,15 +105,26 @@ function parseHolidayGrid_(values, year, month) {
   }
   if (cols.length === 0) return [];
   var byDate = {};
-  cols.forEach(function (x) { byDate[x.date] = []; });
-  for (var r2 = disRow; r2 < values.length; r2++) {
+  var required = {};
+  cols.forEach(function (x) { byDate[x.date] = []; required[x.date] = null; });
+  var r2 = disRow;
+  for (; r2 < values.length; r2++) {
     if (cleanHolidayName_(values[r2][0]) === '現在') break;
     var label = cleanHolidayName_(values[r2][1]).replace(/[\s　]+/g, '');
-    if (!/^外回り\d+$/.test(label)) continue;
+    if (!HOLIDAY_SLOT_RE.test(label)) continue;
     cols.forEach(function (x) {
       var name = cleanHolidayName_(values[r2][x.col]);
       if (name) byDate[x.date].push({ slot: label, name: name });
     });
   }
-  return Object.keys(byDate).sort().map(function (d) { return { date: d, names: byDate[d] }; });
+  // 「現在」より下で最初の「残」の行（別業務出勤枠より上）
+  for (; r2 < values.length; r2++) {
+    if (cleanHolidayName_(values[r2][0]) !== '残') continue;
+    cols.forEach(function (x) {
+      var v = cleanHolidayName_(values[r2][x.col]);
+      if (/^\d+$/.test(v)) required[x.date] = Number(v);
+    });
+    break;
+  }
+  return Object.keys(byDate).sort().map(function (d) { return { date: d, required: required[d], names: byDate[d] }; });
 }
