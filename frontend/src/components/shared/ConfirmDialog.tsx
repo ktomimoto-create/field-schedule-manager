@@ -1,9 +1,16 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import './ConfirmDialog.css'
 
 // 確認のポップ（誤操作防止）。window.confirm の代わりに、画面の中央に出す。
 // 「やめる」・Esc・外側を押すと書き込まない。最初は「やめる」にフォーカスを置く（Enter の押し間違いで変えないように）。
+// input を渡すと入力欄を出す（キャンセルの事由など）。required なら、入れるまで「変更する」を押せない。
+
+export interface ConfirmInput {
+  label: string
+  placeholder?: string
+  required?: boolean
+}
 
 export interface ConfirmOptions {
   title: string
@@ -11,17 +18,24 @@ export interface ConfirmOptions {
   body?: ReactNode
   confirmLabel?: string
   cancelLabel?: string
+  input?: ConfirmInput
 }
 
 interface DialogProps extends ConfirmOptions {
-  onAnswer: (ok: boolean) => void
+  /** ok のとき、入力欄があればその中身（前後の空白は取る） */
+  onAnswer: (ok: boolean, text?: string) => void
 }
 
-export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', onAnswer }: DialogProps) {
+export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', input, onAnswer }: DialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [text, setText] = useState('')
+  const missing = !!input?.required && text.trim() === ''
 
   useEffect(() => {
-    cancelRef.current?.focus()
+    // 入力欄があればそこに、無ければ「やめる」にフォーカス
+    if (inputRef.current) inputRef.current.focus()
+    else cancelRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onAnswer(false) }
     }
@@ -42,9 +56,33 @@ export function ConfirmDialog({ title, body, confirmLabel = '変更する', canc
       <div className="cd-panel" role="alertdialog" aria-modal="true" aria-labelledby="cd-title">
         <div id="cd-title" className="cd-title">{title}</div>
         {body && <div className="cd-body">{body}</div>}
+        {input && (
+          <label className="cd-input">
+            <span className="cd-input-label">
+              {input.label}
+              {input.required && <span className="cd-required">必須</span>}
+            </span>
+            <textarea
+              ref={inputRef}
+              rows={2}
+              value={text}
+              placeholder={input.placeholder}
+              onChange={e => setText(e.target.value)}
+              aria-required={input.required || undefined}
+            />
+          </label>
+        )}
         <div className="cd-actions">
           <button ref={cancelRef} type="button" className="cd-btn" onClick={() => onAnswer(false)}>{cancelLabel}</button>
-          <button type="button" className="cd-btn cd-ok" onClick={() => onAnswer(true)}>{confirmLabel}</button>
+          <button
+            type="button"
+            className="cd-btn cd-ok"
+            disabled={missing}
+            title={missing ? '入力してから押してください' : undefined}
+            onClick={() => onAnswer(true, input ? text.trim() : undefined)}
+          >
+            {confirmLabel}
+          </button>
         </div>
       </div>
     </div>,

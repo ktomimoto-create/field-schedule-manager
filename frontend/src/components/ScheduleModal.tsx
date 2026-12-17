@@ -529,6 +529,8 @@ ${description || ''}
 
   if (!isOpen) return null;
 
+  const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
@@ -542,6 +544,11 @@ ${description || ''}
     }
     if (!isDurationComplete(timeLimit)) {
       alert('TIME は数と単位（m・h・d）の両方を選んでください。');
+      return;
+    }
+    // キャンセルにするときは備考に事由を必須にする（もとからキャンセルの予定を直すときは問わない・2026-12-17 上田さん）
+    if (cancelReasonMissing) {
+      alert('キャンセルにするときは、備考にキャンセルの事由を入れてください。');
       return;
     }
 
@@ -1140,11 +1147,18 @@ ${description || ''}
 
             {/* 備考 */}
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="notes">備考</label>
+              <label htmlFor="notes">
+                備考
+                {status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && (
+                  <span className="notes-required">キャンセルの事由は必須</span>
+                )}
+              </label>
               <input
                 type="text"
                 id="notes"
-                className="form-control"
+                className={`form-control${cancelReasonMissing ? ' is-missing' : ''}`}
+                placeholder={status === 'cancelled' ? 'キャンセルの事由（例：お客様の都合で日程変更）' : undefined}
+                aria-required={status === 'cancelled' && selectedSchedule?.status !== 'cancelled' ? true : undefined}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 disabled={isInputDisabled}

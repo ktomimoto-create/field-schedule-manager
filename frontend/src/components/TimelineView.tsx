@@ -9,6 +9,7 @@ import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
+import { appendCancelReason } from '../utils/result';
 import './TimelineView.css';
 
 interface TimelineViewProps {
@@ -22,7 +23,9 @@ interface TimelineViewProps {
     resultValue: string,
     startedAt?: string | null,
     completedAt?: string | null,
-    reportNotes?: string | null
+    reportNotes?: string | null,
+    statusValue?: string,
+    notesValue?: string
   ) => Promise<void>;
   onReorder: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   zoomLevel?: number;
@@ -73,9 +76,17 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState<Set<number>>(() => new Set());
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
-  const [confirm, confirmElement] = useConfirm();
+  const [confirm, confirmElement, ask] = useConfirm();
   const confirmResult = async (schedule: Schedule, next: string) => {
-    if (!(await confirm(resultConfirmOptions(schedule, next)))) return;
+    const opts = resultConfirmOptions(schedule, next);
+    if (opts.input) {
+      // キャンセルは事由を必須にして備考に足す
+      const reason = await ask(opts);
+      if (reason === null) return;
+      await onUpdateResult(schedule.id, next, undefined, undefined, undefined, undefined, appendCancelReason(schedule.notes, reason));
+      return;
+    }
+    if (!(await confirm(opts))) return;
     await onUpdateResult(schedule.id, next);
   };
   const collapsed = collapsedIds ?? localCollapsed;

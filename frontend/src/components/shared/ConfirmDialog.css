@@ -49,8 +49,8 @@
   cursor: pointer;
 }
 .cd-btn.cd-ok { --c: var(--primary); }
-.cd-btn:hover { background: color-mix(in srgb, var(--c) 12%, transparent); }
-.cd-btn:active { transform: translateY(1px); }
+.cd-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--c) 12%, transparent); }
+.cd-btn:active:not(:disabled) { transform: translateY(1px); }
 .cd-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--c) 50%, transparent); outline-offset: 2px; }
 
 /* 結果の変更の中身（resultConfirm.tsx） */
@@ -85,3 +85,52 @@
   font-size: 0.8rem;
   color: var(--text-muted);
 }
+
+/* 入力欄（キャンセルの事由など） */
+.cd-input {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+.cd-input-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.cd-required {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: 4px;
+  color: var(--danger);
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.cd-input textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  background: var(--bg-input, var(--bg-secondary));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.cd-input textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  outline-offset: 0;
+}
+.cd-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cd-btn:disabled:hover { background: transparent; }

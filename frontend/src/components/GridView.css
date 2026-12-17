@@ -410,9 +410,7 @@
   box-shadow: inset 3px 0 0 var(--primary, #6366f1);
 }
 
-.spreadsheet-table tbody tr:nth-child(even) {
-  background: var(--bg-empty); /* ゼブラストライプのコントラストを強化して行の切り替わりを明瞭に */
-}
+/* 交互の背景色（ゼブラ）は使わない。行の区切りは罫線とホバーで分かり、灰色の縞がキャンセルの灰色と紛れるため（2026-12-17 上田さん） */
 
 .no-data-cell {
   text-align: center;
@@ -430,6 +428,23 @@
 .row-working {
   background: rgba(245, 158, 11, 0.1) !important;
   box-shadow: inset 3px 0 0 var(--warning);
+}
+
+/* キャンセル＝灰。文字も薄くし、物件名に取り消し線（2026-12-17 上田さん「キャンセルってわかりづらい」） */
+.row-cancelled {
+  background: rgba(100, 116, 139, 0.16) !important;
+  box-shadow: inset 3px 0 0 #94a3b8;
+}
+.row-cancelled > td {
+  color: var(--text-muted) !important;
+}
+.row-cancelled .property-cell-wrapper .cell-clamp-2 {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+}
+
+.dark-theme .row-cancelled {
+  background: rgba(148, 163, 184, 0.12) !important;
 }
 
 .dark-theme .row-completed {
@@ -590,13 +605,15 @@
 }
 .btn-result-done { --c: #059669; background: color-mix(in srgb, #059669 12%, var(--bg-primary)); }
 .btn-result-ng { --c: #d97706; background: color-mix(in srgb, #d97706 12%, var(--bg-primary)); }
-.btn-result-cancel { --c: #64748b; background: color-mix(in srgb, #64748b 12%, var(--bg-primary)); }
+.btn-result-cancel { --c: #475569; background: color-mix(in srgb, #64748b 18%, var(--bg-primary)); }
+.dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
 .btn-result-label { display: inline-flex; align-items: center; gap: 4px; }
 .btn-result-time { font-size: 0.65rem; opacity: 0.8; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
 .result-badge-ng { color: #d97706; background: color-mix(in srgb, #d97706 12%, transparent); }
-.result-badge-cancel { color: #64748b; background: color-mix(in srgb, #64748b 12%, transparent); }
+.result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
+.dark-theme .result-badge-cancel { color: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, transparent); }
 .result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
 
 /* ステータスセル */
