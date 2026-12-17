@@ -24,6 +24,8 @@ import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
+import { useConfirm } from './shared/useConfirm';
+import { resultConfirmOptions } from './shared/resultConfirm';
 import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import './GridView.css';
 
@@ -571,6 +573,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
   // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
+  // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
+  const [confirm, confirmElement] = useConfirm();
   const handleResultChoice = async (schedule: Schedule, choice: ResultChoice) => {
     const c = resultChange(schedule, choice, nowHmJst());
     try {
@@ -1787,10 +1791,18 @@ export const GridView: React.FC<GridViewProps> = ({
         <ResultMenu
           at={resultMenu.at}
           current={resultMenu.schedule.result || ''}
-          onSelect={choice => handleResultChoice(resultMenu.schedule, choice)}
+          onSelect={async choice => {
+            const target = resultMenu.schedule;
+            setResultMenu(null);
+            if (!(await confirm(resultConfirmOptions(target, choice, true)))) return;
+            // 失敗は onUpdateResult（App）がアラートで知らせる
+            await handleResultChoice(target, choice).catch(() => {});
+          }}
           onClose={() => setResultMenu(null)}
         />
       )}
+
+      {confirmElement}
 
       {/* スプレッドシート風コピートースト通知 */}
       {copyToast && (
