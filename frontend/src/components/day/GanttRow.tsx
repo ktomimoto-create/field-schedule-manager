@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import { isLrtSchedule } from '../../types'
 import { Check, UtensilsCrossed } from 'lucide-react'
 import type { Schedule } from '../../types'
 import { getShortName } from '../../types'
@@ -101,7 +102,7 @@ export function GanttRow({ row, x, now, focused, rowRef, onOpen }: Props) {
               onClick={() => onOpen(s)}
             >
               {progress === 'done' && <Check size={12} />}
-              <span className="dg-bar-text">{s.property_name || '（物件名なし）'}</span>
+              <span className="dg-bar-text">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name || '（物件名なし）'}</span>
             </button>
           )
         })}

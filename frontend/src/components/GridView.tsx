@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -19,8 +19,12 @@ import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
+import { adminCheckTime, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
+import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
+import { ResultMenu } from './shared/ResultMenu';
+import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -32,6 +36,12 @@ const StaffFace: React.FC<{ name: string; avatarUrl?: string | null }> = ({ name
       {name.substring(0, 1)}
     </span>
   );
+
+// 結果の色分け（完了＝緑、NG＝橙、キャンセル＝灰、未対応＝枠だけ）
+const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel' | 'todo' => {
+  const r = (result || '').trim();
+  return r === '完了' ? 'done' : r === 'NG' ? 'ng' : r === 'キャンセル' ? 'cancel' : 'todo';
+};
 
 const parseTSV = (text: string): string[][] => {
   const result: string[][] = [];
@@ -138,7 +148,9 @@ interface GridViewProps {
   viewDate?: string;
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
-  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null) => Promise<void>;
+  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string) => Promise<void>;
+  /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
+  onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -163,6 +175,7 @@ export const GridView: React.FC<GridViewProps> = ({
   viewDate,
   onViewDateChange,
   onUpdateResult,
+  onAdminCheck,
   onReorder,
   onSetProgress,
   loadStatusHistory,
@@ -180,7 +193,8 @@ export const GridView: React.FC<GridViewProps> = ({
       '区分', 'タイプ', 'BOX', '号機', '物件名', '種別', '作業内容', '時間', '対応者', 'エリア', '移動', '同行者', '依頼番号', '結果', '備考'
     ];
 
-    const rows = sortedSchedules.map(s => {
+    // LRT（工事進行管理）の予定は予定表のデータではないので Excel には出さない（貼り戻して重複しないように）
+    const rows = sortedSchedules.filter(s => !isLrtSchedule(s)).map(s => {
       const staffMember = staff.find(st => st.id === s.staff_id);
       return [
         s.division || '',
@@ -399,6 +413,13 @@ export const GridView: React.FC<GridViewProps> = ({
     try { localStorage.setItem('field_app_remaining_include_consignment', countConsignment ? '1' : '0'); } catch { /* noop */ }
   }, [countConsignment]);
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
+  // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
+  const today = todayJst();
+  const uncheckedCount = countUnchecked(daySchedules, today);
+  const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  useEffect(() => {
+    if (uncheckedCount === 0) setOnlyUnchecked(false);
+  }, [uncheckedCount]);
 
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
@@ -438,6 +459,9 @@ export const GridView: React.FC<GridViewProps> = ({
       return false;
     }
     if (!matchesDivisionFilter(s, filterDivision)) {
+      return false;
+    }
+    if (onlyUnchecked && !needsAdminCheck(s, today)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -544,24 +568,23 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
 
-  // 表の「未対応／完了」ボタン。FE 画面や右クリックと同じく、完了にしたら完了の時刻（開始が空なら開始も）を記録し、
-  // 戻したら開始・完了の時刻も消す（開始だけ残ると「対応中」に見えるため）
-  const handleQuickCompleteToggle = async (schedule: Schedule) => {
-    const completing = schedule.result !== '完了';
-    const now = nowHmJst();
+  // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
+  // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
+  const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
+  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice) => {
+    const c = resultChange(schedule, choice, nowHmJst());
     try {
       if (onUpdateResult) {
-        if (completing) await onUpdateResult(schedule.id, '完了', schedule.started_at || now, now);
-        else await onUpdateResult(schedule.id, '', null, null);
+        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status);
       } else {
-        await onSave(
-          completing
-            ? { id: schedule.id, result: '完了', started_at: schedule.started_at || now, completed_at: now }
-            : { id: schedule.id, result: '', started_at: null, completed_at: null }
-        );
+        await onSave({
+          id: schedule.id, result: c.result, started_at: c.startedAt, completed_at: c.completedAt,
+          ...(c.status ? { status: c.status } : {}),
+        });
       }
     } catch (error) {
       console.error('Failed to quick update status:', error);
+      throw error;
     }
   };
 
@@ -1065,6 +1088,18 @@ export const GridView: React.FC<GridViewProps> = ({
                 <Handshake size={16} />
               </button>
             </div>
+            {canManageSchedules(currentUserRole) && onAdminCheck && uncheckedCount > 0 && (
+              <button
+                type="button"
+                className={`admin-unchecked-badge${onlyUnchecked ? ' active' : ''}`}
+                onClick={() => setOnlyUnchecked(v => !v)}
+                aria-pressed={onlyUnchecked}
+                title={onlyUnchecked ? '押すとすべての予定に戻す' : '押すと管理者が未確認の予定だけを出す'}
+              >
+                <span className="admin-unchecked-title">管理者 未確認</span>
+                <span className="admin-unchecked-number">{uncheckedCount}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1390,7 +1425,7 @@ export const GridView: React.FC<GridViewProps> = ({
               <th style={{ width: '75px' }}>エリア</th>
               <th style={{ width: '48px' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              <th style={{ width: '72px', textAlign: 'center' }}>結果</th>
+              <th style={{ width: '80px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
@@ -1404,25 +1439,26 @@ export const GridView: React.FC<GridViewProps> = ({
             ) : (
               sortedSchedules.map((schedule, rowIndex) => {
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
-                const isCompleted = schedule.result === '完了';
                 // 行の色: 完了＝緑、対応中＝黄（結果の「完了」と同じ色の付け方。文字は薄くしない）
                 const rowProgress = progressOf(schedule, feEvents);
 
                 const isAdmin = canManageSchedules(currentUserRole);
+                const isLrt = isLrtSchedule(schedule);
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
                 return (
                   <tr 
                     key={schedule.id} 
-                    onDoubleClick={isAdmin ? () => {
+                    onDoubleClick={isAdmin || isLrt ? () => {
                       if (isLocked) {
                         alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                         return;
                       }
                       onOpenEditModal(schedule);
                     } : undefined}
-                    className={`spreadsheet-row ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1479,7 +1515,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
-                          {schedule.property_name}
+                          {isLrt && <span className="lrt-badge">LRT</span>}{schedule.property_name}
                           <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
@@ -1497,9 +1533,9 @@ export const GridView: React.FC<GridViewProps> = ({
                               alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                               return;
                             }
-                            if (isAdmin) onOpenEditModal(schedule);
+                            if (isAdmin || isLrt) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : "予定を編集"}
+                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "詳細を開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>
@@ -1641,52 +1677,71 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-13`}
-                      className={getCellClassName(rowIndex, 13, '')}
+                      className={getCellClassName(rowIndex, 13, 'result-cell')}
                       style={{ textAlign: 'center', verticalAlign: 'middle' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 13)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 13)}
                     >
+                      {/* 結果のボタンと、その下の管理者確認（未確認・確認した人と時刻）を縦に並べ、行の高さ（58px）に収める */}
+                      <div className="result-cell-stack">
                       {isAdmin ? (
-                        isCompleted ? (
-                          <button
-                            className="btn-result-completed"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickCompleteToggle(schedule);
-                            }}
-                            title="未完了に戻す"
-                            style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '2px', padding: '0.2rem 0.5rem', height: 'auto', minHeight: 'unset' }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <CheckCircle2 size={12} />
-                              完了
-                            </div>
-                            {schedule.completed_at && (
-                              <span style={{ fontSize: '0.65rem', opacity: 0.8 }}>{schedule.completed_at}</span>
-                            )}
-                          </button>
-                        ) : (
-                          <button
-                            className="btn-result-incomplete"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleQuickCompleteToggle(schedule);
-                            }}
-                            title="完了にする"
-                          >
-                            未対応
-                          </button>
-                        )
+                        <button
+                          type="button"
+                          className={`btn-result btn-result-${resultTone(schedule.result)}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
+                          }}
+                          title="押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）"
+                          aria-haspopup="menu"
+                        >
+                          <span className="btn-result-label">
+                            {resultTone(schedule.result) === 'done' && <CheckCircle2 size={12} />}
+                            {resultLabel(schedule.result)}
+                          </span>
+                          {isResultClosed(schedule.result) && schedule.completed_at && (
+                            <span className="btn-result-time">{schedule.completed_at}</span>
+                          )}
+                        </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell ${isCompleted ? 'status-confirmed' : 'status-draft'}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {isCompleted ? '完了' : '未対応'}
+                          <span className={`status-badge-cell result-badge-${resultTone(schedule.result)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {resultLabel(schedule.result)}
                           </span>
-                          {isCompleted && schedule.completed_at && (
+                          {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
                           )}
                         </div>
                       )}
+                      {isAdmin && onAdminCheck && needsAdminCheck(schedule, today) ? (
+                        <button
+                          type="button"
+                          className="btn-admin-check"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onAdminCheck(schedule.id, true);
+                          }}
+                          title="中身を見たら押す（管理者確認）"
+                        >
+                          未確認
+                        </button>
+                      ) : isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                        // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
+                        <span
+                          className="admin-checked-label can-undo"
+                          title={`管理者確認: ${schedule.admin_checked_by || ''} ${adminCheckTime(schedule)}（押すと取り消す）`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm('管理者確認を取り消しますか？')) void onAdminCheck(schedule.id, false);
+                          }}
+                        >
+                          <UserCheck size={11} />
+                          <span className="admin-checked-text">{getShortName(schedule.admin_checked_by || '')}</span>
+                          <span className="admin-checked-time">{adminCheckTime(schedule)}</span>
+                        </span>
+                      ) : null}
+                      </div>
                       {isBottomRightSelectedCell(rowIndex, 13) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1727,6 +1782,15 @@ export const GridView: React.FC<GridViewProps> = ({
         initialFilterStaff={myScheduleOnly && currentStaffId !== null ? String(currentStaffId) : filterStaff}
       />
 
+
+      {resultMenu && (
+        <ResultMenu
+          at={resultMenu.at}
+          current={resultMenu.schedule.result || ''}
+          onSelect={choice => handleResultChoice(resultMenu.schedule, choice)}
+          onClose={() => setResultMenu(null)}
+        />
+      )}
 
       {/* スプレッドシート風コピートースト通知 */}
       {copyToast && (

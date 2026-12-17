@@ -1,0 +1,41 @@
+/* 行動予定の表の「結果」の選択肢 */
+.rm-panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+  padding: 6px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+}
+.rm-option {
+  --c: var(--text-secondary);
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.rm-option.rm-done { --c: #059669; }
+.rm-option.rm-ng { --c: #d97706; }
+.rm-option.rm-cancel { --c: #64748b; }
+.rm-option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+.rm-option.is-current {
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+  cursor: default;
+}
+.rm-option:disabled:not(.is-current) {
+  opacity: 0.5;
+}

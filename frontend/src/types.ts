@@ -82,6 +82,8 @@ export interface Schedule {
   completed_at?: string | null; // 完了時刻 (HH:MM)
   notes: string | null; // 備考
   report_notes?: string | null; // 対応報告メモ
+  admin_checked_by?: string | null; // 管理者確認をした人（sql/admin_check.sql）
+  admin_checked_at?: string | null; // 管理者確認をした時刻（timestamptz）
   disorder_type: string | null; // 障害区分
   is_transferred?: number; // 行動予定表へ移行済みフラグ
   level: string | null; // レベル
@@ -96,7 +98,22 @@ export interface Schedule {
   staff_email?: string;
   staff_course?: string;
   staff_color?: string;
+  source?: 'lrt'; // 外部から読み込んだ予定（LRT）。DBには保存しない読み取り専用
+  lrt_url?: string; // LRT の案件ページ
+  lrt_detail?: LrtScheduleDetail; // LRT の詳細画面に出す中身
 }
+
+/** LRT の予定の詳細（予定表の列に入らないもの） */
+export interface LrtScheduleDetail {
+  role: 'assignee' | 'companion'; // 担当 / 同行
+  address: string | null;
+  tasks: { label: string; status: 'pending' | 'scheduling' | 'confirmed' | 'done' }[];
+  coWorkers: string[];
+}
+
+// LRT（工事進行管理）から読み込んだ読み取り専用の予定か
+export const isLrtSchedule = (s: Partial<Schedule> | null | undefined): boolean =>
+  !!s && (s.source === 'lrt' || (typeof s.id === 'string' && s.id.startsWith('lrt:')));
 
 export interface AuditLog {
   id: number;

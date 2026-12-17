@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, WorkType, UserRole } from '../types';
-import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata } from '../types';
+import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
+import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
@@ -275,6 +276,8 @@ interface CalendarViewProps {
   zoomLevel?: number;
   /** シート取り込みの名残・お知らせを出すか（取り込みは東京だけなので、東京の画面のときだけ true） */
   sheetSyncEnabled?: boolean;
+  /** コース番号が無くても、在籍中の現地対応者を毎日「フリー」の行で出すか（大阪の画面のときだけ true） */
+  showAllStaffRows?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -293,6 +296,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onUnlockSchedule,
   zoomLevel = 100,
   sheetSyncEnabled = false,
+  showAllStaffRows = false,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
@@ -363,11 +367,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [editingCell, setEditingCell] = useState<{ id: number | string; field: keyof Schedule } | null>(null);
 
   const startEditingCell = React.useCallback((id: number | string, field: keyof Schedule) => {
+    // LRT の予定はセル編集せず、見るだけの詳細画面を開く
+    if (typeof id === 'string' && id.startsWith('lrt:')) {
+      const target = schedules.find(s => s.id === id);
+      if (target) onOpenEditModal(target);
+      return;
+    }
     if (typeof id === 'number' && onLockSchedule) {
       onLockSchedule(id, 'inline');
     }
     setEditingCell({ id, field });
-  }, [onLockSchedule]);
+  }, [onLockSchedule, schedules, onOpenEditModal]);
 
   const stopEditingCell = React.useCallback(() => {
     if (onUnlockSchedule) {
@@ -516,7 +526,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       .filter(t => t.is_internal === 1 && t.name !== '休暇')
       .map(t => t.name);
 
-    const activeStaffs = staff.filter(st => st.default_course && st.is_active !== 0);
+    const activeStaffs = getFreeRowStaff(staff, showAllStaffRows);
 
     calendarDates.forEach(targetDate => {
       const actualSchedules = schedules.filter(s => s.date === targetDate);
@@ -572,7 +582,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
         const hasScheduleForThisCourse = displaySchedules.some(s => 
           s.status !== 'cancelled' && (
-            (s.course && String(s.course).trim() === String(stItem.default_course).trim()) ||
+            matchesStaffCourse(stItem.default_course, s.course) ||
             (s.staff_id === stItem.id || (s.staff_name && s.staff_name.trim() === stItem.name.trim()))
           )
         );
@@ -666,7 +676,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates]);
+  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {
@@ -1605,7 +1615,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         if (selectedCell && calendarSelectionRangeRef.current) {
           const daySchedules = getSortedDaySchedules(calendarSelectionRangeRef.current.startDateStr);
           const sched = daySchedules[calendarSelectionRangeRef.current.startRow];
-          if (sched && !isTempSchedule(sched)) {
+          if (sched && !isTempSchedule(sched) && !isLrtSchedule(sched)) {
             e.preventDefault();
             setEditingCell({ id: selectedCell.id, field: selectedCell.field });
           }
@@ -3457,7 +3467,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               return (
                                 <tr 
                                   key={rowIndex} 
-                                  className={`parallel-calendar-row ${isSelected ? 'selected-row' : ''} ${isLocked ? 'locked-by-other-row' : ''} ${searchClass}`}
+                                  title={isLrtSchedule(schedule) ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
+                                  className={`parallel-calendar-row ${isLrtSchedule(schedule) ? 'lrt-row' : ''} ${isSelected ? 'selected-row' : ''} ${isLocked ? 'locked-by-other-row' : ''} ${searchClass}`}
                                   onClick={(e) => {
                                     // Ctrl または Shift キーが押されている時のみ、複数行一括操作用の行選択を発火
                                     if (e.ctrlKey || e.shiftKey || e.metaKey) {
@@ -3761,6 +3772,38 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               >
                 まとめて削除
               </button>
+            </>
+          ) : contextMenu.schedule && isLrtSchedule(contextMenu.schedule) ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenEditModal(contextMenu.schedule!);
+                  setContextMenu(null);
+                }}
+              >
+                詳細を開く
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const sched = contextMenu.schedule!;
+                  setContextMenu(null);
+                  const rowText = FIELD_ORDER.map(field => formatTsvCell(sched[field])).join('	');
+                  navigator.clipboard.writeText(rowText).catch(err => {
+                    console.error('Failed to write to clipboard:', err);
+                  });
+                  setCopyToast('📋 予定をコピーしました');
+                  if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+                  copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2000);
+                }}
+              >
+                予定をコピー
+              </button>
+              <div className="popup-divider" style={{ margin: '4px 0' }}></div>
+              <div style={{ padding: '4px 12px', fontSize: '0.75rem', opacity: 0.7 }}>
+                LRT の予定は予定表では変更できません
+              </div>
             </>
           ) : contextMenu.schedule && !isTempSchedule(contextMenu.schedule) ? (
             <>

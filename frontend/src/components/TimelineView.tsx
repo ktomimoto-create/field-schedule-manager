@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, UserRole } from '../types';
-import { getShortName, canManageSchedules } from '../types';
+import { getShortName, canManageSchedules, isLrtSchedule } from '../types';
 
 import { Calendar, Clock, MapPin, ChevronLeft, ChevronRight, GripVertical, ChevronUp, ChevronDown, Check, Columns3, ChartGantt } from 'lucide-react';
 import { ReportModal } from './ReportModal';
@@ -474,7 +474,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   memberSchedules.map((schedule, idx) => {
                     const isCompleted = schedule.result === '完了';
                     const isMySchedule = schedule.staff_id === currentStaffId;
-                    const canEdit = canManageSchedules(currentUserRole) || isMySchedule;
+                    const isLrt = isLrtSchedule(schedule);
+                    const canEdit = !isLrt && (canManageSchedules(currentUserRole) || isMySchedule);
 
                     return (
                       <div
@@ -483,7 +484,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         onDragStart={(e) => handleDragStart(e, schedule)}
                         onDragOver={handleDragOver}
                         onDrop={(e) => handleDrop(e, schedule, memberSchedules)}
-                        className={`schedule-item-card ${isCompleted ? 'completed' : ''} ${schedule.status === 'draft' ? 'draft-card' : ''} ${draggedItem?.id === schedule.id ? 'dragging' : ''}`}
+                        className={`schedule-item-card ${isLrt ? 'lrt-card' : ''} ${isCompleted ? 'completed' : ''} ${schedule.status === 'draft' ? 'draft-card' : ''} ${draggedItem?.id === schedule.id ? 'dragging' : ''}`}
                       >
                         {/* 左部：移動・順序 */}
                         <div className="card-drag-handle">
@@ -520,8 +521,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         {/* 中央部：詳細情報 */}
                         <div 
                           className="card-main-info" 
+                          title={isLrt ? 'LRT（工事進行管理）の予定です。クリックで詳細を開きます' : undefined}
                           onClick={() => {
-                            if (canManageSchedules(currentUserRole)) {
+                            if (isLrt || canManageSchedules(currentUserRole)) {
                               onOpenEditModal(schedule);
                             } else if (isMySchedule) {
                               setReportSchedule(schedule);
@@ -529,6 +531,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                           }}
                         >
                           <div className="card-title-row">
+                            {isLrt && <span className="lrt-badge">LRT</span>}
                             <span className="card-property-name">{schedule.property_name}</span>
                             <span className={`card-work-type-badge ${
                               schedule.work_type === '障害' ? 'bg-danger' : 
