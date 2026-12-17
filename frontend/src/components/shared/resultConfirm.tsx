@@ -30,6 +30,10 @@ export function resultConfirmOptions(
   return {
     title: '結果を変更しますか？',
     confirmLabel: '変更する',
+    // キャンセルにするときは事由を必須にし、備考に足す（2026-12-17 上田さん「キャンセルにしたときは備考に事由を必須としたい」）
+    ...(to.trim() === 'キャンセル'
+      ? { input: { label: 'キャンセルの事由（備考に入ります）', placeholder: '例：お客様の都合で日程変更', required: true } }
+      : {}),
     body: (
       <>
         {target && <div className="cd-result-target">{target}</div>}

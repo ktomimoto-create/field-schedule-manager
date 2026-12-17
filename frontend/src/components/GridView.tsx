@@ -4,7 +4,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -26,7 +26,7 @@ import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
-import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -150,7 +150,7 @@ interface GridViewProps {
   viewDate?: string;
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
-  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string) => Promise<void>;
+  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string, notesValue?: string) => Promise<void>;
   /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
   onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
@@ -574,16 +574,17 @@ export const GridView: React.FC<GridViewProps> = ({
   // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
-  const [confirm, confirmElement] = useConfirm();
-  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice) => {
+  const [confirm, confirmElement, ask] = useConfirm();
+  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
     const c = resultChange(schedule, choice, nowHmJst());
     try {
       if (onUpdateResult) {
-        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status);
+        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status, notes);
       } else {
         await onSave({
           id: schedule.id, result: c.result, started_at: c.startedAt, completed_at: c.completedAt,
           ...(c.status ? { status: c.status } : {}),
+          ...(notes !== undefined ? { notes } : {}),
         });
       }
     } catch (error) {
@@ -1445,6 +1446,10 @@ export const GridView: React.FC<GridViewProps> = ({
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
                 // 行の色: 完了＝緑、対応中＝黄（結果の「完了」と同じ色の付け方。文字は薄くしない）
                 const rowProgress = progressOf(schedule, feEvents);
+                // キャンセル（結果がキャンセル、または予定がキャンセル）の行は灰色にして、物件名に取り消し線
+                const rowCancelled = schedule.status === 'cancelled' || (schedule.result || '').trim() === 'キャンセル';
+                // 結果のボタンの見た目。予定がキャンセルで結果が空のときも「キャンセル」と出す（灰色の行に「未対応」と出て紛らわしいため）
+                const shownResult = schedule.status === 'cancelled' && !(schedule.result || '').trim() ? 'キャンセル' : schedule.result;
 
                 const isAdmin = canManageSchedules(currentUserRole);
                 const isLrt = isLrtSchedule(schedule);
@@ -1462,7 +1467,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1691,7 +1696,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(schedule.result)}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
@@ -1701,8 +1706,9 @@ export const GridView: React.FC<GridViewProps> = ({
                           aria-haspopup="menu"
                         >
                           <span className="btn-result-label">
-                            {resultTone(schedule.result) === 'done' && <CheckCircle2 size={12} />}
-                            {resultLabel(schedule.result)}
+                            {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                            {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span className="btn-result-time">{schedule.completed_at}</span>
@@ -1710,8 +1716,8 @@ export const GridView: React.FC<GridViewProps> = ({
                         </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell result-badge-${resultTone(schedule.result)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {resultLabel(schedule.result)}
+                          <span className={`status-badge-cell result-badge-${resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
@@ -1794,9 +1800,18 @@ export const GridView: React.FC<GridViewProps> = ({
           onSelect={async choice => {
             const target = resultMenu.schedule;
             setResultMenu(null);
-            if (!(await confirm(resultConfirmOptions(target, choice, true)))) return;
+            const opts = resultConfirmOptions(target, choice, true);
+            let notes: string | undefined;
+            if (opts.input) {
+              // キャンセルは事由を必須にして備考に足す
+              const reason = await ask(opts);
+              if (reason === null) return;
+              notes = appendCancelReason(target.notes, reason);
+            } else if (!(await confirm(opts))) {
+              return;
+            }
             // 失敗は onUpdateResult（App）がアラートで知らせる
-            await handleResultChoice(target, choice).catch(() => {});
+            await handleResultChoice(target, choice, notes).catch(() => {});
           }}
           onClose={() => setResultMenu(null)}
         />

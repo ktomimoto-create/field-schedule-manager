@@ -574,7 +574,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     startedAt?: string | null,
     completedAt?: string | null,
     reportNotes?: string | null,
-    statusValue?: string
+    statusValue?: string,
+    notesValue?: string
   ) => {
     if (String(scheduleId).startsWith('lrt:')) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
@@ -611,6 +612,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               if (completedAt !== undefined) u.completed_at = completedAt || undefined;
               if (reportNotes !== undefined) u.report_notes = reportNotes || undefined;
               if (statusValue !== undefined) u.status = statusValue as Schedule['status'];
+              if (notesValue !== undefined) u.notes = notesValue;
               return u;
             }
             return s;
@@ -627,6 +629,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       if (reportNotes !== undefined) payload.report_notes = reportNotes;
       // 結果を「キャンセル」にしたときは予定もキャンセル、キャンセルから戻したときは確定に戻す
       if (statusValue !== undefined) payload.status = statusValue;
+      // キャンセルの事由を足した備考
+      if (notesValue !== undefined) payload.notes = notesValue;
 
       const { error: patchError } = await withTimeout(
         supabase.from('schedules').update(payload).eq('id', idVal),

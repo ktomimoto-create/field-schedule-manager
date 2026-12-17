@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useConfirm } from './useConfirm'
 import { resultChangeNote, resultConfirmOptions } from './resultConfirm'
+import { appendCancelReason } from '../../utils/result'
 
 function Harness({ onDone }: { onDone: (ok: boolean) => void }) {
   const [confirm, element] = useConfirm()
@@ -46,5 +47,49 @@ describe('確認のポップ（結果の変更）', () => {
     expect(resultChangeNote('完了', '')).toContain('時刻は消えます')
     expect(resultChangeNote('キャンセル', '完了')).toContain('確定に戻ります')
     expect(resultChangeNote('', '完了')).toBeNull()
+  })
+})
+
+function AskHarness({ onDone }: { onDone: (v: string | null) => void }) {
+  const [, element, ask] = useConfirm()
+  return (
+    <>
+      <button type="button" onClick={async () => onDone(await ask(resultConfirmOptions({ property_name: 'オーベル目黒', staff_name: '神崎', result: '' }, 'キャンセル', true)))}>キャンセルにする</button>
+      {element}
+    </>
+  )
+}
+
+describe('キャンセルの事由（必須）', () => {
+  it('事由を入れるまで「変更する」は押せず、入れると事由を返す', async () => {
+    const answers: (string | null)[] = []
+    render(<AskHarness onDone={v => answers.push(v)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセルにする' }))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('キャンセルの事由（備考に入ります）')
+    expect(screen.getByRole('button', { name: '変更する' })).toBeDisabled()
+    const box = screen.getByRole('textbox')
+    expect(box).toHaveFocus()
+    fireEvent.change(box, { target: { value: '   ' } })
+    expect(screen.getByRole('button', { name: '変更する' })).toBeDisabled()
+    fireEvent.change(box, { target: { value: ' お客様の都合で日程変更 ' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '変更する' })) })
+    expect(answers).toEqual(['お客様の都合で日程変更'])
+  })
+
+  it('やめると null', async () => {
+    const answers: (string | null)[] = []
+    render(<AskHarness onDone={v => answers.push(v)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'キャンセルにする' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'やめる' })) })
+    expect(answers).toEqual([null])
+  })
+
+  it('キャンセル以外では入力欄を出さない', () => {
+    expect(resultConfirmOptions({ property_name: 'x', staff_name: 'y', result: '' }, '完了', true).input).toBeUndefined()
+  })
+
+  it('事由は備考の後ろに足す', () => {
+    expect(appendCancelReason('', '日程変更')).toBe('キャンセル事由：日程変更')
+    expect(appendCancelReason('FC作成', ' 日程変更 ')).toBe('FC作成 / キャンセル事由：日程変更')
   })
 })

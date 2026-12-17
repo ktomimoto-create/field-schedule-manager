@@ -1370,3 +1370,22 @@ main {
 .lrt-detail-open {
   text-decoration: none;
 }
+
+/* 予定の編集画面: キャンセルにするときの備考（事由は必須） */
+.form-group label .notes-required {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: 4px;
+  color: var(--danger);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+.form-control.is-missing {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
