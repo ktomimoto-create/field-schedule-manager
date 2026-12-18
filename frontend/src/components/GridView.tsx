@@ -1516,6 +1516,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
                 const isLrt = isLrtSchedule(schedule);
+                // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
+                const isViewer = currentUserRole === 'viewer';
                 // 同じ人の予定を追加する ＋（名前のすぐ右。行にカーソルを乗せたときだけ見える。予定管理者だけ）
                 const addSameName = isAdmin && !isLrt ? (staffMember?.name || schedule.staff_name || '') : '';
                 const addSameBtn = addSameName ? (
@@ -1542,8 +1544,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 return (
                   <tr 
                     key={schedule.id} 
-                    onDoubleClick={isAdmin || isLrt ? () => {
-                      if (isLocked) {
+                    onDoubleClick={isAdmin || isLrt || isViewer ? () => {
+                      if (isLocked && !isViewer) {
                         alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                         return;
                       }
@@ -1621,13 +1623,13 @@ export const GridView: React.FC<GridViewProps> = ({
                           className="cell-edit-modal-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (isLocked) {
+                            if (isLocked && !isViewer) {
                               alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                               return;
                             }
-                            if (isAdmin || isLrt) onOpenEditModal(schedule);
+                            if (isAdmin || isLrt || isViewer) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "詳細を開く" : "予定を編集"}
+                          title={isLocked && !isViewer ? `${lockInfo?.userName} さんが編集中` : isLrt || isViewer ? "詳細を開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>

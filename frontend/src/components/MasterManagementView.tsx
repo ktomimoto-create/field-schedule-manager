@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import type { Staff, WorkType, UserRole, Branch } from '../types';
 import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
 import { AuditLogView } from './AuditLogView';
-import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2 } from 'lucide-react';
+import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2, Eye } from 'lucide-react';
 import { supabase, talkScriptSupabase } from '../supabaseClient';
 
 import './MasterManagementView.css';
@@ -724,6 +724,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     aria-label="権限"
                     options={[
                       { value: 'staff', label: '一般ユーザー' },
+                      { value: 'viewer', label: '閲覧者（見るだけ）' },
                       { value: 'manager', label: '予定管理者' },
                       { value: 'developer', label: '開発者' },
                     ]}
@@ -869,6 +870,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                               aria-label="権限"
                               options={[
                                 { value: 'staff', label: '一般' },
+                                { value: 'viewer', label: '閲覧者' },
                                 { value: 'manager', label: '予定管理者' },
                                 { value: 'developer', label: '開発者' },
                               ]}
@@ -882,6 +884,11 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             <span className="badge-admin" style={{ opacity: 0.85 }}>
                               <Shield size={10} style={{ marginRight: '2px' }} />
                               予定管理者
+                            </span>
+                          ) : normalizeRole(st.role) === 'viewer' ? (
+                            <span className="text-muted" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
+                              <Eye size={10} style={{ marginRight: '2px' }} />
+                              閲覧者
                             </span>
                           ) : (
                             <span className="text-muted">一般</span>
