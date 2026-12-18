@@ -817,3 +817,93 @@
 .dm-map-badge {
   top: 56px;
 }
+
+/* 一覧の検索と、地図に出す人の一括切替 */
+.dm-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.dm-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dm-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.dm-search input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 30px 0 30px;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.dm-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.dm-search input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+.dm-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dm-search-clear:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-eye-all .dm-num {
+  font-size: 0.75rem;
+}
+/* 見出しの目のアイコン（地図に出す・出さない） */
+.dm-eye {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dm-eye:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-eye.is-off {
+  color: var(--text-muted);
+}
+/* 地図から隠している人の見出しは薄くする */
+.dm-board .staff-board-column:has(.dm-eye.is-off) .board-column-header > :not(.dm-head-extra),
+.dm-board .staff-board-column:has(.dm-eye.is-off) .dm-head-extra > :not(.dm-eye) {
+  opacity: 0.45;
+}

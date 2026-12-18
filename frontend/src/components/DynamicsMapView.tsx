@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Layers, LocateFixed, PanelLeftClose, PanelLeftOpen, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -13,6 +13,7 @@ import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
+import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
@@ -82,6 +83,17 @@ const statusOf = (events: FeEvent[]): Status => {
   const last = [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).pop();
   if (!last) return 'off';
   return ({ shift_start: 'ready', depart: 'moving', arrive: 'working', finish: 'waiting', shift_end: 'done' } as const)[last.kind];
+};
+
+/** 地図に出さない人（Person.key。名簿にある人は id-◯、名簿に無い担当名は name-◯。この端末に残す） */
+const HIDDEN_KEY = 'fsm_dm_hidden_people';
+const readHidden = (): Set<string> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
 };
 
 /** 地図の表示の設定（この端末に残す）: 地図の種類・一覧を開いているか */
@@ -187,9 +199,39 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     return c;
   }, [people]);
 
-  const shown = filter === 'all' ? people : people.filter(p => p.status === filter);
+  // 一覧の検索（氏名・物件名・号機・依頼番号・エリア・県）
+  const [query, setQuery] = useState('');
+  const tokens = useMemo(() => searchTokens(query), [query]);
+  /** 一覧に出す人（状態の札と検索で絞る） */
+  const listed = useMemo(
+    () => people.filter(p => (filter === 'all' || p.status === filter) && matchesPerson(p.name, p.visits, tokens)),
+    [people, filter, tokens]
+  );
+  // 地図に出さない人（一覧の目のアイコンで切り替える。この端末に残す）
+  const [hidden, setHidden] = useState<Set<string>>(readHidden);
+  const updateHidden = (next: Set<string>) => {
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+    } catch { /* 残せない環境では画面の中だけ */ }
+  };
+  const isHidden = (p: Person) => hidden.has(p.key);
+  /** 地図に出す人（一覧に出ている人のうち、目のアイコンで隠していない人） */
+  const shown = useMemo(() => listed.filter(p => !hidden.has(p.key)), [listed, hidden]);
+  const listedIds = useMemo(() => listed.map(p => p.member?.id).filter((id): id is number => id != null), [listed]);
+  const shownCount = shown.length;
+  const allOnMap = listed.length > 0 && shownCount === listed.length;
+  // 一括の切替は、名簿に無い担当名だけの人（一覧に見出しが出ない人）も含めて全員
+  const toggleAllOnMap = () => {
+    const next = new Set(hidden);
+    for (const p of listed) {
+      if (allOnMap) next.add(p.key);
+      else next.delete(p.key);
+    }
+    updateHidden(next);
+  };
   const selected = people.find(p => p.key === selectedKey) || null;
-  const shownIds = useMemo(() => new Set(shown.map(p => p.member?.id).filter((id): id is number => id != null)), [shown]);
+  const shownIds = useMemo(() => new Set(listedIds), [listedIds]);
   const personById = useMemo(() => new Map(people.filter(p => p.member).map(p => [p.member!.id, p])), [people]);
   // たたんでいる担当
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
@@ -444,6 +486,35 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           )}
         </div>
         {isSandbox && <div className="dm-note">お試しモードの記録で表示しています</div>}
+        <div className="dm-search-row">
+          <label className="dm-search">
+            <Search size={14} aria-hidden className="dm-search-icon" />
+            <input
+              type="search"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="氏名・物件名・号機・依頼番号で絞り込み"
+              aria-label="一覧を絞り込む"
+            />
+            {query && (
+              <button type="button" className="dm-search-clear" onClick={() => setQuery('')} title="検索を消す" aria-label="検索を消す">
+                <X size={14} />
+              </button>
+            )}
+          </label>
+          <button
+            type="button"
+            className="dm-chip dm-eye-all"
+            aria-pressed={allOnMap}
+            onClick={toggleAllOnMap}
+            disabled={listed.length === 0}
+            title={allOnMap ? '一覧の全員を地図から隠す' : '一覧の全員を地図に出す'}
+            aria-label={allOnMap ? '一覧の全員を地図から隠す' : '一覧の全員を地図に出す'}
+          >
+            {allOnMap ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span className="dm-num">{shownCount}/{listed.length}</span>
+          </button>
+        </div>
         <div className="dm-filters" role="group" aria-label="状態で絞り込み">
           <button type="button" className={`dm-chip${filter === 'all' ? ' is-active' : ''}`} onClick={() => setFilter('all')}>
             すべて <b className="dm-num">{people.length}</b>
@@ -531,6 +602,24 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   <span className="dm-alert" title={alerts.get(p.key) ?? undefined}>
                     {alerts.has(p.key) && <TriangleAlert size={14} aria-label={alerts.get(p.key)} />}
                   </span>
+                  {/* 地図に出す・出さない（見出しを押したときの「選ぶ」は動かさない） */}
+                  <button
+                    type="button"
+                    className={`dm-eye${isHidden(p) ? ' is-off' : ''}`}
+                    aria-pressed={!isHidden(p)}
+                    title={isHidden(p) ? '地図に出す' : '地図から隠す'}
+                    aria-label={`${p.name}を地図に出す`}
+                    onClick={e => {
+                      e.stopPropagation();
+                      const next = new Set(hidden);
+                      if (next.has(p.key)) next.delete(p.key);
+                      else next.add(p.key);
+                      updateHidden(next);
+                    }}
+                    onKeyDown={e => e.stopPropagation()}
+                  >
+                    {isHidden(p) ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
                 </span>
               );
             }}
@@ -543,7 +632,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             viewDate={today}
             onViewDateChange={onDateChange}
           />
-          {shown.length === 0 && <div className="dm-empty">該当する人はいません</div>}
+          {listed.length === 0 && <div className="dm-empty">該当する人はいません</div>}
         </div>
       </aside>
 
