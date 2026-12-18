@@ -30,6 +30,21 @@ export const countUnchecked = (
   today: string
 ): number => schedules.filter(s => needsAdminCheck(s, today)).length;
 
+/** 管理者の確認待ちを、結果（完了・NG）で分ける。まとめて確認するときに使う */
+export const uncheckedByResult = <T extends CheckFields>(
+  schedules: T[],
+  today: string
+): { done: T[]; ng: T[] } => {
+  const done: T[] = [];
+  const ng: T[] = [];
+  for (const s of schedules) {
+    if (!needsAdminCheck(s, today)) continue;
+    if ((s.result || '').trim() === 'NG') ng.push(s);
+    else done.push(s);
+  }
+  return { done, ng };
+};
+
 /** 確認した時刻（日本時間の「13:25」）。確認していなければ空 */
 export const adminCheckTime = (s: Pick<Schedule, 'admin_checked_at'>): string => {
   if (!s.admin_checked_at) return '';

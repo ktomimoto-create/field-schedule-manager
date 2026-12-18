@@ -7,7 +7,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, Navigation, Wrench } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -24,7 +24,7 @@ import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
-import { adminCheckTime, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
+import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
@@ -97,6 +97,8 @@ interface GridViewProps {
   onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string, notesValue?: string) => Promise<void>;
   /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
   onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
+  /** まとめて管理者確認をする（未確認の完了・NG を一度に） */
+  onAdminCheckMany?: (scheduleIds: (number | string)[]) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -122,6 +124,7 @@ export const GridView: React.FC<GridViewProps> = ({
   onViewDateChange,
   onUpdateResult,
   onAdminCheck,
+  onAdminCheckMany,
   onReorder,
   onSetProgress,
   loadStatusHistory,
@@ -367,11 +370,47 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
-  const uncheckedCount = countUnchecked(daySchedules, today);
-  const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
+  const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
+  const [uncheckedFilter, setUncheckedFilter] = useState<'' | '完了' | 'NG'>('');
   useEffect(() => {
-    if (uncheckedCount === 0) setOnlyUnchecked(false);
-  }, [uncheckedCount]);
+    if (uncheckedFilter === '完了' && uncheckedDone.length === 0) setUncheckedFilter('');
+    if (uncheckedFilter === 'NG' && uncheckedNg.length === 0) setUncheckedFilter('');
+  }, [uncheckedFilter, uncheckedDone.length, uncheckedNg.length]);
+  const [bulkChecking, setBulkChecking] = useState(false);
+  // 未確認の完了（または NG）をまとめて確認する。中身を確認のポップで見せてから
+  const handleBulkCheck = async (kind: '完了' | 'NG') => {
+    if (!onAdminCheckMany || bulkChecking) return;
+    const targets = kind === '完了' ? uncheckedDone : uncheckedNg;
+    if (targets.length === 0) return;
+    const shown = targets.slice(0, 8);
+    const ok = await confirm({
+      title: `${kind} ${targets.length} 件をまとめて確認しますか？`,
+      body: (
+        <div className="bulk-check-body">
+          <ul className="bulk-check-list">
+            {shown.map(t => (
+              <li key={t.id}>
+                <span className="bulk-check-name">{t.property_name || '（物件名なし）'}</span>
+                <span className="bulk-check-staff">{getShortName(t.staff_name || '')}</span>
+              </li>
+            ))}
+          </ul>
+          {targets.length > shown.length && <div className="bulk-check-more">ほか {targets.length - shown.length} 件</div>}
+          <div className="bulk-check-note">{selectedDate.replace(/-/g, '/')} の分だけです。確認した人と時刻が付き、行の色が{kind === '完了' ? '緑' : '赤'}に変わります。</div>
+        </div>
+      ),
+      confirmLabel: 'まとめて確認',
+    });
+    if (!ok) return;
+    setBulkChecking(true);
+    try {
+      await onAdminCheckMany(targets.map(t => t.id));
+      if (uncheckedFilter === kind) setUncheckedFilter('');
+    } finally {
+      setBulkChecking(false);
+    }
+  };
 
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
@@ -428,7 +467,7 @@ export const GridView: React.FC<GridViewProps> = ({
     if (!matchesDivisionFilter(s, activeDivision)) {
       return false;
     }
-    if (onlyUnchecked && !needsAdminCheck(s, today)) {
+    if (uncheckedFilter && !(needsAdminCheck(s, today) && (s.result || '').trim() === uncheckedFilter)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -1068,17 +1107,37 @@ export const GridView: React.FC<GridViewProps> = ({
                 <Handshake size={16} />
               </button>
             </div>
-            {canManageSchedules(currentUserRole) && onAdminCheck && uncheckedCount > 0 && (
-              <button
-                type="button"
-                className={`admin-unchecked-badge${onlyUnchecked ? ' active' : ''}`}
-                onClick={() => setOnlyUnchecked(v => !v)}
-                aria-pressed={onlyUnchecked}
-                title={onlyUnchecked ? '押すとすべての予定に戻す' : '押すと管理者が未確認の予定だけを出す'}
-              >
-                <span className="admin-unchecked-title">管理者 未確認</span>
-                <span className="admin-unchecked-number">{uncheckedCount}</span>
-              </button>
+            {canManageSchedules(currentUserRole) && onAdminCheck && (uncheckedDone.length > 0 || uncheckedNg.length > 0) && (
+              <div className="admin-unchecked" role="group" aria-label="管理者 未確認">
+                <span className="admin-unchecked-title">管理者<br />未確認</span>
+                {([['完了', uncheckedDone.length], ['NG', uncheckedNg.length]] as const).map(([kind, n]) => (
+                  <span key={kind} className={`admin-unchecked-seg${kind === 'NG' ? ' is-ng' : ''}${n === 0 ? ' is-zero' : ''}`}>
+                    <button
+                      type="button"
+                      className={`admin-unchecked-filter${uncheckedFilter === kind ? ' active' : ''}`}
+                      onClick={() => setUncheckedFilter(v => (v === kind ? '' : kind))}
+                      aria-pressed={uncheckedFilter === kind}
+                      disabled={n === 0}
+                      title={uncheckedFilter === kind ? '押すとすべての予定に戻す' : `押すと未確認の${kind}だけを出す`}
+                    >
+                      <span className="admin-unchecked-kind">{kind}</span>
+                      <span className="admin-unchecked-number">{n}</span>
+                    </button>
+                    {onAdminCheckMany && n > 0 && (
+                      <button
+                        type="button"
+                        className="admin-bulk-btn"
+                        onClick={() => void handleBulkCheck(kind)}
+                        disabled={bulkChecking}
+                        title={`未確認の${kind} ${n} 件をまとめて確認`}
+                        aria-label={`未確認の${kind} ${n} 件をまとめて確認`}
+                      >
+                        <CheckCheck size={16} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </div>
