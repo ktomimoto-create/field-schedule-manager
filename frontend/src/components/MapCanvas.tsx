@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchRoadPath } from '../utils/roadRoute';
+import type { MapKind } from '../utils/mapKind';
 
 // 地図の入口。Google Maps のキー（VITE_GOOGLE_MAPS_API_KEY）があれば Google、無い・読み込めない・キーが弾かれたら地理院地図（Leaflet）で表示する。
 // FE動態（fe-dotai src/components/map）の作りを、動態マップで要る分だけに絞って移したもの。
@@ -49,9 +50,17 @@ interface Props {
   lines?: MapLine[];
   /** Google を使えずに地理院地図へ切り替えたとき */
   onFallback?: (reason: string) => void;
+  /** 地図の種類（省略時は 'map'） */
+  kind?: MapKind;
 }
 
 const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
+const GOOGLE_MAP_TYPE: Record<MapKind, string> = { map: 'roadmap', terrain: 'terrain', photo: 'hybrid' };
+const GSI_TILE: Record<MapKind, string> = {
+  map: 'https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',
+  terrain: 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',
+  photo: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',
+};
 const TOKYO = { lat: 35.69, lng: 139.72 };
 
 /* ---------- Google の読み込み（1 回だけ） ---------- */
@@ -136,7 +145,7 @@ const NO_LINES: MapLine[] = [];
 /** 線の下に敷くふちの、線の左右それぞれの幅（px） */
 const CASING_PX = 3;
 
-const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail }, ref) => {
+const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map' }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const overlayClass = useRef<ReturnType<typeof createOverlayClass> | null>(null);
@@ -198,6 +207,10 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   }, []);
 
   useEffect(() => {
+    map?.setMapTypeId(GOOGLE_MAP_TYPE[kind]);
+  }, [map, kind]);
+
+  useEffect(() => {
     if (!map || !overlayClass.current) return;
     overlays.current.forEach(o => o.setMap(null));
     const Cls = overlayClass.current;
@@ -249,9 +262,11 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES }, ref) => {
+const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map' }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileRef = useRef<L.TileLayer | null>(null);
+  const kindRef = useRef(kind);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const lineLayerRef = useRef<L.LayerGroup | null>(null);
 
@@ -268,7 +283,7 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
     if (!elRef.current) return;
     const map = L.map(elRef.current, { zoomControl: false }).setView([TOKYO.lat, TOKYO.lng], 10);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
-    L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
+    tileRef.current = L.tileLayer(GSI_TILE[kindRef.current], {
       maxZoom: 19,
       maxNativeZoom: 18,
       attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
@@ -286,8 +301,14 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       ro.disconnect();
       map.remove();
       mapRef.current = null;
+      tileRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    kindRef.current = kind;
+    tileRef.current?.setUrl(GSI_TILE[kind]);
+  }, [kind]);
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -323,7 +344,7 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
 
 /* ---------- 入口 ---------- */
 
-export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback }, ref) => {
+export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind }, ref) => {
   const [googleFailed, setGoogleFailed] = useState(authFailed);
   if (API_KEY && !googleFailed) {
     return (
@@ -331,6 +352,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
         ref={ref}
         pins={pins}
         lines={lines}
+        kind={kind}
         onFail={reason => {
           setGoogleFailed(true);
           onFallback?.(reason);
@@ -338,5 +360,5 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
       />
     );
   }
-  return <LeafletCanvas ref={ref} pins={pins} lines={lines} />;
+  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} />;
 });

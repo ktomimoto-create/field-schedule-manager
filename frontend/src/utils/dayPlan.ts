@@ -9,6 +9,7 @@ import { hmToMin, parseTimeSlot } from './scheduleDisplay';
 import { useFunnaviReservations, usesVehicle, type FunnaviReservation } from './vehicleUsers';
 import { transportOf, useVehicleDay, type VehicleUse } from './vehicleDay';
 import { isInOffice } from './timeline/workTone';
+import { isOutsourceStaff } from './laneOrder';
 import { todayJst } from './timeline/dates';
 
 // isInOffice は FE の画面（feEvents）でも使うので workTone に置いた。ここからも今までどおり読める
@@ -375,7 +376,8 @@ export const planPersonDay = (name: string, member: Staff | undefined, items: Sc
   const posOf = (x: Schedule) => (isInOffice(x) ? base : ctx.sitePos[(x.unit_number || '').trim()] ?? null);
   // 移動の手段: 車両の基本利用者（または交通手段が車）なら車、それ以外は電車・徒歩
   // Fun-navi の車・専用車・専用バイクが分かれば（東京の人）それで決め、分からなければ今までどおり
-  const fromFunnavi = member && resolveStaffBranch(member) === 'tokyo' ? transportOf(name, ctx.vehicleUses ?? null, ctx.date, todayJst()) : null;
+  //   委託の人は Fun-navi では分からないので使わない（同じ苗字の社員の車を取り違えるため）
+  const fromFunnavi = member && resolveStaffBranch(member) === 'tokyo' && !isOutsourceStaff(member) ? transportOf(name, ctx.vehicleUses ?? null, ctx.date, todayJst()) : null;
   const mode = travelModeOf(items, fromFunnavi ? fromFunnavi.kind !== 'train' : usesVehicle(name, ctx.reservations, ctx.knownSurnames));
   return { ...planStaffDay({ items, posOf, base, mode, departRec, atBase: isInOffice }), base, baseName, posOf, mode, departRec };
 };

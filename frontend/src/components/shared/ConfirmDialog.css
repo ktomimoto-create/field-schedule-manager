@@ -134,3 +134,7 @@
   cursor: not-allowed;
 }
 .cd-btn:disabled:hover { background: transparent; }
+
+.cd-panel.is-wide {
+  width: min(560px, 100%);
+}

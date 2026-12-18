@@ -1541,20 +1541,33 @@ tr:hover .cell-edit-modal-btn {
   filter: brightness(1.12);
 }
 
-/* 表の「移動」: 空の予定に Fun-navi から自動で出す車・バイク・電車（2026-12-18） */
+/* 表の「移動」: 空の予定に Fun-navi から自動で出す車・バイク・電車のバッジ（2026-12-18） */
 .auto-transport {
+  --c: #2563eb;
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
-.auto-transport.is-car { color: #2563eb; }
-.auto-transport.is-bike { color: #0e9aa7; }
-.auto-transport.is-train { color: var(--text-muted); }
+.auto-transport svg { flex-shrink: 0; }
+.auto-transport.is-car { --c: #2563eb; }
+.auto-transport.is-bike { --c: #0e8a96; }
+.auto-transport.is-train { --c: #64748b; }
+.dark-theme .auto-transport.is-car { --c: #60a5fa; }
+.dark-theme .auto-transport.is-bike { --c: #2dd4bf; }
+.dark-theme .auto-transport.is-train { --c: #a3aec2; }
 
 /* 通知から移ってきた行を少しのあいだ光らせる（どの行か目で追えるように）。動かさず、枠の色だけ */
 .spreadsheet-row.focus-flash > td {
@@ -1599,6 +1612,92 @@ tr:hover .cell-edit-modal-btn {
 }
 
 .day-close-chip {
+/* ── セルの変更（貼り付け・セルの中での書き換え） ── */
+/* まだ保存していないセル（セルを出るときに確認のポップを出す） */
+.spreadsheet-table td.cell-draft {
+  background: rgba(234, 179, 8, 0.16) !important;
+  outline: 1px dashed #d97706;
+  outline-offset: -3px;
+}
+/* セルの中で書き換える欄（セルの上に重ねる） */
+.cell-inline-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  max-width: 520px;
+  max-height: 240px;
+  padding: 6px 8px;
+  border: 2px solid #2563eb;
+  border-radius: 2px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: both;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  outline: none;
+}
+/* 確認のポップの変更一覧 */
+.cell-diff-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cell-diff-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.cell-diff-where {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-from {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.cell-diff-from.is-empty,
+.cell-diff-to.is-empty {
+  text-decoration: none;
+  opacity: 0.7;
+}
+.cell-diff-arrow {
+  color: var(--text-secondary);
+}
+.cell-diff-to {
+  font-weight: 700;
+}
+.cell-diff-list li.cell-diff-more {
+  border-style: dashed;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* 対応者・同行者の名前バッジ: 顔写真と名前を 1 つの丸いバッジに（左端の色の線なし・2026-12-18） */
+.name-badge {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -1660,3 +1759,32 @@ tr:hover .cell-edit-modal-btn {
   color: #c2410c;
   line-height: 1.6;
 }
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 10px 0 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border-glass);
+  background: var(--bg-tertiary);
+  color: var(--text-primary, inherit);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.name-badge-face {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.name-badge-face.is-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary, #4f46e5);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.name-badge-text { white-space: nowrap; }
