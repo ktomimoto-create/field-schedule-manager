@@ -76,6 +76,8 @@ interface Row {
   placed: Placed[];
   /** 出動（勤務開始）の時刻。記録が無ければ 9:00 の見込み */
   depart: number;
+  /** 出る場所の名前（出動の記録が無い日の見込み） */
+  baseName: string;
   departRecorded: boolean;
   /** 今の順番の移動の合計と、近い順にしたときの順番・合計 */
   travelNow: number;
@@ -174,7 +176,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
     const out: Row[] = [];
     for (const g of map.values()) {
       g.items.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
-      const { placed: planned, lunch, depart, departShown, base, posOf, mode, departRec } = planPersonDay(g.name, g.member, g.items, planCtx);
+      const { placed: planned, lunch, depart, departShown, base, baseName, posOf, mode, departRec } = planPersonDay(g.name, g.member, g.items, planCtx);
       const placed: Placed[] = planned;
       const live = g.items.filter(x => x.status !== 'cancelled');
       const bestOrder = [...planRoute(live, posOf, base, depart, mode), ...g.items.filter(x => x.status === 'cancelled')];
@@ -206,6 +208,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
         course: g.course,
         placed,
         depart: departShown,
+        baseName,
         departRecorded: departRec != null,
         travelNow,
         travelBest,
@@ -394,7 +397,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
             <span
               className={`stl-depart${r.departRecorded ? '' : ' is-est'}`}
               style={{ left: `${pct(r.depart)}%` }}
-              title={r.departRecorded ? `${fmt(r.depart)} 出動（勤務開始）` : `出動の記録なし（${fmt(r.depart)} 出動の見込み）`}
+              title={r.departRecorded ? `${fmt(r.depart)} 出動（勤務開始）` : `出動の記録なし（${r.baseName ? `${r.baseName}から ` : ''}${fmt(r.depart)} 出動の見込み）`}
             >
               出動
             </span>
