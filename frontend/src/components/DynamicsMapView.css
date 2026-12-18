@@ -708,3 +708,112 @@
 .dm-card-alert svg {
   vertical-align: -1px;
 }
+
+/* 一覧を閉じたときは地図だけにする */
+.dm-view.is-list-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* .dm-side の display: flex が hidden を打ち消すので、ここで消す */
+.dm-view.is-list-closed .dm-side {
+  display: none;
+}
+
+/* 地図の操作（地図の左上）。右上は人のカード */
+.dm-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 550;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+.dm-tool-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+.dm-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dm-tool:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-tool[aria-pressed="true"],
+.dm-tool[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.dm-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dm-tool:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* 地図の種類のメニュー（ボタンの下に開く） */
+.dm-tool-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+}
+.dm-tool-menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dm-tool-menu-item:hover {
+  background: var(--bg-tertiary);
+}
+.dm-tool-menu-item[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+}
+/* 位置を調べている札は、操作ボタンの下に出す */
+.dm-map-badge {
+  top: 56px;
+}
