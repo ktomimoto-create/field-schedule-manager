@@ -11,6 +11,7 @@ import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
+import { personNameLines } from '../utils/personName';
 import './StaffLaneBoard.css';
 
 /** 担当が入っていない予定のまとめ */
@@ -196,7 +197,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
             <div className="lane-person">
               <StaffAvatar member={lane.member} name={lane.name} size={30} />
               <span className="lane-person-text">
-                <span className="lane-name" title={lane.name} style={{ '--len': [...lane.name].length } as React.CSSProperties}>{lane.name}</span>
+                <span className="lane-name" title={lane.name}>{personNameLines(lane.name).map((l, i) => <span key={i} className="lane-name-line">{l}</span>)}</span>
                 <span className="lane-meta"><b>{live}</b>件・完了 <b>{done}</b></span>
               </span>
               {onAddForStaff && lane.member && (

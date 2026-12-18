@@ -42,6 +42,7 @@
   overflow: hidden;
 }
 .lane-person {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -54,14 +55,18 @@
   flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
-  /* 名前の文字の大きさを、この欄の幅から決めるため */
-  container-type: inline-size;
 }
+/* 名前は全員同じ大きさ（13px）。この欄で 7 文字まで 1 行に入る。
+   「・」のある名前は「・」で 2 行に折る（personNameLines）。それより長い名前も省かず、欄の中で折り返して全部出す */
 .lane-name {
-  /* 名前は 1 行に固定し、省かずに全部出す。長い名前は欄の幅に入るまで文字を小さくする（--len＝名前の文字数） */
-  white-space: nowrap;
-  font-size: min(1em, calc(100cqw / var(--len, 6)));
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8125rem;
   font-weight: 700;
+  line-height: 1.3;
+}
+.lane-name-line {
+  overflow-wrap: anywhere;
 }
 .lane-meta {
   color: var(--text-muted);
@@ -505,7 +510,12 @@
 }
 
 /* その人の予定を追加する ＋（行にカーソルを乗せたときだけ出す。予定管理者だけ・2026-12-18 上田さん） */
+/* 名前の場所を取らないよう、担当の欄の右端に重ねる（行にカーソルを乗せたときだけ見える） */
 .lane-add-btn {
+  position: absolute;
+  top: calc(50% - 13px);
+  right: 6px;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -515,7 +525,8 @@
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
   border-radius: 6px;
-  background: transparent;
+  /* 名前の上に重なるので、下の文字が透けないよう担当の欄と同じ色で塗る */
+  background: linear-gradient(var(--bg-column-header), var(--bg-column-header)), var(--bg-secondary);
   color: var(--primary);
   font: inherit;
   line-height: 1;
@@ -528,5 +539,5 @@
   opacity: 1;
 }
 .lane-add-btn:hover {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--primary) 12%, transparent), color-mix(in srgb, var(--primary) 12%, transparent)), var(--bg-column-header);
 }
