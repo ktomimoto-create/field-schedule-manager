@@ -7,6 +7,7 @@ import type { FeEvent } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
 import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
+import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
@@ -145,6 +146,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
     for (const l of map.values()) {
       // 行動予定表の行の順（取り込みが sort_order に入れる。完了した行を上へ動かした順など）。アプリで並べ替えたらその順
       l.items.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
+      // 終わった予定（完了・NG）は上にまとめて終わった順に（動態マップと同じ。2026-12-18 上田さん「完了が前に来ない」）
+      l.items = orderFinishedFirst(l.items);
     }
     // 社員（写真あり→なし、社員番号順）→ 委託 → 協力会社など → 担当未定
     return [...map.values()].sort(compareLanes(UNASSIGNED));
@@ -157,6 +160,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
 
   const drop = async (lane: Lane, targetId: number | string) => {
     if (!drag || drag.lane !== lane.key || drag.id === targetId || !onReorder) return;
+    // 終わった予定は自動で並ぶので、終わった予定の上へは動かさない
+    if (lane.items.some(x => x.id === targetId && isFinishedSchedule(x))) return;
     const list = [...lane.items];
     const from = list.findIndex(x => x.id === drag.id);
     const to = list.findIndex(x => x.id === targetId);
@@ -171,7 +176,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
       {/* 時間軸と同じ高さの見出し行（切り替えても行の位置が動かないように） */}
       <div className="lane-head">
         <span className="lane-head-person">担当</span>
-        <span className="lane-head-note">訪問（順番どおり）</span>
+        <span className="lane-head-note">訪問（終わった順 → 残りは予定の順）</span>
       </div>
       {lanes.map(lane => {
         const done = lane.items.filter(x => x.result === '完了').length;
@@ -204,7 +209,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                 const stage = stageOf(s, feEvents);
                 const isDone = progress === 'done';
                 const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
-                const draggable = canEdit && !!onReorder && !lock;
+                // 終わった予定は終わった順に自動で並ぶので、つかんで動かさない
+                const draggable = canEdit && !!onReorder && !lock && !isFinishedSchedule(s);
                 return (
                   <div
                     key={s.id}
@@ -216,7 +222,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                       e.dataTransfer.effectAllowed = 'move';
                     }}
                     onDragOver={e => {
-                      if (drag?.lane === lane.key) {
+                      if (drag?.lane === lane.key && !isFinishedSchedule(s)) {
                         e.preventDefault();
                         setOverId(s.id);
                       }

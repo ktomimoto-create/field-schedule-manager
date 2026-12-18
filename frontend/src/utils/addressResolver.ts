@@ -102,9 +102,10 @@ export function resolveAddress(rawAddress: string): ResolvedAddress {
  * 予定の県別・エリアに書き込む値には使わない（書き込みは resolveAddress のまま）。
  */
 export function resolvePlace(rawAddress: string): ResolvedAddress {
-  const r = resolveAddress(rawAddress);
+  // 頭の郵便番号（LRT の住所は「〒602-8155 京都府…」）は飛ばす
+  const address = (rawAddress || '').trim().replace(/^〒?\s*[0-9０-９]{3}[-－−‐ー]?[0-9０-９]{4}\s*/, '');
+  const r = resolveAddress(address);
   if (r.prefecture) return r;
-  const address = (rawAddress || '').trim();
   const m = /^(北海道|東京都|(?:京都|大阪)府|.{2,3}?県)/.exec(address);
   if (!m) return r;
   const rest = address.slice(m[1].length).trim();
