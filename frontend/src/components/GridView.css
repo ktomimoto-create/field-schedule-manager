@@ -430,7 +430,22 @@
   box-shadow: inset 3px 0 0 var(--warning);
 }
 
-/* 管理者がまだ確認していない完了・NG＝オレンジ（予定管理者の画面だけ。確認すると完了の緑に戻る） */
+/* 確認済みの NG＝赤（結果の札の NG と同じ色。済んだ扱いだが完了の緑にしない。2026-12-18 上田さん「NG だけど緑」） */
+.row-ng {
+  background: rgba(220, 38, 38, 0.1) !important;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+.dark-theme .row-ng {
+  background: rgba(220, 38, 38, 0.16) !important;
+}
+.spreadsheet-row.row-ng:hover {
+  background: rgba(220, 38, 38, 0.2) !important;
+}
+.dark-theme .spreadsheet-row.row-ng:hover {
+  background: rgba(220, 38, 38, 0.28) !important;
+}
+
+/* 管理者がまだ確認していない完了・NG＝オレンジ（予定管理者の画面だけ。確認すると完了は緑、NG は赤になる） */
 .row-unchecked {
   background: rgba(234, 88, 12, 0.1) !important;
   box-shadow: inset 3px 0 0 #ea580c;
