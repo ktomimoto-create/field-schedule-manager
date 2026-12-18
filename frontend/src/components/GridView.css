@@ -1697,3 +1697,18 @@ tr:hover .cell-edit-modal-btn {
   font-weight: 700;
 }
 .name-badge-text { white-space: nowrap; }
+
+/* 依頼番号: 押すと FC の依頼の画面を開く（社内ネットのみ）。数字は等幅版の書体 */
+.fc-request-link {
+  color: inherit;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: rgba(59, 130, 246, 0.45);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fc-request-link:hover {
+  color: #3b82f6;
+  text-decoration-color: currentColor;
+}
