@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule } from '../types'
-import { adminCheckLabel, adminCheckTime, countUnchecked, needsAdminCheck } from './adminCheck'
+import { adminCheckLabel, adminCheckTime, countUnchecked, needsAdminCheck, uncheckedByResult } from './adminCheck'
 
 const s = (o: Partial<Schedule>): Schedule =>
   ({ id: 1, date: '2026-12-16', result: '完了', status: 'confirmed', work_type: '障害', ...o }) as Schedule
@@ -43,6 +43,22 @@ describe('countUnchecked（管理者 未確認の件数）', () => {
       s({ id: 4, result: '' }),
     ]
     expect(countUnchecked(list, TODAY)).toBe(2)
+  })
+})
+
+describe('uncheckedByResult（確認待ちを完了と NG に分ける）', () => {
+  it('確認待ちだけを、結果で分ける（前後の空白は気にしない）', () => {
+    const list = [
+      s({ id: 1 }),
+      s({ id: 2, result: ' NG ' }),
+      s({ id: 3, admin_checked_at: '2026-12-16T04:25:00Z' }),
+      s({ id: 4, result: '' }),
+      s({ id: 5, result: 'NG', date: '2026-12-15' }),
+      s({ id: 6, result: '完了' }),
+    ]
+    const { done, ng } = uncheckedByResult(list, TODAY)
+    expect(done.map(x => x.id)).toEqual([1, 6])
+    expect(ng.map(x => x.id)).toEqual([2])
   })
 })
 

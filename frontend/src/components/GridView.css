@@ -1313,30 +1313,134 @@ tr:hover .cell-edit-modal-btn {
 }
 
 /* 画面上の「管理者 未確認 ◯」。押すと未確認だけに絞る */
-.admin-unchecked-badge {
+.admin-unchecked {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-left: 8px;
-  padding: 6px 12px;
-  border: 1px solid #f59e0b;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid rgba(234, 88, 12, 0.45);
   border-radius: 10px;
-  background: #fffbeb;
-  color: #b45309;
-  cursor: pointer;
-}
-.admin-unchecked-badge.active {
-  background: #f59e0b;
-  color: #ffffff;
+  background: rgba(234, 88, 12, 0.06);
 }
 .admin-unchecked-title {
+  color: #c2410c;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* 完了・NG それぞれの「絞り込み」と「まとめて確認」 */
+.admin-unchecked-seg {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+.admin-unchecked-filter {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #c2410c;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.admin-unchecked-filter:hover:not(:disabled) {
+  background: rgba(234, 88, 12, 0.1);
+}
+.admin-unchecked-filter.active {
+  border-color: #ea580c;
+  background: #ea580c;
+  color: #ffffff;
+}
+.admin-unchecked-seg.is-zero .admin-unchecked-filter {
+  opacity: 0.45;
+  cursor: default;
+}
+.admin-unchecked-kind {
   font-size: 0.75rem;
   font-weight: 700;
 }
+.admin-unchecked-seg.is-ng .admin-unchecked-kind {
+  color: #dc2626;
+}
+.admin-unchecked-seg.is-ng .admin-unchecked-filter.active .admin-unchecked-kind {
+  color: #ffffff;
+}
 .admin-unchecked-number {
-  font-size: 1.3rem;
-  font-weight: 800;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  font-weight: 700;
   line-height: 1;
+}
+/* まとめて確認（ゴースト。押すと確認のポップ） */
+.admin-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(5, 150, 105, 0.4);
+  border-radius: 7px;
+  background: transparent;
+  color: #059669;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.admin-bulk-btn:hover:not(:disabled) {
+  background: rgba(5, 150, 105, 0.1);
+}
+.admin-bulk-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+/* まとめて確認のポップの中身 */
+.bulk-check-body {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}
+.bulk-check-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bulk-check-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5em;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.bulk-check-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.bulk-check-staff {
+  color: var(--text-secondary);
+  text-align: left;
+}
+.bulk-check-more,
+.bulk-check-note {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
 }
 
 /* 全体事項（行動予定表の 1 行目の社内予定）: 公休の右に並べる。人の名前を含むのでバッジにせず、薄い枠の文字で出す */
