@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, Footprints, Info, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
+import { CarFront, Footprints, Info, Plus, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { hmToMin, progressOf, statusMeta } from '../utils/scheduleDisplay';
@@ -80,6 +80,8 @@ interface Props {
   /** 対応状況を変える（管理側。カードの右クリック） */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
   loadStatusHistory?: (s: Schedule) => Promise<StatusHistoryItem[]>;
+  /** その人の予定を追加する（人の名前の横の ＋、行の空いている所のダブルクリックはその時刻で。予定管理者だけ） */
+  onAddForStaff?: (staffName: string, targetTime?: string) => void;
 }
 
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
@@ -92,7 +94,7 @@ const todayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory }) => {
+export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory, onAddForStaff }) => {
   const [now, setNow] = useState(nowMin);
   const placeOf = usePlaceLabel(schedules);
   // 右クリックで開く対応状況のメニュー
@@ -336,8 +338,33 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
               </span>
             </span>
+            {onAddForStaff && r.member && (
+                <button
+                  type="button"
+                  className="lane-add-btn"
+                  title={`${r.name} さんの予定を追加`}
+                  aria-label={`${r.name} さんの予定を追加`}
+                  onClick={() => onAddForStaff(r.member!.name)}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
           </div>
-          <div className="stl-track" style={{ height: TRACK_H }}>
+          <div
+            className={`stl-track${onAddForStaff && r.member ? ' can-add' : ''}`}
+            style={{ height: TRACK_H }}
+            title={onAddForStaff && r.member ? '空いている所をダブルクリックすると、その時刻で予定を追加' : undefined}
+            onDoubleClick={e => {
+              // 予定のバーなどの上ではなく、行の空いている所だけ。押した位置の時刻を 30 分単位で入れて開く
+              if (!onAddForStaff || !r.member) return;
+              const el = e.target as HTMLElement;
+              if (el !== e.currentTarget && !el.classList.contains('stl-grid')) return;
+              const box = e.currentTarget.getBoundingClientRect();
+              const m = start + ((e.clientX - box.left) / box.width) * span;
+              const rounded = Math.min(Math.max(Math.round(m / 30) * 30, start), end);
+              onAddForStaff(r.member.name, `${String(Math.floor(rounded / 60)).padStart(2, '0')}:${String(rounded % 60).padStart(2, '0')}`);
+            }}
+          >
             {hours.map(h => <span key={h} className="stl-grid" style={{ left: `${pct(h)}%` }} />)}
             <span
               className={`stl-depart${r.departRecorded ? '' : ' is-est'}`}

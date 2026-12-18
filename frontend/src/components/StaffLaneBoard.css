@@ -481,3 +481,30 @@
   flex: 1;
   min-width: 0;
 }
+
+/* その人の予定を追加する ＋（行にカーソルを乗せたときだけ出す。予定管理者だけ・2026-12-18 上田さん） */
+.lane-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.lane-row:hover .lane-add-btn,
+.lane-add-btn:focus-visible {
+  opacity: 1;
+}
+.lane-add-btn:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
