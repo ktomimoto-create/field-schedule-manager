@@ -5,7 +5,8 @@ import { groupByStaff } from '../../utils/timeline/groupByStaff'
 import { DAY_END_MIN, DAY_START_MIN, layoutFromPlan } from '../../utils/timeline/layoutDay'
 import { planPersonDay, useDayPlanContext } from '../../utils/dayPlan'
 import type { FeEvent } from '../../utils/feEvents'
-import { isHoliday } from '../../utils/timeline/workTone'
+import { isHoliday, isOfficeWork } from '../../utils/timeline/workTone'
+import { isCancelledSchedule } from '../../utils/result'
 import { GanttRow, type GanttRowData } from './GanttRow'
 import './DayGanttView.css'
 
@@ -36,7 +37,11 @@ export function DayGanttView({ schedules, staff, date, focusStaffId, onOpen, feE
   // 置き方は予定表の時間軸と同じ（時間の指定を守る順・訪問先の位置からの移動・昼休憩・出動）
   const planCtx = useDayPlanContext(schedules, staff, date, feEvents)
   // 担当は名前でも名簿に当てる。協力会社・担当未定の予定は 1 人の 1 日として置けないので、ガントには出さない（予定表の時間軸と同じ）
-  const days = useMemo(() => groupByStaff(schedules, staff, { matchByName: true }), [schedules, staff])
+  // キャンセル（予定・結果のどちらか）と社内の予定（社内用務・ミーティング・研修・面談など。休暇は除く）はガントに出さない（2026-12-18 上田さん）
+  const days = useMemo(
+    () => groupByStaff(schedules.filter(s => !isCancelledSchedule(s) && !isOfficeWork(s)), staff, { matchByName: true }),
+    [schedules, staff],
+  )
   const hiddenCount = days.filter(d => !d.member).reduce((n, d) => n + d.items.length, 0)
   const rows = useMemo<GanttRowData[]>(
     () =>

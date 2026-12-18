@@ -1994,10 +1994,14 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
 - **混ぜないもの**: 地図・FE 画面・分析・取り込みの重複チェック・予定の編集画面（`branchSchedules` / `displaySchedules` のまま）。お試しモードの保存にも混ぜない。
   - **本日の残件数**（`countRemaining`）には数えない。予定表の仕事ではないため（富本さんのレビュー）。
   - **Excel で開く**には出さない。シートに貼り戻したときに予定表の予定として重複しないため。
-- **変えられないようにする**: LRT の予定は予定表の DB に無いので、保存・削除・結果入力・対応状況・並び替えは `App.tsx` の入口で止めて「LRT で変更してください」と出す。カレンダーのセル編集は id が `lrt:` なら始めない。セル保存で `Number(id)` が NaN になったものも保存しない。
+- **変えられないようにする**: LRT の予定は予定表の DB に無いので、保存・削除・結果入力・対応状況は `App.tsx` の入口で止めて「LRT で変更してください」と出す。カレンダーのセル編集は id が `lrt:` なら始めない。セル保存で `Number(id)` が NaN になったものも保存しない。
   - LRT の予定を開く（クリック・ダブルクリック・編集・詳細）と、見るだけの詳細画面（`LrtDetailModal`）を出す。
     日付・担当（同行なら「（同行）」）・号機・物件名・住所・同行者と、作業ごとの LRT の状態（未定／予定調整中／確定／完了）を表示する。
     予定表からは直せない。「LRT で開く」で LRT の案件ページを別タブで開く。閉じるボタン・背景・Esc で閉じる。
+- **並び替え（2026-12-16 追加）**: LRT の予定も、障害などの予定と混ぜて並び替えられる（レーン・タイムライン・カード・近い順の並べ替え）。
+  - 予定表の予定の順番はこれまでどおり `schedules.sort_order`。LRT の予定の順番は LRT 側の `external_schedule_orders`（案件 × 日 × メール）に、LRT の `PUT /api/external/schedules` で保存する（`saveLrtOrders`）。トークンの確かめ方は読み込みと同じ。
+  - 読み込み時に LRT が `sortOrder` を返し、`sort_order` に入れる。並び替えていない LRT の予定は 9999（その人の予定の最後）。
+  - 保存できないときは理由を出して LRT の予定を読み直す。お試しモードでは画面の中だけで並べ替え、LRT には保存しない。
 - **影響範囲**: DB・Apps Script は変えていない。予定表の予定の動きは変わらない。
 
 ## 36. 行動予定の結果に「NG」「キャンセル」を足す（2026-12-15）
@@ -2057,3 +2061,19 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
   - 小林さん・石﨑さん・中塚さん・池宮さん・濱田さんは、休日は必ず誰かの同行になるので、自分のフリーの行は出さない（`HOLIDAY_COMPANION_ONLY`、富本さん）。その日の外回りに入っていれば、日付の下の休暇・社内予定の欄の先頭に緑の「同行：池宮・小林」を出す（外回りの枠の順。マスタに無い人もシートの名前の苗字で出す。押せない）。
   - 休日出勤表を読めない間（表を作る前・読み込みの失敗）は、今までどおり全員を出す。5 分ごとに読み直す。
 - **本番への適用**: ① 富本さんが `main` の `sql/holiday_duty.sql` を SQL Editor で流す（`sql/sheet_sync.sql` は変えていない）→ ② 上田さんが Apps Script に `holiday-duty.gs` を足し、`sheet-sync.gs` を貼り直す（`syncMonthly` から呼ぶ所）→ `dryRunHolidayDuty()` で名前を確かめる。画面は先に出しても、表が無い間は今までどおり。
+
+## 40. スタッフの権限を Employee Master に書き戻す（2026-12-18）
+- **背景**: マスタ管理で変えた内容は、今まで Waypoint の `staff` にだけ残り、Employee Master（共有 Supabase の `profiles`）には入らなかった。Employee Master には予定表用の権限の列 `sche_role`（developer・manager・staff）があるのに、Waypoint の権限と別々に管理されていた（上田さんの依頼）。
+- **書き戻すのは権限だけ**: 氏名・メール・社員番号・部署（東西）・顔写真は Employee Master が正本のまま（2 章の「社員マスタ同期」で Waypoint に取り込む）。メールはほかのアプリのログインにも使われるので、Waypoint から書き換えない。コース番号・スモール対象は Waypoint だけの項目なので書き戻さない。
+- **作り**:
+  - Waypoint の DB（`sql/sche_role_sync.sql`）: `staff` の `role`・`email`・`employee_code` が変わったら、トリガー `trg_staff_push_sche_role` が pg_net で共有 Supabase の `rpc/fsm_set_sche_role` を呼ぶ。非同期なので、送るのに失敗しても Waypoint の保存は止まらない。画面のコードは変えていない（マスタ管理・貼り付け取り込み・SQL のどこで変えても送られる）。
+  - 共有 Supabase（employee-master の `supabase/migrations/20261218_fsm_sche_role_sync.sql`）: `fsm_set_sche_role(合言葉, 社員番号, メール, 権限)` が、社員番号 → メールの順で 1 人を探して `sche_role` だけを書く。見つからなければ何もしない（外注の FE・FR、大阪info など）。書いたものは `fsm_sche_role_sync_log` に残る。
+  - 合言葉: Waypoint の DB の `fsm_new_em_sche_token()` が作って `fsm_private_settings` にしまい、SHA-256 だけを返す。共有 Supabase 側はそのハッシュだけを `fsm_register_sche_role_token` で登録する。合言葉そのものは Waypoint の DB から出ない。
+  - 共有 Supabase の権限列ガード（`fn_profiles_guard_privileged_columns`）は、`fsm_set_sche_role` の中で `sche_role` を書く 1 文の間だけ通す（合言葉で確かめたあと）。
+  - **送る変更**（富本さん 2026-12-18）: 今の `staff` の RLS はログインした人なら誰でも書けるので、画面（API）からの変更は開発者が変えたときだけ送る（`fsm_sche_push_allowed()`）。JWT の無い変更（SQL Editor・migration）と service_role からは送る。anon・メールの無い JWT からは送らない。開発者は `staff.role` では決めず（それも誰でも書けるため）、`fsm_private_settings` の `em_sche_push_emails`（既定は `App.tsx` の開発者ホワイトリストと同じ 3 人）で決める。`staff` の書き換えを開発者だけにする RLS の直しは別（富本さん）。
+- **入れたときの差**（2026-12-18 時点）: Waypoint の 57 人のうち、37 人は今の `sche_role` と同じ、12 人は `sche_role` が空（大阪の 9 人・福岡支店の 2 人・高倉さん）、8 人は Employee Master に当たらない（外注 6 件・坂田学・大阪info）。違う値の人はいないので、最初のまとめ送り（`fsm_push_all_sche_roles()`）で変わるのは空の 12 人だけ。坂田学は社員番号（Waypoint 500062・Employee Master 100034）もメールも違うので当たらない。
+- **本番への適用**（順番どおりに）:
+  1. 共有 Supabase で employee-master の `20261218_fsm_sche_role_sync.sql` を流す（上田さん）。
+  2. Waypoint の DB で `sql/sche_role_sync.sql` を流し、`select public.fsm_new_em_sche_token();` のハッシュを上田さんに渡す（富本さん）。
+  3. 共有 Supabase で `select public.fsm_register_sche_role_token('<ハッシュ>', 'Waypoint');`（上田さん）。
+  4. Waypoint の DB で `select public.fsm_push_all_sche_roles();` を 1 回流し、`net._http_response` で 200 が返っているか見る（富本さん）。

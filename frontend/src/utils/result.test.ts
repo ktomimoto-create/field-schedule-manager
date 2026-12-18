@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isResultClosed, resultChange, resultLabel } from './result'
+import { isResultClosed, resultChange, resultLabel, isCancelledSchedule } from './result'
 import { makeSchedule } from '../test/factories'
 
 describe('isResultClosed（その日の対応が済んだ結果）', () => {
@@ -46,5 +46,14 @@ describe('resultChange（結果を選んだときに書く値）', () => {
     const cancelled = makeSchedule({ result: 'キャンセル', status: 'cancelled' })
     expect(resultChange(cancelled, '', '10:30')).toEqual({ result: '', startedAt: null, completedAt: null, status: 'confirmed' })
     expect(resultChange(cancelled, '完了', '10:30')).toEqual({ result: '完了', startedAt: '10:30', completedAt: '10:30', status: 'confirmed' })
+  })
+})
+
+describe('isCancelledSchedule', () => {
+  it('予定がキャンセルか、結果がキャンセルならキャンセル', () => {
+    expect(isCancelledSchedule({ status: 'cancelled', result: null })).toBe(true)
+    expect(isCancelledSchedule({ status: 'confirmed', result: ' キャンセル ' })).toBe(true)
+    expect(isCancelledSchedule({ status: 'confirmed', result: '完了' })).toBe(false)
+    expect(isCancelledSchedule({ status: 'free', result: null })).toBe(false)
   })
 })

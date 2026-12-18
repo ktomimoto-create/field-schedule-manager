@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { parsePastedText, toClipboardText } from '../utils/gridClipboard';
+import { personDayCount } from '../utils/personDay';
+import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -24,8 +27,20 @@ import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
-import { isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { useConfirm } from './shared/useConfirm';
+import { resultConfirmOptions } from './shared/resultConfirm';
+import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import './GridView.css';
+
+/** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
+const StaffFace: React.FC<{ name: string; avatarUrl?: string | null }> = ({ name, avatarUrl }) =>
+  avatarUrl ? (
+    <img src={avatarUrl} alt={name} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+  ) : (
+    <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
+      {name.substring(0, 1)}
+    </span>
+  );
 
 // 結果の色分け（完了＝緑、NG＝橙、キャンセル＝灰、未対応＝枠だけ）
 const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel' | 'todo' => {
@@ -33,68 +48,7 @@ const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel'
   return r === '完了' ? 'done' : r === 'NG' ? 'ng' : r === 'キャンセル' ? 'cancel' : 'todo';
 };
 
-const parseTSV = (text: string): string[][] => {
-  const result: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
-
-    if (inQuotes) {
-      if (char === '"') {
-        if (nextChar === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += char;
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-      } else if (char === '\t') {
-        row.push(field);
-        field = '';
-      } else if (char === '\r') {
-        if (nextChar === '\n') i++;
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else if (char === '\n') {
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else {
-        field += char;
-      }
-    }
-  }
-
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    result.push(row);
-  }
-
-  return result
-    .map(r => r.map(cell => cell.trim()))
-    .filter(r => r.some(cell => cell !== ''));
-};
-
-const formatTsvCell = (val: any): string => {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes('\t') || str.includes('\n') || str.includes('\r') || str.includes('"')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-};
 
 const GRID_COLUMNS: (keyof Schedule)[] = [
   'division',
@@ -138,7 +92,7 @@ interface GridViewProps {
   viewDate?: string;
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
-  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string) => Promise<void>;
+  onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string, notesValue?: string) => Promise<void>;
   /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
   onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
@@ -431,6 +385,21 @@ export const GridView: React.FC<GridViewProps> = ({
     }
   );
 
+  // 人の名前にカーソルを乗せたときの情報カード（その日の件数は、休暇・全体事項を除いた予定で数える）
+  const personDayLabel = (() => {
+    const [, m, d] = selectedDate.split('-');
+    return m && d ? `${Number(m)}/${Number(d)}` : undefined;
+  })();
+  const personHoverProps = (member: Staff | undefined, name: string) => ({
+    member,
+    name,
+    dateLabel: personDayLabel,
+    getCount: () => personDayCount(
+      schedules.filter(s => s.date === selectedDate && s.work_type !== '休暇' && !isOfficeNotice(s)),
+      staff, member, name,
+    ),
+  });
+
   const filteredSchedules = schedules.filter(s => {
     if (s.work_type === '休暇' || isOfficeNotice(s)) {
       return false;
@@ -483,6 +452,8 @@ export const GridView: React.FC<GridViewProps> = ({
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
   const selectionOverlayRef = useRef<HTMLDivElement | null>(null);
   const copyOverlayRef = useRef<HTMLDivElement | null>(null);
+  // この表で 1 マスだけコピーした文字（貼り戻すときに改行で行を分けないため）
+  const lastSingleCopyRef = useRef<string | null>(null);
 
   // スクロールコンテナ参照および表示倍率変更時の中央位置維持（Center-anchored Zoom）用Ref
   const tableWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -561,15 +532,18 @@ export const GridView: React.FC<GridViewProps> = ({
   // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
   // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
-  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice) => {
+  // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
+  const [confirm, confirmElement, ask] = useConfirm();
+  const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
     const c = resultChange(schedule, choice, nowHmJst());
     try {
       if (onUpdateResult) {
-        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status);
+        await onUpdateResult(schedule.id, c.result, c.startedAt, c.completedAt, undefined, c.status, notes);
       } else {
         await onSave({
           id: schedule.id, result: c.result, started_at: c.startedAt, completed_at: c.completedAt,
           ...(c.status ? { status: c.status } : {}),
+          ...(notes !== undefined ? { notes } : {}),
         });
       }
     } catch (error) {
@@ -905,17 +879,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (selectionRangeRef.current) {
           const { minRow, maxRow, minCol, maxCol } = selectionRangeRef.current;
 
-          let clipboardText = '';
+          const values: unknown[][] = [];
           for (let r = minRow; r <= maxRow; r++) {
             const sched = sortedSchedules[r];
-            let rowText = '';
+            const rowValues: unknown[] = [];
             for (let c = minCol; c <= maxCol; c++) {
-              const field = GRID_COLUMNS[c];
-              const val = sched ? formatTsvCell(sched[field]) : '';
-              rowText += (rowText ? '\t' : '') + val;
+              rowValues.push(sched ? sched[GRID_COLUMNS[c]] : '');
             }
-            clipboardText += (clipboardText ? '\n' : '') + rowText;
+            values.push(rowValues);
           }
+          // 1 マスだけならメールや Teams にそのまま貼れるように中身をそのまま、2 マス以上は TSV
+          const clipboardText = toClipboardText(values);
+          const isSingleCell = minRow === maxRow && minCol === maxCol;
+          lastSingleCopyRef.current = isSingleCell ? clipboardText : null;
 
           navigator.clipboard.writeText(clipboardText).catch(err => {
             console.error('Failed to copy to clipboard:', err);
@@ -944,7 +920,8 @@ export const GridView: React.FC<GridViewProps> = ({
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
 
       e.preventDefault();
-      let parsedRows = parseTSV(text);
+      // この表で 1 マスだけコピーした文字なら、改行があっても 1 マスとして貼る
+      let parsedRows = parsePastedText(text, lastSingleCopyRef.current);
 
       // ★縦並びデータのスマート救済（横展開ガード）:
       if (parsedRows.length >= 10 && parsedRows.length <= 20 && parsedRows.every(r => r.length === 1)) {
@@ -1249,23 +1226,41 @@ export const GridView: React.FC<GridViewProps> = ({
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
-            <span key={name} className="holiday-badge" style={{ gap: '6px' }}>
-              {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-              {member?.avatar_url ? (
-                <img src={member.avatar_url} alt={name} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-              ) : (
-                <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
-                  {name.substring(0, 1)}
-                </span>
-              )}
-              {name}
-            </span>
+            <PersonHover key={name} {...personHoverProps(member, member?.name || name)}>
+              <span className="holiday-badge" style={{ gap: '6px' }}>
+                {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
+                <StaffFace name={name} avatarUrl={member?.avatar_url} />
+                {name}
+              </span>
+            </PersonHover>
           ))}
           {dayNotices.length > 0 && (
             <span className="day-notices">
-              <span className="holiday-label">全体事項：</span>
+              <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
               {dayNotices.map(n => (
-                <span key={n.key} className="day-notice">{n.text}</span>
+                <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
+                  {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
+                  <span className="day-notice-title">{n.title}</span>
+                  {n.kind === 'task' ? (
+                    <>
+                      <span className="day-notice-sep">：</span>
+                      {n.people.map((p, i) => {
+                        const member = staff.find(x => x.id === p.schedule.staff_id) ?? findStaffByName(staff, p.schedule.staff_name);
+                        return (
+                          <span key={p.schedule.id} className="day-notice-person">
+                            {i > 0 && <span className="day-notice-sep">・</span>}
+                            <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name)}>
+                              <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
+                              {p.name}{p.extra}
+                            </PersonHover>
+                          </span>
+                        );
+                      })}
+                    </>
+                  ) : (
+                    n.detail && <span className="day-notice-detail">{n.detail}</span>
+                  )}
+                </span>
               ))}
             </span>
           )}
@@ -1417,6 +1412,10 @@ export const GridView: React.FC<GridViewProps> = ({
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
                 // 行の色: 完了＝緑、対応中＝黄（結果の「完了」と同じ色の付け方。文字は薄くしない）
                 const rowProgress = progressOf(schedule, feEvents);
+                // キャンセル（結果がキャンセル、または予定がキャンセル）の行は灰色にして、物件名に取り消し線
+                const rowCancelled = schedule.status === 'cancelled' || (schedule.result || '').trim() === 'キャンセル';
+                // 結果のボタンの見た目。予定がキャンセルで結果が空のときも「キャンセル」と出す（灰色の行に「未対応」と出て紛らわしいため）
+                const shownResult = schedule.status === 'cancelled' && !(schedule.result || '').trim() ? 'キャンセル' : schedule.result;
 
                 const isAdmin = canManageSchedules(currentUserRole);
                 const isLrt = isLrtSchedule(schedule);
@@ -1434,7 +1433,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1557,6 +1556,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       {/* 名前は 1 行で省かずに出す。列に入らない長い名前は文字を小さくする（--len＝名前の文字数。アバター 22px＋すき間・札の余白の分を引く） */}
                       {staffMember ? (
+                        <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
                           {staffMember.avatar_url ? (
                             <img 
@@ -1585,13 +1585,16 @@ export const GridView: React.FC<GridViewProps> = ({
                             {getShortName(staffMember.name)}
                           </span>
                         </div>
+                        </PersonHover>
                       ) : (
                         schedule.staff_name ? (
+                          <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
                           <div style={{ width: '100%', containerType: 'inline-size' }}>
                             <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
                               {getShortName(schedule.staff_name)}
                             </span>
                           </div>
+                          </PersonHover>
                         ) : (
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
@@ -1632,7 +1635,7 @@ export const GridView: React.FC<GridViewProps> = ({
                               const member = findStaffByName(staff, name);
                               const shortName = getShortName(name);
                               return (
-                                <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <PersonHover key={idx} {...personHoverProps(member, name)}>
                                   {member?.avatar_url ? (
                                     <img src={member.avatar_url} alt={shortName} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                                   ) : (
@@ -1643,7 +1646,7 @@ export const GridView: React.FC<GridViewProps> = ({
                                   <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)' }}>
                                     {shortName}
                                   </span>
-                                </span>
+                                </PersonHover>
                               );
                             })}
                           </div>
@@ -1663,7 +1666,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(schedule.result)}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
@@ -1673,8 +1676,9 @@ export const GridView: React.FC<GridViewProps> = ({
                           aria-haspopup="menu"
                         >
                           <span className="btn-result-label">
-                            {resultTone(schedule.result) === 'done' && <CheckCircle2 size={12} />}
-                            {resultLabel(schedule.result)}
+                            {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                            {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span className="btn-result-time">{schedule.completed_at}</span>
@@ -1682,8 +1686,8 @@ export const GridView: React.FC<GridViewProps> = ({
                         </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell result-badge-${resultTone(schedule.result)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {resultLabel(schedule.result)}
+                          <span className={`status-badge-cell result-badge-${resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {resultLabel(shownResult)}
                           </span>
                           {isResultClosed(schedule.result) && schedule.completed_at && (
                             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
@@ -1763,10 +1767,27 @@ export const GridView: React.FC<GridViewProps> = ({
         <ResultMenu
           at={resultMenu.at}
           current={resultMenu.schedule.result || ''}
-          onSelect={choice => handleResultChoice(resultMenu.schedule, choice)}
+          onSelect={async choice => {
+            const target = resultMenu.schedule;
+            setResultMenu(null);
+            const opts = resultConfirmOptions(target, choice, true);
+            let notes: string | undefined;
+            if (opts.input) {
+              // キャンセルは事由を必須にして備考に足す
+              const reason = await ask(opts);
+              if (reason === null) return;
+              notes = appendCancelReason(target.notes, reason);
+            } else if (!(await confirm(opts))) {
+              return;
+            }
+            // 失敗は onUpdateResult（App）がアラートで知らせる
+            await handleResultChoice(target, choice, notes).catch(() => {});
+          }}
           onClose={() => setResultMenu(null)}
         />
       )}
+
+      {confirmElement}
 
       {/* スプレッドシート風コピートースト通知 */}
       {copyToast && (

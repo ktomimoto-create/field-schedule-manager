@@ -1,0 +1,148 @@
+/* 人の名前にカーソルを乗せたときの情報カード（PersonHover） */
+.person-hover {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  cursor: default;
+}
+
+.person-card {
+  position: fixed;
+  z-index: 3100; /* ボタンの説明の吹き出し（3000）より上 */
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  cursor: auto;
+  user-select: text; /* 電話番号やメールを選んでコピーできる */
+  animation: person-card-in 0.12s ease-out;
+}
+.dark-theme .person-card {
+  border-color: #475569;
+  background: #1e293b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.person-card.is-measuring {
+  visibility: hidden;
+}
+@keyframes person-card-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.person-card-head {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.person-card-face {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.person-card-face.is-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary, #4f46e5);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.person-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.person-card-name {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere; /* 氏名は省略しない */
+}
+.person-card-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.person-card-rows {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  row-gap: 6px;
+  column-gap: 8px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-glass);
+}
+.person-card-rows dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.person-card-rows dt svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.person-card-rows dd {
+  margin: 0;
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.person-card-none {
+  color: var(--text-muted);
+}
+.person-card-missing {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-glass);
+  color: var(--text-muted);
+}
+
+/* 数字（電話・社員番号・件数）は等幅版の書体 */
+.person-card-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.person-card-day {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+}
+.person-card-day svg {
+  color: var(--text-muted);
+}
+.person-card-day-counts {
+  color: var(--text-primary);
+}
+.person-card-day-counts b {
+  font-weight: 700;
+}
+.person-card-day-done {
+  color: var(--success);
+}

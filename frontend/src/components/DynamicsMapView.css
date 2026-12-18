@@ -70,12 +70,6 @@
 .dm-chip:hover {
   filter: brightness(1.12);
 }
-.dm-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--c);
-}
 
 /* 担当の一覧（固定の列で揃える） */
 .dm-list {
@@ -129,10 +123,6 @@
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-}
-.dm-done {
-  text-align: right;
-  font-weight: 700;
 }
 .dm-pos {
   display: inline-flex;
@@ -247,6 +237,82 @@
   background: var(--c);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
+/* 訪問先のしずく形のピン。外側の箱の左上が地点で、ピンの先がそこに来るように置く */
+.dm-site-pin {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+.dm-site-pin-body {
+  position: absolute;
+  left: -8px;
+  top: -22px;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--c);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: rotate(-45deg);
+}
+.dm-site-pin.is-selected .dm-site-pin-body {
+  left: -14px;
+  top: -36px;
+  width: 28px;
+  height: 28px;
+  border-width: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+/* 同じ敷地の訪問をまとめたピン（番号が「1・2」と長いので一回り大きく） */
+.dm-site-pin.is-group .dm-site-pin-body {
+  left: -18px;
+  top: -46px;
+  width: 36px;
+  height: 36px;
+}
+.dm-site-pin.is-group .dm-site-pin-no {
+  font-size: 11px;
+  letter-spacing: -0.04em;
+}
+.dm-site-pin.is-group .dm-site-label {
+  left: 22px;
+  top: -44px;
+}
+.dm-site-pin-no {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  transform: rotate(45deg); /* 番号はまっすぐに戻す */
+  color: #fff;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+/* 選んだ人のピンの横に出す物件名の札（物件名は省略しない） */
+.dm-site-label {
+  position: absolute;
+  left: 18px;
+  top: -34px;
+  width: max-content;
+  max-width: 220px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 .dm-site {
   display: flex;
   align-items: center;
@@ -495,6 +561,60 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  /* 名前の右の残りの幅をバーに使う */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 名前の幅をそろえて、バーの始まりを全員で同じ位置にする */
+.dm-board .board-staff-name {
+  flex: 0 0 3.5em;
+  overflow-wrap: anywhere;
+}
+/* 進み具合（完了 / 今日の訪問） */
+.dm-progress {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 40px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
+  overflow: hidden;
+}
+.dm-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: #10b981;
+}
+/* 残りの件数。数字の桁が全員で縦にそろうよう固定の幅にする */
+.dm-left {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 4.2em;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.dm-left b {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  min-width: 1.2em;
+  text-align: right;
+}
+.dm-left.is-zero,
+.dm-left.is-zero b {
+  color: var(--text-muted);
+}
+.dm-head-dot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
 }
 .dm-fold-all {
   margin-left: auto;
@@ -503,4 +623,13 @@
   .dm-view {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 動態マップの一覧は幅がせまいので、時刻・区・完了を 1 行に収める。
+   完了の札は時刻だけにする（右の結果の欄に「完了」と出ているため。言葉は title に残す） */
+.dm-board .card-meta-row {
+  column-gap: 0.5rem;
+}
+.dm-board .card-completed-word {
+  display: none;
 }

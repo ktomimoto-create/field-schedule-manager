@@ -17,7 +17,18 @@ export const isResultClosed = (result: string | null | undefined): boolean => {
   return r === '完了' || r === 'NG' || r === 'キャンセル'
 }
 
+/** キャンセルの事由を備考の後ろに足す（備考が空なら事由だけ） */
+export const appendCancelReason = (notes: string | null | undefined, reason: string): string => {
+  const n = (notes || '').trim()
+  const r = `キャンセル事由：${reason.trim()}`
+  return n ? `${n} / ${r}` : r
+}
+
 /** 画面に出す結果の文字。空なら「未対応」 */
+/** キャンセルの予定（予定がキャンセル、または結果がキャンセル）。ガント・時間軸には出さない */
+export const isCancelledSchedule = (s: { status?: string | null; result?: string | null }): boolean =>
+  s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル'
+
 export const resultLabel = (result: string | null | undefined): string => (result || '').trim() || '未対応'
 
 /**

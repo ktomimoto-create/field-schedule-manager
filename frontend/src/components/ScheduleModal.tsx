@@ -506,17 +506,17 @@ ${description || ''}
   };
 
   // 外側のクリック・Esc でも閉じる（うしろの画面は触れるように、外側は透明でクリックを通している）
-  //   プルダウン・日付の選択欄は画面の別の所に出るので、その中のクリック・Esc では閉じない
+  //   プルダウン・日付の選択欄・時刻のロールは画面の別の所に出るので、その中のクリック・Esc では閉じない
   useEffect(() => {
     if (!isOpen) return;
-    const POPUPS = '.schedule-sidebar-content, .select-panel, .dp-popup';
+    const POPUPS = '.schedule-sidebar-content, .select-panel, .dp-popup, .time-wheel-panel';
     const onDown = (e: MouseEvent) => {
       if (isSubmitting || (e.target as HTMLElement).closest?.(POPUPS)) return;
       onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       // プルダウン・日付の選択欄は先に Esc を受けて preventDefault する（そのときは選択欄だけ閉じる）
-      if (e.key !== 'Escape' || e.defaultPrevented || isSubmitting || document.querySelector('.select-panel, .dp-popup')) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || isSubmitting || document.querySelector('.select-panel, .dp-popup, .time-wheel-panel')) return;
       onClose();
     };
     document.addEventListener('mousedown', onDown);
@@ -528,6 +528,8 @@ ${description || ''}
   }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
+
+  const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -542,6 +544,11 @@ ${description || ''}
     }
     if (!isDurationComplete(timeLimit)) {
       alert('TIME は数と単位（m・h・d）の両方を選んでください。');
+      return;
+    }
+    // キャンセルにするときは備考に事由を必須にする（もとからキャンセルの予定を直すときは問わない・2026-12-17 上田さん）
+    if (cancelReasonMissing) {
+      alert('キャンセルにするときは、備考にキャンセルの事由を入れてください。');
       return;
     }
 
@@ -1140,11 +1147,18 @@ ${description || ''}
 
             {/* 備考 */}
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="notes">備考</label>
+              <label htmlFor="notes">
+                備考
+                {status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && (
+                  <span className="notes-required">キャンセルの事由は必須</span>
+                )}
+              </label>
               <input
                 type="text"
                 id="notes"
-                className="form-control"
+                className={`form-control${cancelReasonMissing ? ' is-missing' : ''}`}
+                placeholder={status === 'cancelled' ? 'キャンセルの事由（例：お客様の都合で日程変更）' : undefined}
+                aria-required={status === 'cancelled' && selectedSchedule?.status !== 'cancelled' ? true : undefined}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 disabled={isInputDisabled}

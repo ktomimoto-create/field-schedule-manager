@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, Clock, Coffee, LocateFixed, LogIn, LogOut, Navigation, Wrench, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
-import { MapCanvas, type MapCanvasHandle, type MapPin } from './MapCanvas';
+import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
+import { isOfficeNotice } from '../utils/dayNotices';
+import { isSameSite } from '../utils/route';
+import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { TimelineView } from './TimelineView';
 import './DynamicsMapView.css';
 
@@ -14,17 +17,29 @@ import './DynamicsMapView.css';
 
 type Status = 'off' | 'ready' | 'moving' | 'working' | 'waiting' | 'done';
 
-const STATUS: Record<Status, { label: string; icon: LucideIcon; color: string }> = {
-  off: { label: '勤務前', icon: Circle, color: '#94a3b8' },
-  ready: { label: '準備中', icon: LogIn, color: '#6366f1' },
-  moving: { label: '移動中', icon: Navigation, color: '#2563eb' },
-  working: { label: '作業中', icon: Wrench, color: '#0891b2' },
-  waiting: { label: '待機', icon: Coffee, color: '#d97706' },
-  done: { label: '勤務終了', icon: LogOut, color: '#059669' },
+// 状態は丸 1 つで表す（2026-12-18 上田さん）。○に× ＝ 今は動いていない（勤務前）、○にチェック ＝ 勤務終了、
+// 塗った丸 ＝ 今日オンサイト。色は 緑 ＝ 準備中・待機、青 ＝ 移動中、黄 ＝ 作業中。
+// 絞り込みの札・地図の名札・右上のカードも同じ色にそろえる。
+const STATUS: Record<Status, { label: string; icon: LucideIcon; color: string; filled?: boolean }> = {
+  off: { label: '勤務前', icon: CircleX, color: '#94a3b8' },
+  ready: { label: '準備中', icon: Circle, color: '#10b981', filled: true },
+  moving: { label: '移動中', icon: Circle, color: '#2563eb', filled: true },
+  working: { label: '作業中', icon: Circle, color: '#d97706', filled: true },
+  waiting: { label: '待機', icon: Circle, color: '#10b981', filled: true },
+  done: { label: '勤務終了', icon: CircleCheck, color: '#64748b' },
+};
+
+/** 状態の丸（塗りは今日オンサイトの人だけ） */
+const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => {
+  const st = STATUS[status];
+  return <st.icon size={size} color={st.color} fill={st.filled ? st.color : 'none'} strokeWidth={st.filled ? 0 : 2} aria-hidden />;
 };
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
 const STAGE_COLOR: Record<VisitStage, string> = { todo: '#94a3b8', moving: '#2563eb', working: '#0891b2', done: '#059669' };
+/** まとめたピンの色: 作業中 → 移動中 → 未着手 → 完了 の順に、いちばん今に近い段階 */
+const groupStage = (stages: VisitStage[]): VisitStage =>
+  (['working', 'moving', 'todo', 'done'] as const).find(st => stages.includes(st)) ?? 'todo';
 
 interface Person {
   key: string;
@@ -79,7 +94,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [geoProgress, setGeoProgress] = useState<{ done: number; total: number } | null>(null);
 
   const people = useMemo<Person[]>(() => {
-    const todays = schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled');
+    // 社内用務（全体事項）は現地の予定ではないので出さない（2026-12-18 上田さん）
+    const todays = schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled' && !isOfficeNotice(s));
     const evToday = feEvents.filter(e => e.work_date === today);
     const map = new Map<string, Person>();
     const ensure = (member: Staff | undefined, name: string) => {
@@ -188,21 +204,44 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     for (const p of shown) {
       const day = buildDayState(p.visits, p.events);
       const isSel = p.key === selectedKey;
-      day.visits.forEach((v, i) => {
-        const ll = sitePos[(v.schedule.unit_number || '').trim()];
-        if (!ll) return;
-        const color = STAGE_COLOR[v.stage];
-        out.push({
-          id: `s-${p.key}-${v.schedule.id}`,
-          lat: ll.lat,
-          lng: ll.lng,
-          zIndex: isSel ? 500 : 0,
-          html: isSel ? `<div class="dm-site is-selected" style="--c:${color}">${i + 1}</div>` : `<div class="dm-site-dot" style="--c:${color}"></div>`,
-          tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}
-${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
-          onClick: () => setSelectedKey(p.key),
+      if (isSel) {
+        // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
+        const visits = day.visits.flatMap((v, i) => {
+          const ll = sitePos[(v.schedule.unit_number || '').trim()];
+          return ll ? [{ no: i + 1, ll, item: v }] : [];
         });
-      });
+        for (const g of groupBySite(visits)) {
+          const color = STAGE_COLOR[groupStage(g.items.map(v => v.stage))];
+          const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
+          const label = siteLabelLines(g.nos, names).map(l => `<div>${escapeHtml(l)}</div>`).join('');
+          out.push({
+            id: `s-${p.key}-${g.items.map(v => v.schedule.id).join('-')}`,
+            lat: g.ll.lat,
+            lng: g.ll.lng,
+            zIndex: 500,
+            html: `<div class="dm-site-pin is-selected${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            tooltip: g.items
+              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
+              .join('\n'),
+            onClick: () => setSelectedKey(p.key),
+          });
+        }
+      } else {
+        // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
+        day.visits.forEach((v, i) => {
+          const ll = sitePos[(v.schedule.unit_number || '').trim()];
+          if (!ll) return;
+          out.push({
+            id: `s-${p.key}-${v.schedule.id}`,
+            lat: ll.lat,
+            lng: ll.lng,
+            zIndex: 0,
+            html: `<div class="dm-site-pin" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body"></div></div>`,
+            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
+            onClick: () => setSelectedKey(p.key),
+          });
+        });
+      }
       if (p.pos) {
         const st = STATUS[p.status];
         const face = p.member?.avatar_url ? `<img src="${escapeHtml(p.member.avatar_url)}" alt="" />` : `<span>${escapeHtml(getShortName(p.name).slice(0, 1))}</span>`;
@@ -219,6 +258,23 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
       }
     }
     return out;
+  }, [shown, sitePos, selectedKey]);
+
+  // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
+  // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
+  // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
+  const lines = useMemo<MapLine[]>(() => {
+    const p = shown.find(x => x.key === selectedKey);
+    if (!p) return [];
+    const path: LatLng[] = [];
+    for (const v of buildDayState(p.visits, p.events).visits) {
+      const ll = sitePos[(v.schedule.unit_number || '').trim()];
+      if (!ll) continue;
+      // 同じ敷地（100m 以内）が続くときは 1 点にする（ピンも 1 つにまとめているため）
+      if (isSameSite(path[path.length - 1], ll)) continue;
+      path.push(ll);
+    }
+    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
   // 日を変えたら、その日の位置に合わせ直す
@@ -277,7 +333,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             const st = STATUS[s];
             return (
               <button key={s} type="button" className={`dm-chip${filter === s ? ' is-active' : ''}${counts[s] === 0 ? ' is-zero' : ''}`} style={{ ['--c' as string]: st.color }} onClick={() => setFilter(filter === s ? 'all' : s)} title={`${st.label}の人だけ表示`}>
-                <i className="dm-dot" />
+                <StatusDot status={s} size={12} />
                 {st.label} <b className="dm-num">{counts[s]}</b>
               </button>
             );
@@ -311,13 +367,25 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
               const p = personById.get(m.id);
               if (!p) return null;
               const st = STATUS[p.status];
+              const left = Math.max(0, p.visits.length - p.doneCount);
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
-                  <span className="dm-status" style={{ ['--c' as string]: st.color }}>
-                    <st.icon size={12} />
-                    {st.label}
+                  <span
+                    className="dm-progress"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={p.visits.length}
+                    aria-valuenow={p.doneCount}
+                    title={`完了 ${p.doneCount} / ${p.visits.length}件`}
+                  >
+                    <span className="dm-progress-fill" style={{ width: p.visits.length ? `${(p.doneCount / p.visits.length) * 100}%` : 0 }} />
                   </span>
-                  <span className="dm-done dm-num" title="完了 / 今日の訪問">{p.doneCount}/{p.visits.length}</span>
+                  <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
+                    残り<b className="dm-num">{left}</b>
+                  </span>
+                  <span className="dm-head-dot" title={st.label}>
+                    <StatusDot status={p.status} />
+                  </span>
                   <span className="dm-pos" title={p.pos ? `${jstHm(p.pos.at)} の位置` : '位置の記録なし'}>
                     {p.pos ? <LocateFixed size={14} /> : <span className="dm-muted">—</span>}
                   </span>
@@ -339,7 +407,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={lines} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
@@ -358,7 +426,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
                 <StaffAvatar member={cardPerson.member} name={cardPerson.name} size={36} />
                 <span className="dm-card-name">{cardPerson.name}</span>
                 <span className="dm-status">
-                  <st.icon size={12} />
+                  <StatusDot status={cardPerson.status} size={12} />
                   {st.label}
                 </span>
               </div>

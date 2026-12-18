@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 // supabaseClient は import しただけで接続を作るので、テストでは差し替える
 vi.mock('../supabaseClient', () => ({ supabase: { auth: { getSession: vi.fn() } } }))
 
-import { lrtFetchRange, toLrtSchedules, type LrtExternalSchedule } from './lrtSchedules'
+import { applyLrtOrders, lrtFetchRange, toLrtOrders, toLrtSchedules, LRT_DEFAULT_SORT_ORDER, type LrtExternalSchedule } from './lrtSchedules'
 import { isLrtSchedule } from '../types'
 import { makeStaff } from '../test/factories'
 
@@ -43,6 +43,8 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
     expect(s.lrt_url).toMatch(/\/projects\/p-1$/)
     // 詳細画面に出す中身（住所・作業ごとの状態）も持たせる
     expect(s.lrt_detail).toEqual({
+      projectId: 'p-1',
+      email: 'sato@fts.co.jp',
       role: 'assignee',
       address: '東京都江東区1-1',
       tasks: [{ label: '開口確認', status: 'confirmed' }],
@@ -83,5 +85,35 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
 describe('lrtFetchRange（読み込む期間）', () => {
   it('前月の1日から4か月後の月末まで', () => {
     expect(lrtFetchRange(new Date(2026, 11, 16))).toEqual({ from: '2026-11-01', to: '2027-04-30' })
+  })
+})
+
+describe('LRT の予定の並び順', () => {
+  const staff = [makeStaff({ id: 10, name: '佐藤 太郎', email: 'Sato@fts.co.jp' })]
+
+  it('並び替えていなければその人の予定の最後、並び替えていればその番号', () => {
+    const [plain] = toLrtSchedules([item()], staff)
+    expect(plain.sort_order).toBe(LRT_DEFAULT_SORT_ORDER)
+    const [ordered] = toLrtSchedules([item({ sortOrder: 1 })], staff)
+    expect(ordered.sort_order).toBe(1)
+  })
+
+  it('並び替えの結果から LRT の予定のぶんだけ、LRT に保存する形にする', () => {
+    const lrt = toLrtSchedules([item()], staff)
+    const orders = toLrtOrders(
+      [
+        { id: 'lrt:p-1:2026-12-16:10', sort_order: 2 },
+        { id: 'lrt:消えた予定', sort_order: 3 },
+      ],
+      lrt,
+    )
+    expect(orders).toEqual([{ projectId: 'p-1', date: '2026-12-16', email: 'sato@fts.co.jp', sortOrder: 2 }])
+  })
+
+  it('保存した順番を読み込んだ予定に反映する（メールの大文字小文字は区別しない）', () => {
+    const items = [item(), item({ projectId: 'p-2' })]
+    const next = applyLrtOrders(items, [{ projectId: 'p-1', date: '2026-12-16', email: 'SATO@fts.co.jp', sortOrder: 0 }])
+    expect(next[0].sortOrder).toBe(0)
+    expect(next[1]).toBe(items[1])
   })
 })

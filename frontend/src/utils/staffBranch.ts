@@ -1,4 +1,6 @@
-import { branchFromDepartment, type Branch } from '../types';
+import { branchFromDepartment, isOsakaDefaultEmail, type Branch } from '../types';
+
+export { OSAKA_DEFAULT_EMAILS, isOsakaDefaultEmail } from '../types';
 
 // エンジ名簿（Employee Master の profiles）の 1 行のうち、拠点の判定に使う項目
 export interface ProfileForBranch {
@@ -43,5 +45,5 @@ export function makeProfileMatcher<P extends ProfileForBranch>(profiles: P[]) {
 
 // 名簿の人の拠点をエンジ名簿の部署から決める。判定できなければ undefined（呼び出し側の既定に任せる）
 export function staffBranchFromProfiles(st: StaffKey, match: (st: StaffKey) => ProfileForBranch | undefined): Branch | undefined {
-  return branchFromDepartment(match(st)?.department);
+  return branchFromDepartment(match(st)?.department) ?? (isOsakaDefaultEmail(st.email) ? 'osaka' : undefined);
 }

@@ -1576,3 +1576,19 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
 - 決めたこと（富本さん）: 最後は Waypoint で入力してシートをやめる（完成して運用に乗るまではシートも続ける）。入れる枠はシートと同じ全部。入力できるのは予定管理者・開発者。上の欄に出すのは、その日に出勤する同行だけの人。2 段階で進める設計にした（`docs/superpowers/specs/2026-12-17-holiday-duty-design.md`、計画は `docs/superpowers/plans/2026-12-17-holiday-duty-stage1.md`）。「残」の行はその日に必要な人数として扱う。
 - 対応（第 1 段階）: 前日の表（まだ本番に流していない）を拠点ごとにし、必要な人数と、シートから／Waypoint からの印を足した。取り込みはシートの全部の枠と「残」を読む。画面は東京・大阪とも今の拠点の休日出勤表で絞り、同行だけの人を上の欄に「同行：…」と出す。その拠点に休日出勤表の日が 1 日も無い範囲は今までどおり（`specification.md` 39 章）。
 - 検証: SQL（拠点・必要な人数・Waypoint の日と大阪の日を守る）、シートの読み取り（全部の枠・「残」）、画面（ディスの人を出さない・日の無い拠点は今までどおり・同行の苗字）のテストを先に直して失敗を確かめてから直した。ビルドの型エラー 0 件、vitest 277 件・シート取り込みのテスト 48 件すべて成功。お試しモード（予定管理者デモ、本番には書かない）で、休日出勤表の読み込みを仮のデータに差し替えて見た。東京は 12/19 が吉沼・阿部だけ（ディスの平本・同行だけの池宮は出ない）で上の欄に「同行：池宮・小林」、12/20 と載っていない土日は 0、平日は今までどおり。大阪は 12/26 が森だけで「同行：中塚」、ほかの土日は 0、平日は 8 人。
+
+## 2026-12-16: LRT の工事も障害などの予定と混ぜて並び替えられるようにする
+- 要望（黒川さん）: 工事（LRT の予定）も並び替えたい。障害の予定と混ぜて並べたい。
+- 対応: LRT の予定の順番は LRT 側（`external_schedule_orders`）に保存し、読み込み時に `sortOrder` として返してもらう。予定表の予定は従来どおり `schedules.sort_order`。両方とも同じ番号の付け方なので混ぜて並ぶ。予定表の DB は変えていない（`specification.md` 35 章）。
+- 検証: `tsc -b` 0 件、vite build 成功、vitest すべて成功（`lrtSchedules.test.ts` に並び順のテストを追加）。
+
+## 2026-12-18: スタッフの権限を Employee Master（sche_role）に書き戻す
+- 要望（上田さん）: マスタ管理で変えた権限を Employee Master にも入れたい。書き戻すのは権限だけ（氏名・メール・部署は Employee Master が正本のまま）。
+- 対応: `sql/sche_role_sync.sql` を足した。`staff` の `role`・`email`・`employee_code` が変わると、トリガー `trg_staff_push_sche_role` が pg_net で共有 Supabase の `rpc/fsm_set_sche_role` を呼ぶ。画面のコードは変えていない（`specification.md` 40 章）。
+  - 合言葉は `fsm_new_em_sche_token()` がこの DB の中で作り、SHA-256 だけを返す。共有 Supabase 側はハッシュだけを持つ。
+  - 共有 Supabase 側（employee-master `supabase/migrations/20261218_fsm_sche_role_sync.sql`）は 2026-12-18 に本番適用済み。
+- 富本さんの指摘（2026-12-18）: 今の `staff` の RLS（`enable_rls.sql` の "Allow all for authenticated users"）では、ログインした人なら API で誰でも `role` や社員番号を変えられ、それが Employee Master にも送られる。
+  - 直し: 画面（API）からの変更は、開発者が変えたときだけ送る（`fsm_sche_push_allowed()`）。SQL Editor・service_role からは今までどおり送る。anon・メールの無い JWT からは送らない。
+  - 開発者は `staff.role` では決めない（それも誰でも書けるため）。`fsm_private_settings` の `em_sche_push_emails`（既定は `App.tsx` の開発者ホワイトリストと同じ富本・上田・黒川の 3 人）で決める。この表は anon・authenticated から読み書きできない。SQL を流し直しても、SQL Editor で直した一覧は残る。
+  - `staff` の `role` などを開発者しか変えられないようにする RLS の直しは、富本さんが別で進める。
+- 検証: `scripts/sheet-sync/test/sche-role-sync.test.mjs` を足した（PGlite。pg_net は呼ばれた中身を表に残すだけの仮の関数）。先に書いて、直す前は「現地対応者の変更も送る」など 4 件が落ちることを確かめた。直したあと 9 件すべて成功、sheet-sync のテスト全体 45 件すべて成功。共有 Supabase 側は、本番で最後に例外を出して全部取り消す形で試した（合言葉違い・権限の値違い・anon からの直接更新は 42501 などで止まり、社員番号・メールで当たった人の `sche_role` だけが変わる）。

@@ -22,8 +22,8 @@ import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
-import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
-import { fetchLrtSchedules, lrtFetchRange, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
+import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
+import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -382,8 +382,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
-        // 黒川様はデフォルトで大阪支店を初期選択（未設定時）
-        if (loginEmail === 'h_kurokawa@fts.co.jp' && !localStorage.getItem('field_app_current_branch')) {
+        // 黒川様などはデフォルトで大阪支店を初期選択（未設定時）
+        if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
@@ -396,6 +396,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         setCurrentStaffId(matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
         if (!canManageSchedules(normalizeRole(matched.role))) setCurrentBranch(resolveStaffBranch(matched));
+        // 予定管理者でも、既定を大阪にする人は大阪支店を初期選択（未設定時。池尻様など）
+        else if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+          setCurrentBranch('osaka');
+          localStorage.setItem('field_app_current_branch', 'osaka');
+        }
       } else {
         setCurrentUserRole('staff');
         setCurrentStaffId(null);
@@ -574,7 +579,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     startedAt?: string | null,
     completedAt?: string | null,
     reportNotes?: string | null,
-    statusValue?: string
+    statusValue?: string,
+    notesValue?: string
   ) => {
     if (String(scheduleId).startsWith('lrt:')) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
@@ -611,6 +617,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               if (completedAt !== undefined) u.completed_at = completedAt || undefined;
               if (reportNotes !== undefined) u.report_notes = reportNotes || undefined;
               if (statusValue !== undefined) u.status = statusValue as Schedule['status'];
+              if (notesValue !== undefined) u.notes = notesValue;
               return u;
             }
             return s;
@@ -627,6 +634,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       if (reportNotes !== undefined) payload.report_notes = reportNotes;
       // 結果を「キャンセル」にしたときは予定もキャンセル、キャンセルから戻したときは確定に戻す
       if (statusValue !== undefined) payload.status = statusValue;
+      // キャンセルの事由を足した備考
+      if (notesValue !== undefined) payload.notes = notesValue;
 
       const { error: patchError } = await withTimeout(
         supabase.from('schedules').update(payload).eq('id', idVal),
@@ -742,8 +751,21 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleReorderSchedules = async (allOrders: { id: number | string; sort_order: number }[]) => {
-    // LRT の予定は並び順を保存しない
+    // LRT の予定の順番は LRT 側に保存する（予定表の DB には LRT の予定が無いため）。
+    // 予定表の予定と同じ番号の付け方なので、障害などの予定と混ぜて並べられる
+    const lrtOrders = toLrtOrders(allOrders.filter(o => String(o.id).startsWith('lrt:')), lrtSchedules);
     const orders = allOrders.filter(o => !String(o.id).startsWith('lrt:'));
+    if (lrtOrders.length > 0) {
+      setLrtRaw(prev => applyLrtOrders(prev, lrtOrders));
+      if (!isSandboxMode) {
+        try {
+          await saveLrtOrders(lrtOrders);
+        } catch (err: any) {
+          alert(err.message || 'LRT の予定の並び順を保存できませんでした。');
+          loadLrtSchedules();
+        }
+      }
+    }
     if (orders.length === 0) return;
     try {
       // お試しモード時はローカルのschedules配列のみ更新
@@ -993,7 +1015,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
         talkScriptSupabase
           .from('profiles')
-          .select('email, avatar_url, employee_id, department, display_name')
+          .select('email, avatar_url, employee_id, department, section, telephone, display_name')
       ]);
 
       if (schedulesRes.error || staffRes.error || workTypesRes.error) {
@@ -1040,12 +1062,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         }
 
         const matchedBranch = staffBranchFromProfiles(st, matchProfile);
+        // 人の情報カード（表の対応者・同行者などにカーソルを乗せたとき）に出す名簿の情報
+        const prof = matchProfile(st) as { display_name?: string | null; department?: string | null; section?: string | null; telephone?: string | null } | undefined;
+        const txt = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
 
         return {
           ...st,
           id: Number(st.id),
           avatar_url: matchedAvatar || undefined,
-          ...(matchedBranch ? { branch: matchedBranch } : {})
+          ...(matchedBranch ? { branch: matchedBranch } : {}),
+          full_name: txt(prof?.display_name),
+          department: txt(prof?.department),
+          section: txt(prof?.section),
+          telephone: txt(prof?.telephone),
         };
       });
 

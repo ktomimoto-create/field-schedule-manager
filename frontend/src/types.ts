@@ -21,6 +21,16 @@ export const ENG_DEPARTMENTS = ['エンジニアリング事業部', 'エンジ�
 // 西日本の拠点とみなす地名（エンジ名簿の部署名に入っていれば西）
 export const WEST_DEPARTMENT_KEYWORDS = ['大阪', '福岡', '広島'] as const;
 
+/**
+ * 既定の拠点を西（大阪）にする人のメール。
+ * - エンジ名簿の部署で拠点が決まらない人（例: 池尻直美さんは管理センター部）は、ここにあれば西にする
+ * - ログインしたとき、まだ東京・大阪を選んだことがなければ大阪の画面で開く（App.tsx）
+ */
+export const OSAKA_DEFAULT_EMAILS = ['h_kurokawa@fts.co.jp', 'n_ikejiri@fts.co.jp'] as const;
+
+export const isOsakaDefaultEmail = (email: string | null | undefined): boolean =>
+  (OSAKA_DEFAULT_EMAILS as readonly string[]).includes((email || '').toLowerCase().trim());
+
 // エンジ名簿の部署から拠点を決める。
 // 部署名に西日本の地名（大阪・福岡・広島）が入っていれば西、それ以外のエンジニアリング事業部は東、他の部署は判定しない
 export const branchFromDepartment = (department: string | null | undefined): Branch | undefined => {
@@ -53,6 +63,11 @@ export interface Staff {
   employee_code?: string; // 社員番号
   branch?: Branch; // 所属拠点 (tokyo / osaka)
   system_managed?: boolean; // スモール対象メンバー（予定をシステムで入力し、シートから取り込まない）
+  // 以下はエンジ名簿（Employee Master の profiles）から読み込んだ時だけ入る。DB の staff には無い（人の情報カードで使う）
+  full_name?: string; // 名簿の氏名
+  department?: string; // 部署
+  section?: string; // 課
+  telephone?: string; // 電話番号
 }
 
 export type ScheduleStatus = 'free' | 'draft' | 'confirmed' | 'cancelled';
@@ -105,6 +120,8 @@ export interface Schedule {
 
 /** LRT の予定の詳細（予定表の列に入らないもの） */
 export interface LrtScheduleDetail {
+  projectId: string; // LRT の案件 ID（並び順の保存に使う）
+  email: string; // LRT 側のメール（小文字。並び順の保存に使う）
   role: 'assignee' | 'companion'; // 担当 / 同行
   address: string | null;
   tasks: { label: string; status: 'pending' | 'scheduling' | 'confirmed' | 'done' }[];
@@ -331,8 +348,7 @@ export const resolveStaffBranch = (member: Staff | null | undefined): Branch => 
   if (!member) return 'tokyo';
   if (member.branch === 'osaka') return 'osaka';
   if (member.branch === 'tokyo') return 'tokyo';
-  const email = (member.email || '').toLowerCase().trim();
-  if (email === 'h_kurokawa@fts.co.jp') return 'osaka';
+  if (isOsakaDefaultEmail(member.email)) return 'osaka';
   return 'tokyo';
 };
 

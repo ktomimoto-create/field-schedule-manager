@@ -25,6 +25,9 @@ export const workTone = (workType: string | null | undefined): WorkTone =>
 
 export const isHoliday = (s: Pick<Schedule, 'work_type'>): boolean => (s.work_type || '').trim() === '休暇'
 
+/** 社内の予定（社内用務・ミーティング・研修・面談など）。休暇は含めない。時間軸・ガントには出さない */
+export const isOfficeWork = (s: Pick<Schedule, 'work_type'>): boolean => workTone(s.work_type) === 'internal' && !isHoliday(s)
+
 /** 現地の作業として件数・進み具合に数えるか（キャンセルと社内の予定は数えない） */
 export const isFieldJob = (s: Pick<Schedule, 'status' | 'result' | 'work_type'>): boolean =>
   progressOf(s) !== 'cancelled' && workTone(s.work_type) !== 'internal'

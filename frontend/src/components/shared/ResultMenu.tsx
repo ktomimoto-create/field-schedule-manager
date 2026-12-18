@@ -14,10 +14,20 @@ interface Props {
   onClose: () => void;
 }
 
+/** 選択肢の周りの余白（px）。ここまではカーソルが外れても閉じない */
+const LEAVE_MARGIN = 16;
+/** ボタンのある側に残す幅（px）。ボタン（高さ 28px）＋すき間ぶん */
+const BUTTON_REACH = 44;
+
 export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onClose }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // 保存中はカーソルが離れても閉じない（mousemove の中から今の値を読む）
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
   const now = (current || '').trim();
 
   useLayoutEffect(() => {
@@ -35,13 +45,26 @@ export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onClose }) 
       onClose();
     };
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // カーソルが選択肢から離れたら閉じる（表のほかの所に合わせたら消える・2026-12-17 上田さん）。
+    // ボタンから選択肢へ動かす間は閉じないよう、選択肢の周り LEAVE_MARGIN と、ボタンのある側 BUTTON_REACH は残す
+    const leave = (e: MouseEvent) => {
+      if (busyRef.current || !ref.current) return;
+      const r = ref.current.getBoundingClientRect();
+      const opensDown = r.top >= at.y - 1;
+      const top = r.top - (opensDown ? BUTTON_REACH : LEAVE_MARGIN);
+      const bottom = r.bottom + (opensDown ? LEAVE_MARGIN : BUTTON_REACH);
+      const inside = e.clientX >= r.left - LEAVE_MARGIN && e.clientX <= r.right + LEAVE_MARGIN && e.clientY >= top && e.clientY <= bottom;
+      if (!inside) onClose();
+    };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
+    document.addEventListener('mousemove', leave);
     return () => {
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', esc);
+      document.removeEventListener('mousemove', leave);
     };
-  }, [onClose]);
+  }, [onClose, at.y]);
 
   return createPortal(
     <div

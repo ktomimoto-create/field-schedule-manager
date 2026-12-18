@@ -7,6 +7,9 @@ import { ReportModal } from './ReportModal';
 import { ScheduleTimeAxis } from './ScheduleTimeAxis';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
+import { useConfirm } from './shared/useConfirm';
+import { resultConfirmOptions } from './shared/resultConfirm';
+import { appendCancelReason } from '../utils/result';
 import './TimelineView.css';
 
 interface TimelineViewProps {
@@ -20,7 +23,9 @@ interface TimelineViewProps {
     resultValue: string,
     startedAt?: string | null,
     completedAt?: string | null,
-    reportNotes?: string | null
+    reportNotes?: string | null,
+    statusValue?: string,
+    notesValue?: string
   ) => Promise<void>;
   onReorder: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   zoomLevel?: number;
@@ -70,6 +75,20 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   staffFilter,
 }) => {
   const [localCollapsed, setLocalCollapsed] = useState<Set<number>>(() => new Set());
+  // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
+  const [confirm, confirmElement, ask] = useConfirm();
+  const confirmResult = async (schedule: Schedule, next: string) => {
+    const opts = resultConfirmOptions(schedule, next);
+    if (opts.input) {
+      // キャンセルは事由を必須にして備考に足す
+      const reason = await ask(opts);
+      if (reason === null) return;
+      await onUpdateResult(schedule.id, next, undefined, undefined, undefined, undefined, appendCancelReason(schedule.notes, reason));
+      return;
+    }
+    if (!(await confirm(opts))) return;
+    await onUpdateResult(schedule.id, next);
+  };
   const collapsed = collapsedIds ?? localCollapsed;
   const toggleCollapse = (id: number) => {
     if (onToggleCollapse) return onToggleCollapse(id);
@@ -79,6 +98,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       else next.add(id);
       return next;
     });
+  };
+  // 見出しを押したとき。人を選べる画面（動態マップ）では、選んで（たたんでいれば）開くだけで、開いている人は閉じない
+  // （2026-12-18 上田さん「地図で予定を見たいのに、押すと閉じてしまうのが煩わしい」）。それ以外の画面は今までどおり開け閉め
+  const pressHeader = (id: number) => {
+    if (onSelectStaff) {
+      if (collapsed.has(id)) toggleCollapse(id);
+      onSelectStaff(id);
+    } else {
+      toggleCollapse(id);
+    }
   };
   // 表示の切替: 担当ごとのカード（既定）/ 時間軸
   const [viewMode, setViewMode] = useState<'board' | 'timeline'>(() => {
@@ -398,7 +427,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               canEdit={canManageSchedules(currentUserRole)}
               activeLocks={{}}
               onOpenEditModal={onOpenEditModal}
-              onToggleComplete={s => void onUpdateResult(s.id, s.result === '完了' ? '' : '完了')}
+              onToggleComplete={s => void confirmResult(s, s.result === '完了' ? '' : '完了')}
               feEvents={feEvents}
             />
           </div>
@@ -435,18 +464,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   role: 'button',
                   tabIndex: 0,
                   'aria-expanded': !collapsed.has(member.id),
-                  onClick: () => {
-                    toggleCollapse(member.id);
-                    onSelectStaff?.(member.id);
-                  },
+                  onClick: () => pressHeader(member.id),
                   onKeyDown: (e: React.KeyboardEvent) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      toggleCollapse(member.id);
-                      onSelectStaff?.(member.id);
+                      pressHeader(member.id);
                     }
                   },
-                  title: collapsed.has(member.id) ? '開く' : 'たたむ',
+                  title: onSelectStaff ? '地図でこの人を見る' : collapsed.has(member.id) ? '開く' : 'たたむ',
                 } : {})}
               >
                 {member.avatar_url ? (
@@ -463,7 +488,24 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 )}
                 <span className="board-staff-name">{getShortName(member.name)}</span>
                 {renderHeaderExtra ? renderHeaderExtra(member) : <span className="board-schedule-count">{memberSchedules.length}件の対応</span>}
-                {collapsible && <ChevronDown size={16} className="board-collapse-icon" />}
+                {collapsible && (onSelectStaff ? (
+                  // 人を選べる画面（動態マップ）では、たたむ・開くはこの印だけで行う
+                  <button
+                    type="button"
+                    className="board-collapse-btn"
+                    title={collapsed.has(member.id) ? '開く' : 'たたむ'}
+                    aria-label={collapsed.has(member.id) ? '開く' : 'たたむ'}
+                    onClick={e => {
+                      e.stopPropagation();
+                      toggleCollapse(member.id);
+                    }}
+                    onKeyDown={e => e.stopPropagation()}
+                  >
+                    <ChevronDown size={16} className="board-collapse-icon" />
+                  </button>
+                ) : (
+                  <ChevronDown size={16} className="board-collapse-icon" />
+                ))}
               </div>
 
               {!(collapsible && collapsed.has(member.id)) && (
@@ -476,11 +518,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     const isMySchedule = schedule.staff_id === currentStaffId;
                     const isLrt = isLrtSchedule(schedule);
                     const canEdit = !isLrt && (canManageSchedules(currentUserRole) || isMySchedule);
+                    // 並び替えは LRT の予定もできる（順番は LRT 側に保存する）
+                    const canReorder = canManageSchedules(currentUserRole) || isMySchedule;
 
                     return (
                       <div
                         key={schedule.id}
-                        draggable={canEdit}
+                        draggable={canReorder}
                         onDragStart={(e) => handleDragStart(e, schedule)}
                         onDragOver={handleDragOver}
                         onDrop={(e) => handleDrop(e, schedule, memberSchedules)}
@@ -488,9 +532,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       >
                         {/* 左部：移動・順序 */}
                         <div className="card-drag-handle">
-                          {canEdit && <GripVertical size={14} className="drag-icon" />}
+                          {canReorder && <GripVertical size={14} className="drag-icon" />}
                           <span className="card-order-number">{idx + 1}</span>
-                          {canEdit && (
+                          {canReorder && (
                             <div className="card-sort-buttons">
                               <button 
                                 className="btn-sort-action"
@@ -551,9 +595,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               </span>
                             )}
                             {isCompleted && schedule.completed_at && (
-                              <span className="card-completed-time-badge">
+                              <span className="card-completed-time-badge" title={`${schedule.completed_at} 完了`}>
                                 <Check size={10} style={{ marginRight: '2px' }} />
-                                {schedule.completed_at} 完了
+                                {schedule.completed_at}
+                                <span className="card-completed-word"> 完了</span>
                               </span>
                             )}
                           </div>
@@ -576,7 +621,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             <Select
                               className="select-result"
                               value={schedule.result || ''}
-                              onChange={(v) => onUpdateResult(schedule.id, v)}
+                              onChange={(v) => void confirmResult(schedule, v)}
                               options={[
                                 { value: '', label: '- 未定 -' },
                                 { value: '作業中', label: '作業中' },
@@ -618,6 +663,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           }}
         />
       )}
+      {confirmElement}
     </div>
   );
 };
