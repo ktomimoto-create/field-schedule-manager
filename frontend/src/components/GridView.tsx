@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { parsePastedText, toClipboardText } from '../utils/gridClipboard';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
@@ -45,68 +46,7 @@ const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel'
   return r === '完了' ? 'done' : r === 'NG' ? 'ng' : r === 'キャンセル' ? 'cancel' : 'todo';
 };
 
-const parseTSV = (text: string): string[][] => {
-  const result: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
-
-    if (inQuotes) {
-      if (char === '"') {
-        if (nextChar === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += char;
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-      } else if (char === '\t') {
-        row.push(field);
-        field = '';
-      } else if (char === '\r') {
-        if (nextChar === '\n') i++;
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else if (char === '\n') {
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else {
-        field += char;
-      }
-    }
-  }
-
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    result.push(row);
-  }
-
-  return result
-    .map(r => r.map(cell => cell.trim()))
-    .filter(r => r.some(cell => cell !== ''));
-};
-
-const formatTsvCell = (val: any): string => {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes('\t') || str.includes('\n') || str.includes('\r') || str.includes('"')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-};
 
 const GRID_COLUMNS: (keyof Schedule)[] = [
   'division',
@@ -495,6 +435,8 @@ export const GridView: React.FC<GridViewProps> = ({
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
   const selectionOverlayRef = useRef<HTMLDivElement | null>(null);
   const copyOverlayRef = useRef<HTMLDivElement | null>(null);
+  // この表で 1 マスだけコピーした文字（貼り戻すときに改行で行を分けないため）
+  const lastSingleCopyRef = useRef<string | null>(null);
 
   // スクロールコンテナ参照および表示倍率変更時の中央位置維持（Center-anchored Zoom）用Ref
   const tableWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -920,17 +862,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (selectionRangeRef.current) {
           const { minRow, maxRow, minCol, maxCol } = selectionRangeRef.current;
 
-          let clipboardText = '';
+          const values: unknown[][] = [];
           for (let r = minRow; r <= maxRow; r++) {
             const sched = sortedSchedules[r];
-            let rowText = '';
+            const rowValues: unknown[] = [];
             for (let c = minCol; c <= maxCol; c++) {
-              const field = GRID_COLUMNS[c];
-              const val = sched ? formatTsvCell(sched[field]) : '';
-              rowText += (rowText ? '\t' : '') + val;
+              rowValues.push(sched ? sched[GRID_COLUMNS[c]] : '');
             }
-            clipboardText += (clipboardText ? '\n' : '') + rowText;
+            values.push(rowValues);
           }
+          // 1 マスだけならメールや Teams にそのまま貼れるように中身をそのまま、2 マス以上は TSV
+          const clipboardText = toClipboardText(values);
+          const isSingleCell = minRow === maxRow && minCol === maxCol;
+          lastSingleCopyRef.current = isSingleCell ? clipboardText : null;
 
           navigator.clipboard.writeText(clipboardText).catch(err => {
             console.error('Failed to copy to clipboard:', err);
@@ -959,7 +903,8 @@ export const GridView: React.FC<GridViewProps> = ({
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
 
       e.preventDefault();
-      let parsedRows = parseTSV(text);
+      // この表で 1 マスだけコピーした文字なら、改行があっても 1 マスとして貼る
+      let parsedRows = parsePastedText(text, lastSingleCopyRef.current);
 
       // ★縦並びデータのスマート救済（横展開ガード）:
       if (parsedRows.length >= 10 && parsedRows.length <= 20 && parsedRows.every(r => r.length === 1)) {
