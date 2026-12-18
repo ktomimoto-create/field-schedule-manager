@@ -32,6 +32,8 @@ export interface MapLine {
   color: string;
   /** 線の太さ（px） */
   weight?: number;
+  /** 線の下に敷くふちの色（地図の道や川から線を浮かせる。ふちは線の左右に 3px ずつ） */
+  casing?: string;
   /** 直線ではなく実際の道に沿わせる（Google のときだけ。地理院地図では直線のまま） */
   followRoads?: boolean;
 }
@@ -131,13 +133,15 @@ const createOverlayClass = () =>
 /* ---------- Google 版 ---------- */
 
 const NO_LINES: MapLine[] = [];
+/** 線の下に敷くふちの、線の左右それぞれの幅（px） */
+const CASING_PX = 3;
 
 const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const overlayClass = useRef<ReturnType<typeof createOverlayClass> | null>(null);
   const overlays = useRef<google.maps.OverlayView[]>([]);
-  const polylines = useRef<google.maps.Polyline[]>([]);
+  const polylines = useRef<google.maps.Polyline[][]>([]);
   const onFailRef = useRef(onFail);
   useEffect(() => {
     onFailRef.current = onFail;
@@ -203,29 +207,35 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   useEffect(() => {
     if (!map) return;
     let cancelled = false;
-    polylines.current.forEach(l => l.setMap(null));
+    polylines.current.flat().forEach(l => l.setMap(null));
     polylines.current = lines
       .filter(l => l.path.length >= 2)
       .map(l => {
-        const line = new google.maps.Polyline({
-          map,
-          path: l.path,
-          strokeColor: l.color,
-          strokeOpacity: 0.85,
-          strokeWeight: l.weight ?? 4,
-          clickable: false,
-          zIndex: 1,
-          // 道に沿わせる線は、道の線が届いてから出す（直線が一瞬出てから変わらないように）
-          visible: !l.followRoads,
-        });
+        const weight = l.weight ?? 4;
+        const make = (color: string, w: number, zIndex: number) =>
+          new google.maps.Polyline({
+            map,
+            path: l.path,
+            strokeColor: color,
+            strokeOpacity: 1,
+            strokeWeight: w,
+            clickable: false,
+            zIndex,
+            // 道に沿わせる線は、道の線が届いてから出す（直線が一瞬出てから変わらないように）
+            visible: !l.followRoads,
+          });
+        // ふち（下）→ 線（上）の順に重ねる
+        const parts = [...(l.casing ? [make(l.casing, weight + CASING_PX * 2, 1)] : []), make(l.color, weight, 2)];
         if (l.followRoads) {
           void fetchRoadPath(l.path).then(path => {
             if (cancelled) return;
-            line.setPath(path);
-            line.setVisible(true);
+            parts.forEach(p => {
+              p.setPath(path);
+              p.setVisible(true);
+            });
           });
         }
-        return line;
+        return parts;
       });
     return () => {
       cancelled = true;
@@ -301,7 +311,10 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
     layer.clearLayers();
     for (const l of lines) {
       if (l.path.length < 2) continue;
-      L.polyline(l.path.map(p => [p.lat, p.lng] as L.LatLngTuple), { color: l.color, weight: l.weight ?? 4, opacity: 0.85, interactive: false }).addTo(layer);
+      const latlngs = l.path.map(p => [p.lat, p.lng] as L.LatLngTuple);
+      const weight = l.weight ?? 4;
+      if (l.casing) L.polyline(latlngs, { color: l.casing, weight: weight + CASING_PX * 2, opacity: 1, interactive: false }).addTo(layer);
+      L.polyline(latlngs, { color: l.color, weight, opacity: 1, interactive: false }).addTo(layer);
     }
   }, [lines]);
 

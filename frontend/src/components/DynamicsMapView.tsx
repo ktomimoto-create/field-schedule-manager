@@ -237,6 +237,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
   }, [shown, sitePos, selectedKey]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
+  // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
   // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
@@ -249,7 +250,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
       if (last && last.lat === ll.lat && last.lng === ll.lng) continue;
       path.push(ll);
     }
-    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#2563eb', weight: 4, followRoads: true }] : [];
+    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
   // 日を変えたら、その日の位置に合わせ直す
