@@ -26,7 +26,7 @@ export const WEST_DEPARTMENT_KEYWORDS = ['大阪', '福岡', '広島'] as const;
  * - エンジ名簿の部署で拠点が決まらない人（例: 池尻直美さんは管理センター部）は、ここにあれば西にする
  * - ログインしたとき、まだ東京・大阪を選んだことがなければ大阪の画面で開く（App.tsx）
  */
-export const OSAKA_DEFAULT_EMAILS = ['h_kurokawa@fts.co.jp', 'n_ikejiri@fts.co.jp'] as const;
+export const OSAKA_DEFAULT_EMAILS = ['h_kurokawa@fts.co.jp', 'n_ikejiri@fts.co.jp', 'o_info@fts.co.jp'] as const;
 
 export const isOsakaDefaultEmail = (email: string | null | undefined): boolean =>
   (OSAKA_DEFAULT_EMAILS as readonly string[]).includes((email || '').toLowerCase().trim());

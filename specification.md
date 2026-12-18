@@ -2057,3 +2057,12 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
   2. Waypoint の DB で `sql/sche_role_sync.sql` を流し、`select public.fsm_new_em_sche_token();` のハッシュを上田さんに渡す（富本さん）。
   3. 共有 Supabase で `select public.fsm_register_sche_role_token('<ハッシュ>', 'Waypoint');`（上田さん）。
   4. Waypoint の DB で `select public.fsm_push_all_sche_roles();` を 1 回流し、`net._http_response` で 200 が返っているか見る（富本さん）。
+
+## 42. マスタ管理の最終ログイン（2026-12-18）
+
+- 対象: マスタ管理（開発者だけの画面）のスタッフの表。「アクセス権限」の右に「最終ログイン」の列を出す。
+- 値: Supabase Auth の `auth.users.last_sign_in_at`。画面からは直接読めないので、`sql/last_login.sql` の `fsm_staff_last_logins()`（security definer・読み取りだけ）でメールと最終ログインを返す。スタッフとはメール（小文字・前後の空白なし）で突き合わせる。
+- 呼べる人: 開発者だけ。`sql/sche_role_sync.sql` の `fsm_sche_push_allowed()` と同じ決め方（JWT のメールが `fsm_private_settings` の `em_sche_push_emails` にある。SQL Editor・service_role も可）。ほかのログインは 42501、anon には実行権限が無い。
+- 出し方（日本時間）: 今日 16:05／昨日 09:30／今年は 12/4 08:45／去年以前は 2025/11/30。記録が無い人は「なし」。ツールチップに正確な日時。数字だけ BIZ UDゴシック（等幅版）。
+- 関数がまだ入っていない・読めないときは、列は「—」のまま（画面は止めない）。
+- 前提: `sql/sche_role_sync.sql` を流してあること。
