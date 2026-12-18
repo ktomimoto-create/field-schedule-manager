@@ -16,6 +16,7 @@ import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { progressOf, type Progress } from '../utils/scheduleDisplay';
+import { rowToneClass } from '../utils/rowTone';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
@@ -1443,7 +1444,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : unchecked ? 'row-unchecked' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, progress: rowProgress, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
