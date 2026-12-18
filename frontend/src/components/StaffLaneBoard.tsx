@@ -129,6 +129,8 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
     for (const s of schedules) {
       // 担当の ID が無くても、名前がマスタの人に当たればその人（例: 高田）
       const member = findScheduleStaff(staff, s);
+      // 担当未定（担当も名前も無い予定）の行は出さない。表の画面で見る（2026-12-18 上田さん「担当未定はいらない」）
+      if (!member && !(s.staff_name || '').trim()) continue;
       const name = member ? member.name : s.staff_name || UNASSIGNED;
       const key = member ? `id-${member.id}` : `n-${name}`;
       if (!map.has(key)) {
