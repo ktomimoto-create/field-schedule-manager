@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { BadgeCheck, ClipboardList, HardHat, Lock, PackagePlus, Plus, Repeat2, Stethoscope, Tag } from 'lucide-react';
+import { BadgeCheck, Check, ClipboardList, HardHat, Lock, PackagePlus, Plus, Repeat2, Stethoscope, Tag } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime, isLrtSchedule } from '../types';
 import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progress } from '../utils/scheduleDisplay';
@@ -10,6 +10,7 @@ import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
+import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
 import './StaffLaneBoard.css';
 
 /** 担当が入っていない予定のまとめ */
@@ -44,13 +45,15 @@ const WT_ICON: Record<string, React.FC<{ size?: number }>> = {
 
 /** 訪問カードの中身（カード表示と時間軸で共通）:
  *  1 行目 番号・号機・時間指定 ／ 2 行目 種別のアイコン・物件名 ／ 3 行目 作業内容の要約 ／ 4 行目 場所のバッジ（区・市と、県・方面の色の丸）
- *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑・結果が NG＝橙）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠 */
+ *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑・結果が NG＝橙）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠
+ *  終わった予定（完了・NG）は、4 行目の左に終わった時刻（✓ 11:57）を出す（どのカードでも同じ位置。2026-12-18 上田さん） */
 export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; stage?: Stage; lock?: boolean; timeOverride?: string; grip?: boolean; place?: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, stage, lock, timeOverride, grip, place: placeProp }) => {
   const time = normalizeTargetTime(s.target_time);
   const summary = summarizeDescription(s.description);
   const place = placeProp !== undefined ? placeProp : placeTone(s.prefecture || '', s.area || '');
   const wtKey = workTypeKey(s.work_type);
   const WtIcon = WT_ICON[wtKey];
+  const doneAt = isFinishedSchedule(s) ? (s.completed_at || '').trim().slice(0, 5) : '';
   void grip; // ドラッグはカード全体で受ける（つまみのアイコンは出さない）
   return (
     <>
@@ -70,6 +73,12 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
       </div>
       <div className="lane-summary-line">{summary || '\u00a0'}</div>
       <div className="lane-place">
+        {doneAt && (
+          <span className={`lane-done-at${s.result === 'NG' ? ' is-ng' : ''}`} title={`${s.result === 'NG' ? 'NG' : '完了'} ${doneAt}`}>
+            <Check size={12} />
+            <span className="lane-done-at-time">{doneAt}</span>
+          </span>
+        )}
         {place ? (
           <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
             {/* \u4e38\u30fb\u67a0\u7dda\u30fb\u8584\u3044\u80cc\u666f\u306f\u770c\u306e\u8272\uff08\u770c\u3054\u3068\u306b 1 \u8272\uff09 */}
@@ -145,6 +154,9 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
     for (const l of map.values()) {
       // 行動予定表の行の順（取り込みが sort_order に入れる。完了した行を上へ動かした順など）。アプリで並べ替えたらその順
       l.items.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
+      // 終わった予定（完了・NG）は左にまとめ、終わった時刻の早い順に並べる。まだの予定はその右に上の順のまま
+      // （動態マップの作業カードと同じ。2026-12-18 上田さん「完了時間順に並びたい」）
+      l.items = orderFinishedFirst(l.items);
     }
     // 社員（写真あり→なし、社員番号順）→ 委託 → 協力会社など → 担当未定
     return [...map.values()].sort(compareLanes(UNASSIGNED));
@@ -157,6 +169,9 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
 
   const drop = async (lane: Lane, targetId: number | string) => {
     if (!drag || drag.lane !== lane.key || drag.id === targetId || !onReorder) return;
+    // 終わった予定は終わった順で自動に並ぶので、並べ替えるのはまだの予定どうしだけ
+    const target = lane.items.find(x => x.id === targetId);
+    if (!target || isFinishedSchedule(target)) return;
     const list = [...lane.items];
     const from = list.findIndex(x => x.id === drag.id);
     const to = list.findIndex(x => x.id === targetId);
@@ -204,7 +219,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                 const stage = stageOf(s, feEvents);
                 const isDone = progress === 'done';
                 const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
-                const draggable = canEdit && !!onReorder && !lock;
+                const draggable = canEdit && !!onReorder && !lock && !isFinishedSchedule(s);
                 return (
                   <div
                     key={s.id}
@@ -216,7 +231,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                       e.dataTransfer.effectAllowed = 'move';
                     }}
                     onDragOver={e => {
-                      if (drag?.lane === lane.key) {
+                      if (drag?.lane === lane.key && !isFinishedSchedule(s)) {
                         e.preventDefault();
                         setOverId(s.id);
                       }
@@ -245,7 +260,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                       }
                       onOpenEditModal(s);
                     }}
-                    title={`${idx + 1}. ${time || '時間指定なし'} ${s.unit_number || ''} ${s.property_name}\n${s.work_type || ''} ${s.description || ''}\n${canEdit ? 'ダブルクリックで編集・ドラッグで並べ替え・右クリックで対応状況' : ''}`}
+                    title={`${idx + 1}. ${time || '時間指定なし'} ${s.unit_number || ''} ${s.property_name}\n${s.work_type || ''} ${s.description || ''}\n${canEdit ? `ダブルクリックで編集・${isFinishedSchedule(s) ? '終わった順に自動で並ぶ' : 'ドラッグで並べ替え'}・右クリックで対応状況` : ''}`}
                   >
                     <VisitCardBody schedule={s} no={idx + 1} progress={progress} stage={stage} lock={!!lock} grip={draggable} place={placeOf(s)} />
                   </div>
