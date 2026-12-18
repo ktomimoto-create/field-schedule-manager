@@ -17,7 +17,7 @@ import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { WhatsNewModal } from './components/shared/WhatsNewModal';
 import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
-import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check, Megaphone } from 'lucide-react';
+import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -37,6 +37,8 @@ import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
 import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
+import { DayCloseMonth } from './components/month/DayCloseMonth';
+import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
@@ -50,7 +52,10 @@ type AppTab = 'action' | 'month' | 'map' | 'fe' | 'master_management' | 'analyti
 // gantt=DayScreen（PC はガント・携帯はカード）、card / timeline / table=予定表（GridView）
 type DayViewKey = 'gantt' | 'card' | 'table';
 // calendar / heatmap=MonthView、card / table=月間予定表（CalendarView）
-type MonthViewKey = 'calendar' | 'heatmap' | 'card' | 'table';
+type MonthViewKey = 'calendar' | 'heatmap' | 'card' | 'table' | 'closes';
+
+// 予定完了確定で止めたときの知らせを続けて出さないための時刻（画面の描き直しと関係ないのでモジュールに置く）
+const dayCloseDeny = { lastAt: 0 };
 
 const readStored = <K extends string>(key: string, allowed: readonly K[], fallback: K): K => {
   try {
@@ -312,6 +317,42 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     };
   }, [showUserMenu]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff');
+
+  // 予定完了確定（sql/day_close.sql）。確定した日・拠点の予定は、管理者以外は変更できない（DB のトリガーでも止める）。
+  // 表がまだ無い（SQL を流す前）あいだは unavailable で、確定のボタンを出さない
+  const [dayCloses, setDayCloses] = useState<DayClose[]>([]);
+  const [dayCloseUnavailable, setDayCloseUnavailable] = useState(true);
+  const refreshDayCloses = useCallback(async () => {
+    const from = jstDate(new Date(Date.now() - 400 * 86400_000));
+    const { closes, unavailable } = await listDayCloses(from, isSandboxMode);
+    setDayCloses(closes);
+    setDayCloseUnavailable(unavailable);
+  }, [isSandboxMode]);
+  useEffect(() => {
+    const first = setTimeout(() => void refreshDayCloses(), 0);
+    if (isSandboxMode || !user) return () => clearTimeout(first);
+    const channel = supabase
+      .channel('day-closes-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'fsm_day_closes' }, () => void refreshDayCloses())
+      .subscribe();
+    const t = setInterval(() => void refreshDayCloses(), 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+      supabase.removeChannel(channel);
+    };
+  }, [refreshDayCloses, isSandboxMode, user]);
+  // 管理者以外が、確定した日・拠点の予定を変えようとしたら止める（知らせは 3 秒に 1 回まで。時刻はモジュールの変数に持つ）
+  const blockedByDayClose = (...items: (Pick<Schedule, 'date' | 'branch' | 'notes'> | null | undefined)[]): boolean => {
+    if (canManageSchedules(currentUserRole)) return false;
+    if (!items.some(s => scheduleDayClose(dayCloses, s))) return false;
+    const now = Date.now();
+    if (now - dayCloseDeny.lastAt > 3000) {
+      dayCloseDeny.lastAt = now;
+      alert(DAY_CLOSED_MESSAGE);
+    }
+    return true;
+  };
   const [isHelpGuideOpen, setIsHelpGuideOpen] = useState(false);
   // 更新のお知らせ。見たいちばん新しい id をこの端末に残し、それより新しいお知らせがあれば顔写真とメニューに印を付ける
   const [releaseSeenId, setReleaseSeenId] = useState<string | null>(() => localStorage.getItem(RELEASE_SEEN_KEY));
@@ -361,7 +402,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     } catch { /* 保存できない環境では既定 */ }
     return readStored('field_app_day_view', ['gantt', 'card', 'table'] as const, 'gantt');
   });
-  const [monthView, setMonthView] = useState<MonthViewKey>(() => readStored('field_app_month_view', ['calendar', 'heatmap', 'card', 'table'] as const, 'calendar'));
+  const [monthView, setMonthView] = useState<MonthViewKey>(() => readStored('field_app_month_view', ['calendar', 'heatmap', 'card', 'table', 'closes'] as const, 'calendar'));
   useEffect(() => {
     try { localStorage.setItem('field_app_day_view', dayView); } catch { /* noop */ }
   }, [dayView]);
@@ -612,6 +653,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     statusValue?: string,
     notesValue?: string
   ) => {
+    if (blockedByDayClose(schedules.find(s => String(s.id) === String(scheduleId)))) return;
     if (String(scheduleId).startsWith('lrt:')) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
       return;
@@ -772,6 +814,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 対応状況を変える（管理側・カードの右クリック）。結果・開始・完了の時刻を合わせて直し、変更履歴に残す
   const SANDBOX_STATUS_HISTORY_KEY = 'field_app_sandbox_status_history';
   const handleSetProgress = async (s: Schedule, p: Progress) => {
+    if (blockedByDayClose(s)) return;
     if (isLrtSchedule(s)) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
       return;
@@ -822,6 +865,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     // 予定表の予定と同じ番号の付け方なので、障害などの予定と混ぜて並べられる
     const lrtOrders = toLrtOrders(allOrders.filter(o => String(o.id).startsWith('lrt:')), lrtSchedules);
     const orders = allOrders.filter(o => !String(o.id).startsWith('lrt:'));
+    if (blockedByDayClose(...orders.map(o => schedules.find(s => String(s.id) === String(o.id))))) return;
     if (lrtOrders.length > 0) {
       setLrtRaw(prev => applyLrtOrders(prev, lrtOrders));
       if (!isSandboxMode) {
@@ -1229,6 +1273,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 新規予定を開く。prefill は表・カードの人の列から開いたときの人と時刻
   const [addPrefill, setAddPrefill] = useState<{ staffName?: string; targetTime?: string } | null>(null);
   const handleOpenAddModal = (dateStr: string, prefill?: { staffName?: string; targetTime?: string }) => {
+    if (blockedByDayClose({ date: dateStr, branch: currentBranch, notes: '' } as Pick<Schedule, 'date' | 'branch' | 'notes'>)) return;
     setAddPrefill(prefill ?? null);
     setSelectedSchedule(null);
     setSelectedDate(dateStr);
@@ -1276,6 +1321,25 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     selfName: selfEditorName,
     onOpenNotice: id => handleOpenNotice(id),
   });
+  // 予定完了確定・取り消し（今見ている拠点のその日）。確かめのポップは表の側で出す
+  const handleCloseDay = async (date: string) => {
+    try {
+      const name = user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '管理者';
+      await closeDay(date, currentBranch, isSandboxMode, name);
+      await refreshDayCloses();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : '予定完了確定ができませんでした');
+    }
+  };
+  const handleReopenDay = async (date: string) => {
+    try {
+      await reopenDay(date, currentBranch, isSandboxMode);
+      await refreshDayCloses();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : '確定を取り消せませんでした');
+    }
+  };
+
   // 通知を押したら、編集画面ではなく、行動予定の「表」でその予定の「結果」のセルに選択を合わせる（2026-12-18 上田さん）。
   // そのまま結果を押す・管理者確認ができるように。日付はその予定の日に移す
   const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
@@ -1293,6 +1357,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleSaveSchedule = async (scheduleData: Partial<Schedule>) => {
+    {
+      const before = scheduleData.id != null ? schedules.find(s => String(s.id) === String(scheduleData.id)) : undefined;
+      const after = {
+        date: scheduleData.date ?? before?.date ?? '',
+        branch: scheduleData.branch ?? before?.branch,
+        notes: scheduleData.notes ?? before?.notes ?? '',
+      } as Pick<Schedule, 'date' | 'branch' | 'notes'>;
+      if (blockedByDayClose(before, after)) return;
+    }
     // LRT の予定（id が "lrt:..."、または画面側で Number() されて NaN になったもの）は保存しない
     if (
       (typeof scheduleData.id === 'string' && scheduleData.id.startsWith('lrt:')) ||
@@ -1644,6 +1717,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDeleteSchedule = async (id: number) => {
+    if (blockedByDayClose(schedules.find(s => Number(s.id) === Number(id)))) return;
     if (String(id).startsWith('lrt:') || Number.isNaN(id)) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
       return;
@@ -1740,6 +1814,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     { key: 'heatmap', icon: <Grid3x3 size={16} />, label: 'ヒートマップ', title: '人ごとの混み具合を見る' },
     { key: 'card', icon: <Calendar size={16} />, label: '月のマス目', title: '1 か月のマス目と、選んだ日の詳細' },
     { key: 'table', icon: <Table2 size={16} />, label: '表', title: '表で見る・編集する' },
+    { key: 'closes', icon: <Lock size={16} />, label: '完了確定', title: '日ごと・拠点ごとに、予定完了確定したかを見る' },
   ];
 
   // 携帯幅のヘッダーで「⋯」に入れる操作（PC 幅ではヘッダーに並ぶボタンと同じもの）
@@ -1789,8 +1864,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     handleOpenAddModal: viewerGuard(handleOpenAddModal),
     handleLockSchedule: viewerGuard(handleLockSchedule),
     handleSandboxImport: viewerGuard(handleSandboxImport),
-    // 閲覧者が予定を開くと、見るだけの詳細を出す
-    handleOpenEditModal: isViewer ? handleOpenDetailModal : handleOpenEditModal,
+    // 閲覧者が予定を開くと、見るだけの詳細を出す。完了確定した日の予定も、管理者以外は見るだけ
+    handleOpenEditModal: isViewer
+      ? handleOpenDetailModal
+      : (s: Schedule) => (!canManageSchedules(currentUserRole) && scheduleDayClose(dayCloses, s) ? handleOpenDetailModal(s) : handleOpenEditModal(s)),
     openPasteImport: viewerGuard(() => setIsImportOpen(true)),
   };
 
@@ -2254,6 +2331,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     viewDate={viewDate}
                     onViewDateChange={setViewDate}
                     focusRequest={focusRequest}
+                    dayClose={dayCloseUnavailable ? undefined : findDayClose(dayCloses, viewDate, currentBranch)}
+                    onCloseDay={!dayCloseUnavailable && canManageDay ? handleCloseDay : undefined}
+                    onReopenDay={!dayCloseUnavailable && canManageDay ? handleReopenDay : undefined}
                     schedules={transferredSchedules}
                     staff={branchStaff}
                     workTypes={workTypes}
@@ -2298,9 +2378,25 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onRecorded={() => void refreshFeEvents()}
                     onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
                     onReorder={ro.handleReorderSchedules}
+                    closedFor={canManageDay ? undefined : (s: Schedule) => !!scheduleDayClose(dayCloses, s)}
                     onOpenSchedules={() => {
                       // 今日の予定を表で開く（最初は自分の予定だけ）
                       setOpenedFromFe(true);
+                      if (canManageDay) setDayView('table');
+                      setActiveTab('action');
+                    }}
+                  />
+                )}
+                {canViewAll && activeTab === 'month' && monthView === 'closes' && (
+                  <DayCloseMonth
+                    closes={dayCloses}
+                    schedules={displaySchedules}
+                    today={jstDate()}
+                    initialMonth={viewDate.slice(0, 7)}
+                    unavailable={dayCloseUnavailable}
+                    onJumpToDay={(d, b) => {
+                      setViewDate(d);
+                      if (b !== currentBranch) handleSwitchBranch(b);
                       if (canManageDay) setDayView('table');
                       setActiveTab('action');
                     }}

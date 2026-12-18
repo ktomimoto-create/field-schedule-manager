@@ -61,9 +61,11 @@ interface Props {
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 「予定の詳細」: 今日の予定を表で開く（最初は自分の予定だけ） */
   onOpenSchedules?: () => void;
+  /** 管理者が予定完了確定した日の予定か（管理者以外のときだけ渡す。到着・作業完了を押せなくする） */
+  closedFor?: (s: Schedule) => boolean;
 }
 
-export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onReorder, onOpenSchedules }) => {
+export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onReorder, onOpenSchedules, closedFor }) => {
   const [pickedStaffId, setPickedStaffId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -206,7 +208,9 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   const nextButton = next ? (next.visit?.inOffice && IN_OFFICE_BUTTON[next.kind]) || BUTTON[next.kind] : null;
   const NextIcon = nextButton ? nextButton.icon : CheckCircle2;
   const blockedDemo = !isSandbox && isDemoLogin;
-  const disabled = busy || (!isSandbox && feUnavailable) || blockedDemo || !next;
+  // 予定完了確定した日の訪問は、到着・作業完了を押せない（予定を書き換えるため。DB でも断る）
+  const closedNow = !!(next?.visit && (next.kind === 'arrive' || next.kind === 'finish') && closedFor?.(next.visit.schedule));
+  const disabled = busy || (!isSandbox && feUnavailable) || blockedDemo || !next || closedNow;
   const doneCount = day.visits.filter(v => v.stage === 'done').length;
 
   return (
@@ -259,6 +263,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
           {busy ? <span className="fe-spinner" aria-label="記録中" /> : <NextIcon size={22} />}
           <span>{nextButton ? nextButton.text : '今日の記録は終わりです'}</span>
         </button>
+        {closedNow && <p className="fe-closed-note">この日の予定は管理者が「予定完了確定」したので、記録できません。直したいときは予定管理者に連絡してください。</p>}
         <div className="fe-next-foot">
           <span className="fe-pos">
             {lastFix && (lastFix.fix ? `位置を記録しました（誤差 約${lastFix.fix.accuracy_m}m）` : '位置は取れませんでした（時刻だけ記録）')}

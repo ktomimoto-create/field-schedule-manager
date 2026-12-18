@@ -8,7 +8,7 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2 } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -39,6 +39,7 @@ import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
 } from '../utils/cellEdits';
+import { dayCloseHm, type DayClose } from '../utils/dayClose';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -78,6 +79,11 @@ const GRID_COLUMNS: (keyof Schedule)[] = [
 ];
 
 interface GridViewProps {
+  /** 見ている日・拠点の予定完了確定（確定していなければ null、DB の準備がまだなら undefined） */
+  dayClose?: DayClose | null;
+  /** 予定完了確定・取り消し（予定管理者だけ渡す） */
+  onCloseDay?: (date: string) => Promise<void>;
+  onReopenDay?: (date: string) => Promise<void>;
   /** 通知などから「この予定の結果のセルへ」移る依頼（seq が変わるたびに 1 回だけ移る。表のときだけ） */
   focusRequest?: { id: number; seq: number } | null;
   /** 表示（カード一覧 / 時間軸 / 表）。渡したときは画面の中の切替ボタンを出さない */
@@ -117,6 +123,9 @@ interface GridViewProps {
 export const GridView: React.FC<GridViewProps> = ({
   viewMode: viewModeProp,
   focusRequest,
+  dayClose,
+  onCloseDay,
+  onReopenDay,
   initialMyScheduleOnly = false,
   schedules,
   staff,
@@ -606,6 +615,43 @@ export const GridView: React.FC<GridViewProps> = ({
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
 
+  // 予定完了確定（見ている日・今の拠点）。押す前に、まだ結果が無い予定・管理者未確認の数を見せて確かめる
+  const [dayCloseBusy, setDayCloseBusy] = useState(false);
+  const handleCloseDay = async () => {
+    if (!onCloseDay || dayCloseBusy) return;
+    // まだの件数は、上の「本日の残件数」と同じ数え方（委託を数えるかの切り替えも同じ）にする
+    const notFinished = remainingCount;
+    const notChecked = uncheckedDone.length + uncheckedNg.length;
+    const ok = await confirm({
+      title: `${Number(selectedDate.slice(5, 7))}月${Number(selectedDate.slice(8, 10))}日の予定を完了確定しますか？`,
+      body: (
+        <div className="day-close-confirm">
+          <p>確定すると、管理者以外はこの日の予定を変更できなくなります（結果・時刻・内容の変更、追加・削除、FE画面の到着・作業完了、シートからの取り込み）。管理者はこのあとも直せます。</p>
+          {(notFinished > 0 || notChecked > 0) && (
+            <ul>
+              {notFinished > 0 && <li>まだ終わっていない予定が <strong>{notFinished}</strong> 件あります（本日の残件数）。</li>}
+              {notChecked > 0 && <li>管理者が未確認の予定が <strong>{notChecked}</strong> 件あります。</li>}
+            </ul>
+          )}
+        </div>
+      ),
+      confirmLabel: '完了確定する',
+    });
+    if (!ok) return;
+    setDayCloseBusy(true);
+    try { await onCloseDay(selectedDate); } finally { setDayCloseBusy(false); }
+  };
+  const handleReopenDay = async () => {
+    if (!onReopenDay || dayCloseBusy) return;
+    const ok = await confirm({
+      title: '完了確定を取り消しますか？',
+      body: <p>取り消すと、この日の予定をだれでも変更できるようになります。</p>,
+      confirmLabel: '取り消す',
+    });
+    if (!ok) return;
+    setDayCloseBusy(true);
+    try { await onReopenDay(selectedDate); } finally { setDayCloseBusy(false); }
+  };
   // ── セルの変更（貼り付け・セルの中での書き換え）と、戻す・進む（2026-12-18 上田さん） ──
   // 貼り付けはすぐには保存しない。まだ保存していない分（draft）として黄色の点線で出し、
   // そのセルを出るとき（ほかのセルや画面を押す・矢印キー・Enter）に確認のポップを出して「更新する」で保存する。Esc で取り消し。
@@ -1467,6 +1513,43 @@ export const GridView: React.FC<GridViewProps> = ({
                   </span>
                 ))}
               </div>
+            )}
+            {dayClose ? (
+              <div
+                className="day-close-chip"
+                role="status"
+                title={`${dayClose.closed_by ?? '管理者'} が ${dayCloseHm(dayClose)} に予定完了確定。管理者以外はこの日の予定を変更できません`}
+              >
+                <Lock size={16} />
+                <span className="day-close-label">完了確定</span>
+                <span className="day-close-time">{dayCloseHm(dayClose)}</span>
+                <span className="day-close-by">{dayClose.closed_by ?? ''}</span>
+                {onReopenDay && (
+                  <button
+                    type="button"
+                    className="day-close-undo"
+                    onClick={() => void handleReopenDay()}
+                    disabled={dayCloseBusy}
+                    title="確定を取り消す（ロックを外して、だれでも変更できるようにする）"
+                    aria-label="確定を取り消す"
+                  >
+                    <LockOpen size={16} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              dayClose === null && onCloseDay && selectedDate <= today && (
+                <button
+                  type="button"
+                  className="day-close-btn"
+                  onClick={() => void handleCloseDay()}
+                  disabled={dayCloseBusy}
+                  title="この日の予定を完了確定する（管理者以外は、この日の予定を変更できなくなる）"
+                >
+                  <Lock size={16} />
+                  完了確定
+                </button>
+              )
             )}
           </div>
         </div>

@@ -1578,6 +1578,40 @@ tr:hover .cell-edit-modal-btn {
   50% { box-shadow: inset 0 2px 0 0 var(--primary), inset 0 -2px 0 0 var(--primary); }
 }
 
+/* 予定完了確定: 管理者のボタン（ゴースト）と、確定済みの札（緑） */
+.day-close-btn {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-left: 8px;
+  padding: 0 12px;
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  border-radius: 10px;
+  background: transparent;
+  color: #15803d;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.day-close-btn:hover:not(:disabled) {
+  background: rgba(22, 163, 74, 0.08);
+  filter: brightness(1.12);
+}
+.day-close-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.day-close-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.day-close-chip {
 /* ── セルの変更（貼り付け・セルの中での書き換え） ── */
 /* まだ保存していないセル（セルを出るときに確認のポップを出す） */
 .spreadsheet-table td.cell-draft {
@@ -1668,6 +1702,63 @@ tr:hover .cell-edit-modal-btn {
   flex-direction: row;
   align-items: center;
   gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-left: 8px;
+  padding: 0 4px 0 10px;
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  border-radius: 10px;
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.day-close-label {
+  font-weight: 700;
+}
+.day-close-time {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.day-close-by {
+  color: var(--text-secondary);
+  padding-right: 6px;
+}
+.day-close-undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.day-close-undo:hover:not(:disabled) {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+.day-close-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dark-theme .day-close-btn,
+.dark-theme .day-close-chip { color: #4ade80; }
+
+.day-close-confirm p {
+  margin: 0;
+  line-height: 1.6;
+}
+.day-close-confirm ul {
+  margin: 10px 0 0;
+  padding-left: 1.2em;
+  color: #c2410c;
+  line-height: 1.6;
+}
   height: 26px;
   box-sizing: border-box;
   padding: 0 10px 0 2px;
