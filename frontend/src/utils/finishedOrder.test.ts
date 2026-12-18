@@ -1,0 +1,25 @@
+import { describe, it, expect } from 'vitest'
+import { orderFinishedFirst } from './finishedOrder'
+
+const s = (id: string, result: string | null, completed_at: string | null = null) => ({ id, result, completed_at })
+
+describe('orderFinishedFirst', () => {
+  it('終わった予定を上にまとめ、完了時刻の早い順に並べる。まだの予定は渡された順のまま', () => {
+    const out = orderFinishedFirst([
+      s('A', null),
+      s('B', '完了', '14:31'),
+      s('C', null),
+      s('D', '完了', '12:00'),
+      s('E', 'NG', '13:05'),
+    ])
+    expect(out.map(x => x.id)).toEqual(['D', 'E', 'B', 'A', 'C'])
+  })
+  it('完了時刻の無い終わった予定は、時刻のある分のあと', () => {
+    const out = orderFinishedFirst([s('A', '完了'), s('B', '完了', '15:00'), s('C', null)])
+    expect(out.map(x => x.id)).toEqual(['B', 'A', 'C'])
+  })
+  it('同じ時刻なら渡された順。キャンセルはまだの側', () => {
+    const out = orderFinishedFirst([s('A', '完了', '12:00'), s('B', 'キャンセル'), s('C', '完了', '12:00')])
+    expect(out.map(x => x.id)).toEqual(['A', 'C', 'B'])
+  })
+})
