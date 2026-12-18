@@ -54,3 +54,35 @@ export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'c
   }
   return out;
 }
+
+/**
+ * 表（行動予定の表）用: 同じ担当者の予定を、その担当者がいちばん初めに出てくる位置にまとめる（それ以外の順はそのまま）。
+ * - コースは予定ごとに入るので、同じ人でもコースが違う予定や LRT の行（名簿のコース）が離れて並んでいた
+ *   （2026-12-18 上田さん「米田君がまとまっていない」）
+ * - 担当者のいない予定（委託の会社名だけの行など）とキャンセルは動かさない
+ */
+export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'>>(list: T[]): T[] {
+  const keyOf = (s: T): string | null =>
+    s.staff_id === null || s.staff_id === undefined || s.status === 'cancelled' ? null : String(s.staff_id);
+  const groups = new Map<string, T[]>();
+  for (const s of list) {
+    const k = keyOf(s);
+    if (k === null) continue;
+    const g = groups.get(k);
+    if (g) g.push(s);
+    else groups.set(k, [s]);
+  }
+  const out: T[] = [];
+  const done = new Set<string>();
+  for (const s of list) {
+    const k = keyOf(s);
+    if (k === null) {
+      out.push(s);
+      continue;
+    }
+    if (done.has(k)) continue;
+    done.add(k);
+    out.push(...(groups.get(k) ?? []));
+  }
+  return out;
+}

@@ -34,7 +34,7 @@ import { ResultMenu } from './shared/ResultMenu';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
@@ -577,7 +577,8 @@ export const GridView: React.FC<GridViewProps> = ({
     return sortOrder === 'asc' ? cmp : -cmp;
   });
   // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
-  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(sortedRaw) : sortedRaw;
+  // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
+  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(gatherByStaff(sortedRaw)) : sortedRaw;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため

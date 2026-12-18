@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderFinishedFirst, orderFinishedFirstByStaff } from './finishedOrder'
+import { gatherByStaff, orderFinishedFirst, orderFinishedFirstByStaff } from './finishedOrder'
 import type { ScheduleStatus } from '../types'
 
 const s = (id: string, result: string | null, completed_at: string | null = null) => ({ id, result, completed_at })
@@ -48,5 +48,30 @@ describe('orderFinishedFirstByStaff', () => {
       r('取消', 1, '完了', '08:00', 'cancelled'),
     ])
     expect(out.map(x => x.id)).toEqual(['委託1', '委託2', 'B', 'A', '取消'])
+  })
+})
+
+describe('gatherByStaff', () => {
+  const r = (id: string, staff_id: number | null, status: ScheduleStatus = 'confirmed') => ({ id, staff_id, status })
+  it('同じ担当者の予定を、その人がいちばん初めに出てくる位置にまとめる（コース違い・LRT の行も）', () => {
+    const out = gatherByStaff([
+      r('米田29', 66),
+      r('米田30', 66),
+      r('森', 63),
+      r('金田LRT', 70),
+      r('米田LRT', 66),
+      r('sok広島', null),
+    ])
+    expect(out.map(x => x.id)).toEqual(['米田29', '米田30', '米田LRT', '森', '金田LRT', 'sok広島'])
+  })
+  it('担当者のいない予定とキャンセルは動かさない', () => {
+    const out = gatherByStaff([
+      r('A1', 1),
+      r('委託', null),
+      r('B', 2),
+      r('A2', 1),
+      r('取消', 1, 'cancelled'),
+    ])
+    expect(out.map(x => x.id)).toEqual(['A1', 'A2', '委託', 'B', '取消'])
   })
 })
