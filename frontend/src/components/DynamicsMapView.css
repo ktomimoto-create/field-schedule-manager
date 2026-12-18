@@ -264,6 +264,21 @@
   border-width: 2px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
+/* 同じ敷地の訪問をまとめたピン（番号が「1・2」と長いので一回り大きく） */
+.dm-site-pin.is-group .dm-site-pin-body {
+  left: -18px;
+  top: -46px;
+  width: 36px;
+  height: 36px;
+}
+.dm-site-pin.is-group .dm-site-pin-no {
+  font-size: 11px;
+  letter-spacing: -0.04em;
+}
+.dm-site-pin.is-group .dm-site-label {
+  left: 22px;
+  top: -44px;
+}
 .dm-site-pin-no {
   display: flex;
   align-items: center;
