@@ -1418,6 +1418,9 @@ export const GridView: React.FC<GridViewProps> = ({
                 const shownResult = schedule.status === 'cancelled' && !(schedule.result || '').trim() ? 'キャンセル' : schedule.result;
 
                 const isAdmin = canManageSchedules(currentUserRole);
+                // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
+                // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
+                const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
                 const isLrt = isLrtSchedule(schedule);
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
@@ -1433,7 +1436,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : unchecked ? 'row-unchecked' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1666,13 +1669,13 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(shownResult)}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}${unchecked ? ' is-unchecked' : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
                             setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
                           }}
-                          title="押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）"
+                          title={unchecked ? '管理者が未確認（押して「確認する」を選ぶと緑になる）' : '押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）'}
                           aria-haspopup="menu"
                         >
                           <span className="btn-result-label">
@@ -1694,19 +1697,7 @@ export const GridView: React.FC<GridViewProps> = ({
                           )}
                         </div>
                       )}
-                      {isAdmin && onAdminCheck && needsAdminCheck(schedule, today) ? (
-                        <button
-                          type="button"
-                          className="btn-admin-check"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onAdminCheck(schedule.id, true);
-                          }}
-                          title="中身を見たら押す（管理者確認）"
-                        >
-                          未確認
-                        </button>
-                      ) : isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                      {isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
                         // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
                         <span
                           className="admin-checked-label can-undo"
@@ -1767,6 +1758,15 @@ export const GridView: React.FC<GridViewProps> = ({
         <ResultMenu
           at={resultMenu.at}
           current={resultMenu.schedule.result || ''}
+          onCheck={
+            onAdminCheck && needsAdminCheck(resultMenu.schedule, today)
+              ? async () => {
+                  const target = resultMenu.schedule;
+                  setResultMenu(null);
+                  await onAdminCheck(target.id, true);
+                }
+              : undefined
+          }
           onSelect={async choice => {
             const target = resultMenu.schedule;
             setResultMenu(null);
@@ -1781,7 +1781,10 @@ export const GridView: React.FC<GridViewProps> = ({
               return;
             }
             // 失敗は onUpdateResult（App）がアラートで知らせる
-            await handleResultChoice(target, choice, notes).catch(() => {});
+            const saved = await handleResultChoice(target, choice, notes).then(() => true, () => false);
+            // 管理者が自分で完了・NG にしたときは、そのまま確認済みにする（緑・赤で通す）。
+            // 結果を変えると DB のトリガーが確認を消すので、結果を保存したあとに確認を書く
+            if (saved && onAdminCheck && (choice === '完了' || choice === 'NG')) await onAdminCheck(target.id, true).catch(() => {});
           }}
           onClose={() => setResultMenu(null)}
         />

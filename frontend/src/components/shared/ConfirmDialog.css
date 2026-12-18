@@ -78,7 +78,7 @@
   line-height: 1;
 }
 .cd-result-tag.is-done { --c: #059669; }
-.cd-result-tag.is-ng { --c: #d97706; }
+.cd-result-tag.is-ng { --c: #dc2626; }
 .cd-result-tag.is-cancel { --c: #64748b; }
 .cd-result-note {
   margin-top: 8px;

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { UserCheck } from 'lucide-react';
 import { RESULT_CHOICES, type ResultChoice } from '../../utils/result';
 import './ResultMenu.css';
 
@@ -11,6 +12,8 @@ interface Props {
   /** 今の結果（空は未対応） */
   current: string;
   onSelect: (choice: ResultChoice) => Promise<void>;
+  /** 管理者がまだ確認していない完了・NG のとき: 「確認する」を一番上に出す（押すとオレンジ → 緑・赤） */
+  onCheck?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -19,7 +22,7 @@ const LEAVE_MARGIN = 16;
 /** ボタンのある側に残す幅（px）。ボタン（高さ 28px）＋すき間ぶん */
 const BUTTON_REACH = 44;
 
-export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onClose }) => {
+export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onCheck, onClose }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,6 +80,27 @@ export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onClose }) 
       onMouseDown={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
     >
+      {onCheck && (
+        <button
+          type="button"
+          role="menuitem"
+          className="rm-option rm-check"
+          disabled={busy}
+          title="中身を見たら押す（管理者確認）"
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onCheck();
+              onClose();
+            } catch {
+              setBusy(false);
+            }
+          }}
+        >
+          <UserCheck size={12} />
+          確認する
+        </button>
+      )}
       {RESULT_CHOICES.map(o => {
         const isCurrent = o.value === now;
         return (
