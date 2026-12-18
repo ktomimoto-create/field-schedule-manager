@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import type { Schedule, Staff } from '../types';
 import { jstHm, type FeEvent } from './feEvents';
 import type { LatLng } from './geocode';
-import { isNearSite, isSameSite, sameBuilding, travelLeg, travelModeOf, useBranchBase, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
-import { branchOfPref, prefNameOfPlace, type BranchId } from './branchArea';
+import { homeBranchIdOf, isNearSite, isSameSite, sameBuilding, travelLeg, travelModeOf, useBranchBase, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
+import { branchesOfPref, pickBranch, prefNameOfPlace, type BranchId } from './branchArea';
 import { usePlaceLabel } from './usePlaceLabel';
 import { hmToMin, parseTimeSlot } from './scheduleDisplay';
 import { useFunnaviReservations, usesVehicle, type FunnaviReservation } from './vehicleUsers';
@@ -353,8 +353,15 @@ export const planPersonDay = (name: string, member: Staff | undefined, items: Sc
   const departRec = shiftEv ? hmToMin(jstHm(shiftEv.occurred_at)) ?? undefined : undefined;
   // 出発地: 出動を押した場所。記録が無ければ、1 件目の訪問先の県を受け持つ拠点（仙台支店・大阪支店など。utils/branchArea）から。
   //   県が分からなければ、今までどおりその人の拠点（既定は岩本町、北新横浜の人もいる）から
-  const firstPref = items.filter(x => !isInOffice(x)).map(x => ctx.prefOf?.(x) ?? '').find(Boolean) ?? '';
-  const areaBranch = firstPref ? branchOfPref(firstPref) : null;
+  //   2 つ以上の拠点が受け持つ県（静岡）は、その人の拠点が入っていればその人の拠点、入っていなければ訪問先に近い拠点
+  const firstVisit = items.find(x => !isInOffice(x) && !!ctx.prefOf?.(x));
+  const firstPref = firstVisit ? ctx.prefOf?.(firstVisit) ?? '' : '';
+  const ownBranch: BranchId = member?.branch === 'osaka' ? 'osaka' : homeBranchIdOf(name);
+  const firstPos = firstVisit ? ctx.sitePos[(firstVisit.unit_number || '').trim()] ?? null : null;
+  const areaBranch = pickBranch(branchesOfPref(firstPref), ownBranch, b => {
+    const p = ctx.branchPos?.(b.id) ?? null;
+    return p && firstPos ? travelLeg(p, firstPos, 'car').min : null;
+  });
   const areaPos = areaBranch ? ctx.branchPos?.(areaBranch.id) ?? null : null;
   const shiftPos = shiftEv?.lat != null && shiftEv?.lng != null ? { lat: shiftEv.lat, lng: shiftEv.lng } : null;
   const base: LatLng | null = shiftPos ?? areaPos ?? ctx.homeBase(name);

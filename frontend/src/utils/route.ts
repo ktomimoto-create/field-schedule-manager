@@ -99,6 +99,12 @@ const HOME_BASE_BY_SURNAME: Record<string, string> = {
   高橋: '神奈川県横浜市港北区北新横浜1丁目4-7',
 };
 /** 担当の名前 → 出動する拠点の位置（分かるまで null） */
+/** その人の拠点（北新横浜の人は横浜支店、それ以外は東京本社）。大阪の人は呼ぶ側で大阪支店にする */
+export const homeBranchIdOf = (staffName: string): BranchId => {
+  const surname = staffName.trim().split(/\s+/)[0];
+  return HOME_BASE_BY_SURNAME[surname] ? 'yokohama' : 'honsha';
+};
+
 export const useHomeBase = (): ((staffName: string) => LatLng | null) => {
   const [pos, setPos] = useState<Record<string, LatLng | null>>({});
   useEffect(() => {

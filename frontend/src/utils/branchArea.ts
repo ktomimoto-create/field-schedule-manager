@@ -6,7 +6,8 @@ import { prefFullName } from './placeTone';
 // （2026-12-18 上田さん「フルタイムシステムの拠点からにして（大阪は大阪支店、仙台は仙台支店）」
 //   「日本地図で県別の支店対応範囲を決めたい。その枠の中ではその拠点から出る」）。
 // 住所は https://www.fts.co.jp/corporate/profile/ の事業所一覧（2026-12-18 確認）。
-// 受け持ちは仮の案。決め直すときは PREF_BRANCH だけを変える（モック: fc-ops out/mock/拠点の受け持ち範囲_モック.html）
+// 受け持ちは 2026-12-18 に上田さんがモック（fc-ops out/mock/拠点の受け持ち範囲_モック.html）で決めたもの。決め直すときは PREF_BRANCH だけを変える。
+// 2 つ以上の拠点が受け持つ県（静岡＝東京本社と横浜支店）は、その人の拠点が入っていればその人の拠点、入っていなければ訪問先に近い拠点から出る
 
 export type BranchId = 'sapporo' | 'sendai' | 'honsha' | 'yokohama' | 'nagoya' | 'osaka' | 'hiroshima' | 'fukuoka' | 'okinawa';
 
@@ -31,13 +32,14 @@ export const BRANCH_OFFICES: BranchOffice[] = [
   { id: 'okinawa', name: '沖縄営業所', address: '〒902-0076 沖縄県那覇市与儀368-16', geocode: '沖縄県那覇市与儀368-16' },
 ];
 
-const g = (prefs: string[], id: BranchId) => prefs.map(p => [p, id] as const);
-/** 県（正式名）→ 受け持つ拠点（仮の案） */
-export const PREF_BRANCH: Record<string, BranchId> = Object.fromEntries([
+const g = (prefs: string[], ...ids: BranchId[]) => prefs.map(p => [p, ids] as const);
+/** 県（正式名）→ 受け持つ拠点（1 つ以上） */
+export const PREF_BRANCH: Record<string, BranchId[]> = Object.fromEntries([
   ...g(['北海道'], 'sapporo'),
   ...g(['青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県'], 'sendai'),
   ...g(['東京都', '埼玉県', '千葉県', '茨城県', '栃木県', '群馬県', '山梨県', '長野県', '新潟県'], 'honsha'),
-  ...g(['神奈川県', '静岡県'], 'yokohama'),
+  ...g(['神奈川県'], 'yokohama'),
+  ...g(['静岡県'], 'honsha', 'yokohama'),
   ...g(['愛知県', '岐阜県', '三重県', '富山県', '石川県', '福井県'], 'nagoya'),
   ...g(['大阪府', '京都府', '兵庫県', '奈良県', '和歌山県', '滋賀県', '徳島県', '香川県'], 'osaka'),
   ...g(['広島県', '岡山県', '山口県', '鳥取県', '島根県', '愛媛県', '高知県'], 'hiroshima'),
@@ -53,11 +55,28 @@ export const prefNameOfPlace = (p: PlaceTone | null | undefined): string => {
   return prefFullName(label);
 };
 
-/** 県（正式名でも「福島」「23」でもよい）→ 受け持つ拠点。決まっていなければ null */
-export const branchOfPref = (prefRaw: string): BranchOffice | null => {
+/** 県（正式名でも「福島」「23」でもよい）→ 受け持つ拠点（1 つ以上）。決まっていなければ空 */
+export const branchesOfPref = (prefRaw: string): BranchOffice[] => {
   const t = (prefRaw || '').trim();
-  if (!t) return null;
+  if (!t) return [];
   const name = t === '23' || t === '23区' || t.includes('都下') ? '東京都' : prefFullName(t);
-  const id = PREF_BRANCH[name];
-  return id ? BRANCH_OFFICES.find(b => b.id === id) ?? null : null;
+  return (PREF_BRANCH[name] ?? []).map(id => BRANCH_OFFICES.find(b => b.id === id)).filter((b): b is BranchOffice => !!b);
+};
+
+/** 受け持つ拠点から 1 つ選ぶ: 1 つならそれ。2 つ以上なら、その人の拠点が入っていればその人の拠点、
+ *  入っていなければ distanceOf（訪問先までの近さ。分からなければ null）がいちばん小さい拠点、どれも分からなければ先頭 */
+export const pickBranch = (cands: BranchOffice[], own: BranchId | null, distanceOf: (b: BranchOffice) => number | null): BranchOffice | null => {
+  if (cands.length <= 1) return cands[0] ?? null;
+  const mine = own ? cands.find(b => b.id === own) : undefined;
+  if (mine) return mine;
+  let best: BranchOffice | null = null;
+  let bestD = Infinity;
+  for (const b of cands) {
+    const d = distanceOf(b);
+    if (d != null && d < bestD) {
+      best = b;
+      bestD = d;
+    }
+  }
+  return best ?? cands[0];
 };
