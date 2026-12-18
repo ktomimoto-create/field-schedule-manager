@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 // supabaseClient は import しただけで接続を作るので、テストでは差し替える
 vi.mock('../supabaseClient', () => ({ supabase: { auth: { getSession: vi.fn() } } }))
 
-import { applyLrtOrders, lrtFetchRange, toLrtOrders, toLrtSchedules, LRT_DEFAULT_SORT_ORDER, type LrtExternalSchedule } from './lrtSchedules'
+import { applyLrtOrders, lrtDoneKeyOf, lrtDoneProbe, lrtFetchRange, toLrtOrders, toLrtSchedules, LRT_DEFAULT_SORT_ORDER, type LrtExternalSchedule } from './lrtSchedules'
 import { isLrtSchedule } from '../types'
 import { makeStaff } from '../test/factories'
 
@@ -115,5 +115,41 @@ describe('LRT の予定の並び順', () => {
     const next = applyLrtOrders(items, [{ projectId: 'p-1', date: '2026-12-16', email: 'SATO@fts.co.jp', sortOrder: 0 }])
     expect(next[0].sortOrder).toBe(0)
     expect(next[1]).toBe(items[1])
+  })
+})
+
+describe('LRT の完了時刻（Waypoint が「まだ」→「完了」を見た時刻）', () => {
+  const staff = [makeStaff({ id: 10, name: '佐藤 太郎', email: 'Sato@fts.co.jp' })]
+  const done = (o: Partial<LrtExternalSchedule> = {}) => item({ tasks: [{ label: '開口確認', status: 'done' }], ...o })
+
+  it('キーは projectId・日付・メール（小文字）', () => {
+    expect(lrtDoneKeyOf(item({ email: 'Sato@FTS.co.jp ' }))).toBe('p-1|2026-12-16|sato@fts.co.jp')
+  })
+
+  it('見張るのは昨日と今日の予定だけ。全部 done なら done、それ以外は open に分ける', () => {
+    const probe = lrtDoneProbe(
+      [
+        item({ projectId: 'a', date: '2026-12-18' }),
+        done({ projectId: 'b', date: '2026-12-18' }),
+        done({ projectId: 'c', date: '2026-12-17' }),
+        item({ projectId: 'd', date: '2026-12-16' }),
+        item({ projectId: 'e', date: '2026-12-19' }),
+        item({ projectId: 'f', date: '2026-12-18', tasks: [{ label: 'x', status: 'done' }, { label: 'y', status: 'pending' }] }),
+      ],
+      '2026-12-18',
+    )
+    expect(probe.open).toEqual(['a|2026-12-18|sato@fts.co.jp', 'f|2026-12-18|sato@fts.co.jp'])
+    expect(probe.done).toEqual(['b|2026-12-18|sato@fts.co.jp', 'c|2026-12-17|sato@fts.co.jp'])
+  })
+
+  it('完了時刻があれば completed_at に日本時間で入れる（無ければ空のまま）', () => {
+    const [a, b] = toLrtSchedules(
+      [done({ projectId: 'a' }), done({ projectId: 'b' })],
+      staff,
+      { 'a|2026-12-16|sato@fts.co.jp': '2026-12-16T02:05:00Z' },
+    )
+    expect(a.result).toBe('完了')
+    expect(a.completed_at).toBe('11:05')
+    expect(b.completed_at ?? null).toBeNull()
   })
 })

@@ -2057,3 +2057,16 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
   2. Waypoint の DB で `sql/sche_role_sync.sql` を流し、`select public.fsm_new_em_sche_token();` のハッシュを上田さんに渡す（富本さん）。
   3. 共有 Supabase で `select public.fsm_register_sche_role_token('<ハッシュ>', 'Waypoint');`（上田さん）。
   4. Waypoint の DB で `select public.fsm_push_all_sche_roles();` を 1 回流し、`net._http_response` で 200 が返っているか見る（富本さん）。
+
+
+## 41. LRT の予定の完了時刻（2026-12-18）
+- LRT の API（`/api/external/schedules`）は作業の状態（done など）だけを返し、完了した時刻を返さない。そのため表・カードの LRT の完了に時刻が出なかった。
+- Waypoint が LRT の予定を「まだ」→「完了」と見た時刻を、完了時刻にする（上田さんの案）。
+  - 画面は LRT の予定を 5 分ごとに読み直す。そのたびに昨日・今日の LRT の予定を「まだ」と「完了」に分けて `fsm_lrt_done_times(p_open, p_done)` に渡す（`sql/lrt_done_times.sql`）。
+  - DB は「まだ」を見た予定に `seen_open_at` を残し、「まだ」を見たことがある予定が「完了」になったのを最初に見た時刻を `done_at` にする。あとから見直しても変えない。
+  - 「まだ」を一度も見ていない完了（過去の分、だれも画面を開いていない間に始まって終わった分）には時刻を付けない（うその時刻を付けない）。
+  - 完了がまだに戻ったら `done_at` を消し、また完了になったらその時刻にする。
+- だれかが画面を開いていれば、完了してから最大 5 分ほど遅れた時刻になる。
+- 時刻は LRT の予定の `completed_at`（日本時間の H:MM）に入れる。表の結果の下の時刻・終わった順の並び（第 39 章の orderFinishedFirst）にも効く。
+- キーは `projectId|日付|メール（小文字）`（`lrtDoneKeyOf`）。表 `lrt_done_times` はだれも直接読み書きできず、関数はログインした人だけが呼べる。1 回に渡せるキーは 500 件・1 件 300 文字まで。
+- SQL を流す前は、関数が無いので完了時刻を出さないだけで、ほかは今までどおり動く。

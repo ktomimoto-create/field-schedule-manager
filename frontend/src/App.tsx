@@ -25,7 +25,8 @@ import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
-import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
+import { todayJst } from './utils/timeline/dates';
+import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -82,8 +83,10 @@ function App() {
 
   // LRT（工事進行管理）から読み込んだ予定（表示専用。DB・お試しモードの保存には混ぜない）
   const [lrtRaw, setLrtRaw] = useState<LrtExternalSchedule[]>([]);
+  // LRT の完了時刻（key → ISO）。sql/lrt_done_times.sql
+  const [lrtDoneTimes, setLrtDoneTimes] = useState<Record<string, string>>({});
   const [lrtError, setLrtError] = useState<string | null>(null);
-  const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff), [lrtRaw, staff]);
+  const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff, lrtDoneTimes), [lrtRaw, staff, lrtDoneTimes]);
 
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
   // 県別が空の予定は、号機の物件マスタの住所 → エリアの順に県別を入れて表示する（DB は書き換えない）
@@ -473,6 +476,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           if (cancelled) return;
           setLrtRaw(items);
           setLrtError(null);
+          // 完了時刻（SQL を流す前・失敗しても予定はそのまま出す）
+          syncLrtDoneTimes(items, todayJst())
+            .then(times => { if (!cancelled) setLrtDoneTimes(times); })
+            .catch((e: unknown) => console.warn('[LRT 完了時刻]', e));
         })
         .catch((e: unknown) => {
           if (cancelled) return;
