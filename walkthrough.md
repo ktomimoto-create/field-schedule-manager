@@ -1630,3 +1630,12 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
   - `utils/staffBranch.ts` の `opensInOsaka`: 名簿の拠点が西なら大阪。名簿に当たらなくても `OSAKA_DEFAULT_EMAILS` にあれば大阪。App.tsx のログイン時の既定はこれで決める（選んだことがある人は、その選択のまま）。
   - エンジ名簿に部署が無い大阪info（o_info）を `OSAKA_DEFAULT_EMAILS` に足した。
 - 検証: `staffBranch.test.ts` に 4 件足し、先に落ちることを確かめた。`tsc -b` 0 件、vitest 59 ファイル 362 件すべて成功、vite build 成功。
+
+## 2026-12-18: マスタ管理で、開発者がスタッフの最終ログインを見られるようにする
+- 依頼（上田さん）: 開発者はマスタ管理で最終ログインが分かるようにしたい。
+- 対応:
+  - `sql/last_login.sql`: `fsm_staff_last_logins()`。auth.users のメールと last_sign_in_at を返す読み取り専用の関数。開発者だけ（`fsm_sche_push_allowed()` で判定）。
+  - `utils/lastLogin.ts`: 今日／昨日／M/D／YYYY/M/D の出し方と、メールでの突き合わせ。
+  - `MasterManagementView.tsx`: 「アクセス権限」の右に「最終ログイン」の列。関数が無いときは「—」。
+- 検証: `scripts/sheet-sync/test/last-login.test.mjs` 5 件（開発者は読める・予定管理者と anon とメールの無いログインは 42501・SQL Editor は読める・anon に実行権限なし）、`lastLogin.test.ts` 7 件。`tsc -b` 0 件、vitest 61 ファイル 369 件、sheet-sync 50 件、vite build 成功。
+- 本番: `sql/last_login.sql` を Waypoint の SQL Editor で流す必要がある（富本さん）。

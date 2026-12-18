@@ -9,6 +9,7 @@ import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
 import { compareStaffByCode } from '../utils/laneOrder';
+import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -54,6 +55,23 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   const [editTypeName, setEditTypeName] = useState('');
 
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // 最終ログイン（開発者だけ。sql/last_login.sql の fsm_staff_last_logins が無い・呼べないときは null）
+  const [lastLogins, setLastLogins] = useState<Map<string, string | null> | null>(null);
+  useEffect(() => {
+    if (currentUserRole !== 'developer' || activeSubTab !== 'staff') return;
+    let alive = true;
+    supabase.rpc('fsm_staff_last_logins').then(({ data, error }) => {
+      if (!alive) return;
+      if (error || !Array.isArray(data)) {
+        if (error) console.warn('最終ログインを読めませんでした', error.message);
+        setLastLogins(null);
+        return;
+      }
+      setLastLogins(lastLoginMap(data as LastLoginRow[]));
+    });
+    return () => { alive = false; };
+  }, [currentUserRole, activeSubTab]);
 
   if (currentUserRole !== 'developer') {
     return (
@@ -766,6 +784,12 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th style={{ width: '110px' }}>社員番号</th>
                     <th style={{ width: '140px' }}>デフォルトコース</th>
                     <th style={{ width: '120px' }}>アクセス権限</th>
+                    <th
+                      style={{ width: '120px', textAlign: 'center' }}
+                      title={lastLogins ? 'Waypoint に最後にログインした日時（日本時間）' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
+                    >
+                      最終ログイン
+                    </th>
                     <th style={{ width: '100px' }}>状態</th>
                     <th style={{ width: '110px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '150px', textAlign: 'center' }}>アクション</th>
@@ -893,6 +917,23 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                           ) : (
                             <span className="text-muted">一般</span>
                           )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          {(() => {
+                            if (!lastLogins) return <span className="text-muted">—</span>;
+                            const at = lastLoginOf(lastLogins, st.email);
+                            const label = formatLastLogin(at);
+                            if (!label) return <span className="text-muted" title={lastLoginTitle(null)}>なし</span>;
+                            return (
+                              <span className="master-last-login" title={lastLoginTitle(at)}>
+                                {label.split(' ').map((part, i) => (
+                                  <span key={i} className={/^[\d/:]+$/.test(part) ? 'master-num' : undefined}>
+                                    {i > 0 ? ' ' : ''}{part}
+                                  </span>
+                                ))}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td>
                           {isEditing ? (
