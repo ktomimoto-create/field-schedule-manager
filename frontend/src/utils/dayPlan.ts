@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import { resolveStaffBranch, type Schedule, type Staff } from '../types';
 import { jstHm, type FeEvent } from './feEvents';
 import type { LatLng } from './geocode';
-import { isNearSite, isSameSite, sameBuilding, travelLeg, travelModeOf, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
+import { homeBranchIdOf, isNearSite, isSameSite, sameBuilding, travelLeg, travelModeOf, useBranchBase, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
+import { branchesOfPref, pickBranch, prefNameOfPlace, type BranchId } from './branchArea';
+import { usePlaceLabel } from './usePlaceLabel';
 import { hmToMin, parseTimeSlot } from './scheduleDisplay';
 import { useFunnaviReservations, usesVehicle, type FunnaviReservation } from './vehicleUsers';
 import { transportOf, useVehicleDay, type VehicleUse } from './vehicleDay';
@@ -310,6 +312,10 @@ export interface DayPlanContext {
   reservations: FunnaviReservation[] | null;
   /** 名簿の苗字（予約の名前から人を当てるのに使う） */
   knownSurnames: string[];
+  /** 訪問先の県の正式名（場所のバッジと同じく、県別が空なら物件マスタの住所から）。分からなければ空 */
+  prefOf?: (s: Schedule) => string;
+  /** 拠点（支店）の位置 */
+  branchPos?: (id: BranchId) => LatLng | null;
   /** 共有 Supabase の fsm_vehicle_day（その日の車・バイクの使い方）。読めなければ null・無し（今までどおり reservations で決める） */
   vehicleUses?: VehicleUse[] | null;
 }
@@ -320,11 +326,22 @@ export const useDayPlanContext = (schedules: Schedule[], staff: Staff[], date: s
   const reservations = useFunnaviReservations(date);
   const vehicleUses = useVehicleDay(date, staff);
   const knownSurnames = useMemo(() => staff.map(st => st.name.trim().split(/\s+/)[0]).filter(n => n.length >= 1), [staff]);
-  return useMemo(() => ({ date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses }), [date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses]);
+  const placeOf = usePlaceLabel(schedules);
+  const branchPos = useBranchBase();
+  // 場所のバッジは物件マスタの住所が届くたびに変わるので、そのときだけ作り直す
+  const prefKey = schedules.map(s => `${s.id}:${prefNameOfPlace(placeOf(s))}`).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const prefOf = useMemo(() => (s: Schedule) => prefNameOfPlace(placeOf(s)), [prefKey]);
+  return useMemo(
+    () => ({ date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses, prefOf, branchPos }),
+    [date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses, prefOf, branchPos]
+  );
 };
 
 export interface PersonDayPlan extends DayPlan {
   base: LatLng | null;
+  /** 出る場所の名前（「仙台支店」など。出動の記録の場所・拠点が分からないときは空） */
+  baseName: string;
   posOf: (s: Schedule) => LatLng | null;
   mode: TravelMode;
   departRec: number | undefined;
@@ -339,13 +356,26 @@ export const planPersonDay = (name: string, member: Staff | undefined, items: Sc
         .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))[0]
     : undefined;
   const departRec = shiftEv ? hmToMin(jstHm(shiftEv.occurred_at)) ?? undefined : undefined;
-  // 出発地: 出動を押した場所。記録が無ければその人の拠点（既定は岩本町、北新横浜の人もいる）から
-  const base: LatLng | null = shiftEv?.lat != null && shiftEv?.lng != null ? { lat: shiftEv.lat, lng: shiftEv.lng } : ctx.homeBase(name);
+  // 出発地: 出動を押した場所。記録が無ければ、1 件目の訪問先の県を受け持つ拠点（仙台支店・大阪支店など。utils/branchArea）から。
+  //   県が分からなければ、今までどおりその人の拠点（既定は岩本町、北新横浜の人もいる）から
+  //   2 つ以上の拠点が受け持つ県（静岡）は、その人の拠点が入っていればその人の拠点、入っていなければ訪問先に近い拠点
+  const firstVisit = items.find(x => !isInOffice(x) && !!ctx.prefOf?.(x));
+  const firstPref = firstVisit ? ctx.prefOf?.(firstVisit) ?? '' : '';
+  const ownBranch: BranchId = member && resolveStaffBranch(member) === 'osaka' ? 'osaka' : homeBranchIdOf(name);
+  const firstPos = firstVisit ? ctx.sitePos[(firstVisit.unit_number || '').trim()] ?? null : null;
+  const areaBranch = pickBranch(branchesOfPref(firstPref), ownBranch, b => {
+    const p = ctx.branchPos?.(b.id) ?? null;
+    return p && firstPos ? travelLeg(p, firstPos, 'car').min : null;
+  });
+  const areaPos = areaBranch ? ctx.branchPos?.(areaBranch.id) ?? null : null;
+  const shiftPos = shiftEv?.lat != null && shiftEv?.lng != null ? { lat: shiftEv.lat, lng: shiftEv.lng } : null;
+  const base: LatLng | null = shiftPos ?? areaPos ?? ctx.homeBase(name);
+  const baseName = shiftPos ? '出動を押した場所' : areaPos && areaBranch ? areaBranch.name : '';
   // 物件名・号機の無い予定は社内（拠点にいる）。1 件目なら移動なし、現場からなら拠点まで移動する
   const posOf = (x: Schedule) => (isInOffice(x) ? base : ctx.sitePos[(x.unit_number || '').trim()] ?? null);
   // 移動の手段: 車両の基本利用者（または交通手段が車）なら車、それ以外は電車・徒歩
   // Fun-navi の車・専用車・専用バイクが分かれば（東京の人）それで決め、分からなければ今までどおり
   const fromFunnavi = member && resolveStaffBranch(member) === 'tokyo' ? transportOf(name, ctx.vehicleUses ?? null, ctx.date, todayJst()) : null;
   const mode = travelModeOf(items, fromFunnavi ? fromFunnavi.kind !== 'train' : usesVehicle(name, ctx.reservations, ctx.knownSurnames));
-  return { ...planStaffDay({ items, posOf, base, mode, departRec, atBase: isInOffice }), base, posOf, mode, departRec };
+  return { ...planStaffDay({ items, posOf, base, mode, departRec, atBase: isInOffice }), base, baseName, posOf, mode, departRec };
 };
