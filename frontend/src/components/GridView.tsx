@@ -7,7 +7,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -15,14 +15,16 @@ import { StaffTimelineBoard } from './StaffTimelineBoard';
 import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
-import { progressOf, type Progress } from '../utils/scheduleDisplay';
+import { type Progress } from '../utils/scheduleDisplay';
+import { rowToneClass } from '../utils/rowTone';
+import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
 import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
-import { adminCheckTime, countUnchecked, needsAdminCheck } from '../utils/adminCheck';
+import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
@@ -76,7 +78,7 @@ interface GridViewProps {
   schedules: Schedule[];
   staff: Staff[];
   workTypes?: WorkType[];
-  onOpenAddModal: (date: string) => void;
+  onOpenAddModal: (date: string, prefill?: { staffName?: string; targetTime?: string }) => void;
   onOpenEditModal: (schedule: Schedule) => void;
   onSave: (scheduleData: Partial<Schedule>) => Promise<void>;
   onDelete?: (id: number) => Promise<void>;
@@ -95,6 +97,8 @@ interface GridViewProps {
   onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string, notesValue?: string) => Promise<void>;
   /** 管理者確認（完了・NG の予定を管理者が見て「確認した」にする。false で取り消し） */
   onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
+  /** まとめて管理者確認をする（未確認の完了・NG を一度に） */
+  onAdminCheckMany?: (scheduleIds: (number | string)[]) => Promise<void>;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -120,6 +124,7 @@ export const GridView: React.FC<GridViewProps> = ({
   onViewDateChange,
   onUpdateResult,
   onAdminCheck,
+  onAdminCheckMany,
   onReorder,
   onSetProgress,
   loadStatusHistory,
@@ -261,6 +266,9 @@ export const GridView: React.FC<GridViewProps> = ({
   const [filterStatus, setFilterStatus] = useState<string>('all');
   // 区分（FTS・委託・未定）の絞り込み。組み合わせは 1 つのプルダウンから選ぶ（バッジを増やさない）
   const [filterDivision, setFilterDivision] = useState<string>('all');
+  // カード表示・ガント（時間軸）の区分は表とは別に持ち、最初は FTS だけ
+  // （2026-12-18 上田さん「ガントはデフォルトFTSのみでOK」「カード表示もFTSデフォルトでOK」）。カードとガントは同じ値を使う
+  const [boardDivision, setBoardDivision] = useState<string>('fts');
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
   // 表示の切替: カード一覧（既定）/ 時間軸 / 表
@@ -285,6 +293,10 @@ export const GridView: React.FC<GridViewProps> = ({
   // 時間軸は予定管理者だけ。作業者には出さない（時刻の位置に置かれると縛られているように感じるため）
   const canTimeAxis = canManageSchedules(currentUserRole);
   const showTimeAxis = canTimeAxis && cardTimeAxis;
+  // カード・ガント（表以外）を出しているか。区分の絞り込みは表とは別の値を使う
+  const isBoard = viewMode !== 'table';
+  const activeDivision = isBoard ? boardDivision : filterDivision;
+  const setActiveDivision = isBoard ? setBoardDivision : setFilterDivision;
 
   // 切り替えは流れるように: 同じ予定のカードを、前の位置・幅から新しい位置・幅へ滑らせる（FLIP）。
   // 行・見出し・カードの大きさは両方の表示でそろえてあるので、動くのはカードの位置だけになる
@@ -359,11 +371,47 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
-  const uncheckedCount = countUnchecked(daySchedules, today);
-  const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
+  const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
+  const [uncheckedFilter, setUncheckedFilter] = useState<'' | '完了' | 'NG'>('');
   useEffect(() => {
-    if (uncheckedCount === 0) setOnlyUnchecked(false);
-  }, [uncheckedCount]);
+    if (uncheckedFilter === '完了' && uncheckedDone.length === 0) setUncheckedFilter('');
+    if (uncheckedFilter === 'NG' && uncheckedNg.length === 0) setUncheckedFilter('');
+  }, [uncheckedFilter, uncheckedDone.length, uncheckedNg.length]);
+  const [bulkChecking, setBulkChecking] = useState(false);
+  // 未確認の完了（または NG）をまとめて確認する。中身を確認のポップで見せてから
+  const handleBulkCheck = async (kind: '完了' | 'NG') => {
+    if (!onAdminCheckMany || bulkChecking) return;
+    const targets = kind === '完了' ? uncheckedDone : uncheckedNg;
+    if (targets.length === 0) return;
+    const shown = targets.slice(0, 8);
+    const ok = await confirm({
+      title: `${kind} ${targets.length} 件をまとめて確認しますか？`,
+      body: (
+        <div className="bulk-check-body">
+          <ul className="bulk-check-list">
+            {shown.map(t => (
+              <li key={t.id}>
+                <span className="bulk-check-name">{t.property_name || '（物件名なし）'}</span>
+                <span className="bulk-check-staff">{getShortName(t.staff_name || '')}</span>
+              </li>
+            ))}
+          </ul>
+          {targets.length > shown.length && <div className="bulk-check-more">ほか {targets.length - shown.length} 件</div>}
+          <div className="bulk-check-note">{selectedDate.replace(/-/g, '/')} の分だけです。確認した人と時刻が付き、行の色が{kind === '完了' ? '緑' : '赤'}に変わります。</div>
+        </div>
+      ),
+      confirmLabel: 'まとめて確認',
+    });
+    if (!ok) return;
+    setBulkChecking(true);
+    try {
+      await onAdminCheckMany(targets.map(t => t.id));
+      if (uncheckedFilter === kind) setUncheckedFilter('');
+    } finally {
+      setBulkChecking(false);
+    }
+  };
 
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
@@ -417,10 +465,10 @@ export const GridView: React.FC<GridViewProps> = ({
     if (filterStatus !== 'all' && s.status !== filterStatus) {
       return false;
     }
-    if (!matchesDivisionFilter(s, filterDivision)) {
+    if (!matchesDivisionFilter(s, activeDivision)) {
       return false;
     }
-    if (onlyUnchecked && !needsAdminCheck(s, today)) {
+    if (uncheckedFilter && !(needsAdminCheck(s, today) && (s.result || '').trim() === uncheckedFilter)) {
       return false;
     }
     // 同行でコース番号が振られていない人は別途の行追加は不要（除外）
@@ -534,6 +582,11 @@ export const GridView: React.FC<GridViewProps> = ({
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
+  // 人の列・行から、その人（と時刻）を入れた新規予定を開く
+  const addForStaff = (staffName: string, targetTime?: string) => {
+    onOpenAddModal(selectedDate, { staffName, targetTime });
+  };
+
   const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
     const c = resultChange(schedule, choice, nowHmJst());
     try {
@@ -1055,17 +1108,37 @@ export const GridView: React.FC<GridViewProps> = ({
                 <Handshake size={16} />
               </button>
             </div>
-            {canManageSchedules(currentUserRole) && onAdminCheck && uncheckedCount > 0 && (
-              <button
-                type="button"
-                className={`admin-unchecked-badge${onlyUnchecked ? ' active' : ''}`}
-                onClick={() => setOnlyUnchecked(v => !v)}
-                aria-pressed={onlyUnchecked}
-                title={onlyUnchecked ? '押すとすべての予定に戻す' : '押すと管理者が未確認の予定だけを出す'}
-              >
-                <span className="admin-unchecked-title">管理者 未確認</span>
-                <span className="admin-unchecked-number">{uncheckedCount}</span>
-              </button>
+            {canManageSchedules(currentUserRole) && onAdminCheck && (uncheckedDone.length > 0 || uncheckedNg.length > 0) && (
+              <div className="admin-unchecked" role="group" aria-label="管理者 未確認">
+                <span className="admin-unchecked-title">管理者<br />未確認</span>
+                {([['完了', uncheckedDone.length], ['NG', uncheckedNg.length]] as const).map(([kind, n]) => (
+                  <span key={kind} className={`admin-unchecked-seg${kind === 'NG' ? ' is-ng' : ''}${n === 0 ? ' is-zero' : ''}`}>
+                    <button
+                      type="button"
+                      className={`admin-unchecked-filter${uncheckedFilter === kind ? ' active' : ''}`}
+                      onClick={() => setUncheckedFilter(v => (v === kind ? '' : kind))}
+                      aria-pressed={uncheckedFilter === kind}
+                      disabled={n === 0}
+                      title={uncheckedFilter === kind ? '押すとすべての予定に戻す' : `押すと未確認の${kind}だけを出す`}
+                    >
+                      <span className="admin-unchecked-kind">{kind}</span>
+                      <span className="admin-unchecked-number">{n}</span>
+                    </button>
+                    {onAdminCheckMany && n > 0 && (
+                      <button
+                        type="button"
+                        className="admin-bulk-btn"
+                        onClick={() => void handleBulkCheck(kind)}
+                        disabled={bulkChecking}
+                        title={`未確認の${kind} ${n} 件をまとめて確認`}
+                        aria-label={`未確認の${kind} ${n} 件をまとめて確認`}
+                      >
+                        <CheckCheck size={16} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -1112,8 +1185,8 @@ export const GridView: React.FC<GridViewProps> = ({
             <div className="filter-item">
               <Select
                 className="form-control filter-select"
-                value={filterDivision}
-                onChange={setFilterDivision}
+                value={activeDivision}
+                onChange={setActiveDivision}
                 options={DIVISION_FILTER_OPTIONS}
                 aria-label="区分で絞り込み"
               />
@@ -1298,6 +1371,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
+                onAddForStaff={isAdmin ? addForStaff : undefined}
               />
             </div>
           ) : (
@@ -1314,6 +1388,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
+                onAddForStaff={isAdmin ? addForStaff : undefined}
               />
             </div>
           )}
@@ -1410,15 +1485,41 @@ export const GridView: React.FC<GridViewProps> = ({
             ) : (
               sortedSchedules.map((schedule, rowIndex) => {
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
-                // 行の色: 完了＝緑、対応中＝黄（結果の「完了」と同じ色の付け方。文字は薄くしない）
-                const rowProgress = progressOf(schedule, feEvents);
+                // 行の色: 完了＝緑、作業中＝黄、移動中＝青（動態マップと同じ色。文字は薄くしない）
+                const rowStage = stageOf(schedule, feEvents);
                 // キャンセル（結果がキャンセル、または予定がキャンセル）の行は灰色にして、物件名に取り消し線
                 const rowCancelled = schedule.status === 'cancelled' || (schedule.result || '').trim() === 'キャンセル';
                 // 結果のボタンの見た目。予定がキャンセルで結果が空のときも「キャンセル」と出す（灰色の行に「未対応」と出て紛らわしいため）
                 const shownResult = schedule.status === 'cancelled' && !(schedule.result || '').trim() ? 'キャンセル' : schedule.result;
+                // 結果がまだで、FE 画面で出発・到着が押されているときは、結果のボタンに「移動中」「作業中」と時刻を出す（2026-12-18 上田さん「表でも作業中とわかるように」）
+                const liveStage = !rowCancelled && ['', '作業中'].includes((schedule.result || '').trim()) && (rowStage === 'moving' || rowStage === 'working') ? rowStage : null;
+                const liveSince = liveStage ? stageSince(schedule, feEvents) : null;
 
                 const isAdmin = canManageSchedules(currentUserRole);
+                // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
+                // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
+                const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
                 const isLrt = isLrtSchedule(schedule);
+                // 同じ人の予定を追加する ＋（名前のすぐ右。行にカーソルを乗せたときだけ見える。予定管理者だけ）
+                const addSameName = isAdmin && !isLrt ? (staffMember?.name || schedule.staff_name || '') : '';
+                const addSameBtn = addSameName ? (
+                  <button
+                    type="button"
+                    className="grid-add-same"
+                    title={`${getShortName(addSameName)} さんの予定を追加`}
+                    aria-label={`${getShortName(addSameName)} さんの予定を追加`}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addForStaff(addSameName);
+                    }}
+                  >
+                    <Plus size={12} />
+                  </button>
+                ) : null;
+                // ＋の分（20px＋すき間 6px）は、長い名前の文字を小さくする計算から引く
+                const addSameSpace = addSameBtn ? 26 : 0;
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
@@ -1433,7 +1534,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowCancelled ? 'row-cancelled' : rowProgress === 'done' ? 'row-completed' : rowProgress === 'working' ? 'row-working' : ''} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}`}
                   >
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
@@ -1549,8 +1650,8 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-9`}
-                      className={getCellClassName(rowIndex, 9, '')}
-                      style={{ verticalAlign: 'middle' }}
+                      className={getCellClassName(rowIndex, 9, 'staff-add-cell')}
+                      style={{ verticalAlign: 'middle', position: 'relative' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 9)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}
                     >
@@ -1581,18 +1682,20 @@ export const GridView: React.FC<GridViewProps> = ({
                               {getShortName(staffMember.name).substring(0, 1)}
                             </div>
                           )}
-                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 46px) / ${[...getShortName(staffMember.name)].length}))` }}>
+                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
                             {getShortName(staffMember.name)}
                           </span>
+                          {addSameBtn}
                         </div>
                         </PersonHover>
                       ) : (
                         schedule.staff_name ? (
                           <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
-                          <div style={{ width: '100%', containerType: 'inline-size' }}>
-                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
+                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${18 + addSameSpace}px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
                               {getShortName(schedule.staff_name)}
                             </span>
+                            {addSameBtn}
                           </div>
                           </PersonHover>
                         ) : (
@@ -1666,47 +1769,51 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(shownResult)}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}${unchecked ? ' is-unchecked' : ''}${liveStage ? ` is-${liveStage}` : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             const r = e.currentTarget.getBoundingClientRect();
                             setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
                           }}
-                          title="押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）"
+                          title={unchecked ? '管理者が未確認（押して「確認する」を選ぶと緑になる）' : `${liveStage ? `${STAGE_TEXT[liveStage]}${liveSince ? `（${liveSince}〜）` : ''}。` : ''}押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）`}
                           aria-haspopup="menu"
                         >
-                          <span className="btn-result-label">
-                            {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
-                            {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
-                            {resultLabel(shownResult)}
-                          </span>
-                          {isResultClosed(schedule.result) && schedule.completed_at && (
-                            <span className="btn-result-time">{schedule.completed_at}</span>
+                          {liveStage ? (
+                            <>
+                              <span className="btn-result-label">
+                                {liveStage === 'moving' ? <Navigation size={12} /> : <Wrench size={12} />}
+                                {STAGE_TEXT[liveStage]}
+                              </span>
+                              {liveSince && <span className="btn-result-time">{liveSince}〜</span>}
+                            </>
+                          ) : (
+                            <>
+                              <span className="btn-result-label">
+                                {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                                {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
+                                {resultLabel(shownResult)}
+                              </span>
+                              {isResultClosed(schedule.result) && schedule.completed_at && (
+                                <span className="btn-result-time">{schedule.completed_at}</span>
+                              )}
+                            </>
                           )}
                         </button>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
-                          <span className={`status-badge-cell result-badge-${resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {resultLabel(shownResult)}
+                          <span className={`status-badge-cell result-badge-${liveStage ?? resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {liveStage ? STAGE_TEXT[liveStage] : resultLabel(shownResult)}
                           </span>
-                          {isResultClosed(schedule.result) && schedule.completed_at && (
-                            <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
+                          {liveStage ? (
+                            liveSince && <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{liveSince}〜</span>
+                          ) : (
+                            isResultClosed(schedule.result) && schedule.completed_at && (
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
+                            )
                           )}
                         </div>
                       )}
-                      {isAdmin && onAdminCheck && needsAdminCheck(schedule, today) ? (
-                        <button
-                          type="button"
-                          className="btn-admin-check"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onAdminCheck(schedule.id, true);
-                          }}
-                          title="中身を見たら押す（管理者確認）"
-                        >
-                          未確認
-                        </button>
-                      ) : isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
+                      {isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
                         // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
                         <span
                           className="admin-checked-label can-undo"
@@ -1767,6 +1874,15 @@ export const GridView: React.FC<GridViewProps> = ({
         <ResultMenu
           at={resultMenu.at}
           current={resultMenu.schedule.result || ''}
+          onCheck={
+            onAdminCheck && needsAdminCheck(resultMenu.schedule, today)
+              ? async () => {
+                  const target = resultMenu.schedule;
+                  setResultMenu(null);
+                  await onAdminCheck(target.id, true);
+                }
+              : undefined
+          }
           onSelect={async choice => {
             const target = resultMenu.schedule;
             setResultMenu(null);
@@ -1781,7 +1897,10 @@ export const GridView: React.FC<GridViewProps> = ({
               return;
             }
             // 失敗は onUpdateResult（App）がアラートで知らせる
-            await handleResultChoice(target, choice, notes).catch(() => {});
+            const saved = await handleResultChoice(target, choice, notes).then(() => true, () => false);
+            // 管理者が自分で完了・NG にしたときは、そのまま確認済みにする（緑・赤で通す）。
+            // 結果を変えると DB のトリガーが確認を消すので、結果を保存したあとに確認を書く
+            if (saved && onAdminCheck && (choice === '完了' || choice === 'NG')) await onAdminCheck(target.id, true).catch(() => {});
           }}
           onClose={() => setResultMenu(null)}
         />

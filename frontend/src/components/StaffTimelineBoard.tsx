@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, Footprints, Info, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
+import { CarFront, Footprints, Info, Lock, Plus, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { hmToMin, progressOf, statusMeta } from '../utils/scheduleDisplay';
@@ -7,8 +7,9 @@ import { jstHm, type FeEvent } from '../utils/feEvents';
 import { isCancelledSchedule } from '../utils/result';
 import { isOfficeWork } from '../utils/timeline/workTone';
 import { StaffAvatar } from './ScheduleCards';
-import { UNASSIGNED, VisitCardBody } from './StaffLaneBoard';
-import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { UNASSIGNED } from './StaffLaneBoard';
+import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { placeToneTitle } from '../utils/placeTone';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import type { Progress } from '../utils/scheduleDisplay';
 import { MOVE_BUFFER_MIN, planRoute, totalTravel, WORK_MIN, type LegKind, type TravelMode } from '../utils/route';
@@ -16,6 +17,7 @@ import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/
 import './StaffLaneBoard.css';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
+import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
 
 // 予定表の時間軸（カード表示を基にした形）: 1 人 1 行、左に担当、右に時間の軸。
 // 訪問カードを時刻の位置に置く。時間の指定が無い訪問は、出動から順番どおりに 1 件 60 分・移動（距離からの見込み＋10 分）で並べた「見込み」の位置（点線の枠）。
@@ -25,22 +27,42 @@ import { compareLanes } from '../utils/laneOrder';
 type LockInfo = { userEmail: string; userName: string; startedAt: number; sessionId?: string; mode?: string };
 
 /** 重ねたカードをずらす量（px）。3 枚目以降は同じ位置 */
-const STACK_SHIFT = 6;
+const STACK_SHIFT = 4;
 const STACK_MAX = 2;
 /** カードの下に、移動・待ちの見込み（点線）と実績（帯）を置く。重なりの有無で線の高さが変わらないように固定の位置 */
-/** 1 時間の幅（px）。訪問 1 件（60 分）のカードが、カード表示と同じ 210px（＋すき間 4px）になる幅。
- *  切り替えてもカードの大きさが変わらず、物件名もカード表示と同じだけ読める。画面に入らなければ横にスクロール */
-const HOUR_W = 214;
+/** 1 時間の幅（px）。ガントチャートのように 1 日を見渡せるよう、カード表示（210px）より狭くする。画面に入らなければ横にスクロール */
+const HOUR_W = 160;
 const PERSON_W = 150;
-const CARD_H = 86;
+/** 時刻の軸の左端の下限 */
+const AXIS_MIN = 6 * 60;
+/** カードは番号・号機・エリアの 1 行と物件名の 1 行だけの細長い形（2026-12-18 上田さん「ガントは番号、号機、物件名、エリアのみで、1 画面にもっと人が入るように」） */
+const CARD_H = 38;
 // 線はカードの上に置く（カードは重なっても上端がずれないので、どの行も同じ高さに並ぶ）
-const MOVE_Y = 10;
-const BAR_Y = 17;
-const CARD_TOP = 26;
+const MOVE_Y = 2;
+const BAR_Y = 13;
+const CARD_TOP = 19;
 const TRACK_H = CARD_TOP + CARD_H + STACK_SHIFT * STACK_MAX + 6;
 
 const LEG_ICON: Partial<Record<LegKind, typeof CarFront>> = { car: CarFront, train: TrainFront, walk: Footprints };
 const LEG_LABEL: Record<LegKind, string> = { car: '車', train: '電車・バスと徒歩', walk: '徒歩', same: '同じ建物', unknown: '位置が分からないため 15 分' };
+/** ガントのカードの中身: 番号・号機・エリアの 1 行と、物件名の 1 行（物件名の全部はカードの title に出す） */
+const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; stage?: Stage; lock?: boolean; place: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, stage, lock, place }) => (
+  <>
+    <div className="stl-card-top">
+      <span className={`lane-no p-${progress}${stage ? ` s-${stage}` : ''}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : stage ? STAGE_TEXT[stage] : undefined}>{noLabel ?? no}</span>
+      <span className="lane-unit">{s.unit_number || ''}</span>
+      {lock && <Lock size={12} className="lane-lock" />}
+      {place && (
+        <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+          <span className="lane-place-dot" aria-hidden="true" />
+          <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
+        </span>
+      )}
+    </div>
+    <div className="stl-card-name">{s.property_name}</div>
+  </>
+);
+
 const fmtDur = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分`);
 
 type Placed = PlannedVisit;
@@ -79,6 +101,8 @@ interface Props {
   /** 対応状況を変える（管理側。カードの右クリック） */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
   loadStatusHistory?: (s: Schedule) => Promise<StatusHistoryItem[]>;
+  /** その人の予定を追加する（人の名前の横の ＋、行の空いている所のダブルクリックはその時刻で。予定管理者だけ） */
+  onAddForStaff?: (staffName: string, targetTime?: string) => void;
 }
 
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
@@ -91,7 +115,7 @@ const todayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory }) => {
+export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory, onAddForStaff }) => {
   const [now, setNow] = useState(nowMin);
   const placeOf = usePlaceLabel(schedules);
   // 右クリックで開く対応状況のメニュー
@@ -136,6 +160,8 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
       if (isOfficeWork(s)) continue;
       // 担当の ID が無くても、名前がマスタの人に当たればその人（例: 高田）
       const member = findScheduleStaff(staff, s);
+      // 担当未定（担当も名前も無い予定）の行は出さない（カード表示と同じ。2026-12-18 上田さん）
+      if (!member && !(s.staff_name || '').trim()) continue;
       const name = member ? member.name : s.staff_name || UNASSIGNED;
       const key = member ? `id-${member.id}` : `n-${name}`;
       if (!map.has(key)) {
@@ -240,6 +266,9 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
     start = Math.min(start, Math.floor(p.start / 60) * 60);
     end = Math.max(end, Math.ceil(p.end / 60) * 60);
   }
+  // 軸は 6:00 より前に広げない。遠方（郡山など）で見込みの出動が夜中になる人がいても、全員の軸が広がって見づらくならないように
+  //   （その人の出動・移動の線は左端から始まる）
+  start = Math.max(start, AXIS_MIN);
   end = Math.min(end, 24 * 60);
   const span = end - start;
   const pct = (m: number) => ((Math.min(Math.max(m, start), end) - start) / span) * 100;
@@ -309,7 +338,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
       {rows.map(r => (
         <div key={r.key} className="lane-row stl-row">
           <div className="lane-person">
-            <StaffAvatar member={r.member} name={r.name} size={30} />
+            <StaffAvatar member={r.member} name={r.name} size={26} />
             <span className="lane-person-text">
               <span className="lane-name" title={r.name} style={{ '--len': [...r.name].length } as React.CSSProperties}>{r.name}</span>
               <span className="lane-meta"><b>{r.live}</b>件・完了 <b>{r.done}</b></span>
@@ -333,8 +362,33 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
               </span>
             </span>
+            {onAddForStaff && r.member && (
+                <button
+                  type="button"
+                  className="lane-add-btn"
+                  title={`${r.name} さんの予定を追加`}
+                  aria-label={`${r.name} さんの予定を追加`}
+                  onClick={() => onAddForStaff(r.member!.name)}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
           </div>
-          <div className="stl-track" style={{ height: TRACK_H }}>
+          <div
+            className={`stl-track${onAddForStaff && r.member ? ' can-add' : ''}`}
+            style={{ height: TRACK_H }}
+            title={onAddForStaff && r.member ? '空いている所をダブルクリックすると、その時刻で予定を追加' : undefined}
+            onDoubleClick={e => {
+              // 予定のバーなどの上ではなく、行の空いている所だけ。押した位置の時刻を 30 分単位で入れて開く
+              if (!onAddForStaff || !r.member) return;
+              const el = e.target as HTMLElement;
+              if (el !== e.currentTarget && !el.classList.contains('stl-grid')) return;
+              const box = e.currentTarget.getBoundingClientRect();
+              const m = start + ((e.clientX - box.left) / box.width) * span;
+              const rounded = Math.min(Math.max(Math.round(m / 30) * 30, start), end);
+              onAddForStaff(r.member.name, `${String(Math.floor(rounded / 60)).padStart(2, '0')}:${String(rounded % 60).padStart(2, '0')}`);
+            }}
+          >
             {hours.map(h => <span key={h} className="stl-grid" style={{ left: `${pct(h)}%` }} />)}
             <span
               className={`stl-depart${r.departRecorded ? '' : ' is-est'}`}
@@ -360,6 +414,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
               const meta = statusMeta(s.status);
               const time = normalizeTargetTime(s.target_time);
               const progress = progressOf(s, feEvents);
+              const stage = stageOf(s, feEvents);
               const isDone = progress === 'done';
               const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
               const act = actuals.get(s.id);
@@ -400,7 +455,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
                 <div
                   data-sid={String(s.id)}
-                  className={`lane-card stl-card tone-${meta.tone} p-${progress}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
+                  className={`lane-card stl-card tone-${meta.tone} p-${progress} s-${stage}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
                   style={{ left, width: `calc(${w}% - 4px)`, top, zIndex: isSpread ? 30 + k : 1 + k }}
                   draggable={isSpread && canEdit && !!onReorder}
                   onDragStart={e => {
@@ -444,14 +499,14 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                   }}
                   title={`${p.no}. ${time || '時間指定なし'}（${p.estimated ? '見込み ' : ''}${fmt(p.start)}〜${fmt(p.end)}）${p.late ? '\n赤い枠: 指定の時刻・締切に間に合わない見込み' : ''}\n${s.unit_number || ''} ${s.property_name}\n${s.work_type || ''} ${s.description || ''}${p.stackSize > 1 ? (isSpread ? '\n広げた中はドラッグで並べ替え' : '\nクリックで重なりを広げる') : ''}${canEdit ? '\nダブルクリックで編集' : ''}${onSetProgress ? '\n右クリックで対応状況を変える' : ''}`}
                 >
-                  <VisitCardBody
+                  <GanttCardBody
                     schedule={s}
                     no={p.no}
                     noLabel={p.stackSize > 1 && !isSpread && k === p.stackSize - 1 ? p.stackLabel : undefined}
                     progress={progress}
+                    stage={stage}
                     lock={!!lock}
                     place={placeOf(s)}
-                    grip={isSpread && canEdit && !!onReorder}
                   />
                   {k === p.stackSize - 1 && p.stackSize > 1 && !isSpread && (
                     <span className="stl-stack-count" title={`この時間帯に ${p.stackSize} 件重なっています。クリックで横に広げます`}>{p.stackSize}件</span>

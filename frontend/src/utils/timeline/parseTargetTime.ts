@@ -59,6 +59,17 @@ export const parseTimeSlot = (raw: string | null | undefined): TimeSlot | null =
     if (start === null) return null
     return { from: start, to: Math.min(24 * 60, start + 60), kind: 'at', label: t }
   }
+
+  // おおよその開始: 10時頃開始 / 13時頃 / 10:30頃 / 9時半頃 / 10時開始 は、その時刻から（2026-12-18 上田さん
+  //   「10時頃開始」が時刻として読めず、時間指定なしとして移動のあとに回され 22:00 に置かれていた）
+  const about = t.match(/^(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分|(半))?)\s*(?:頃|ごろ|位|くらい)?\s*(?:開始|スタート|から|より|[~〜])?$/)
+  if (about) {
+    const mm = about[2] ?? about[3] ?? (about[4] ? '30' : '00')
+    const start = hmToMin(`${about[1]}:${mm.padStart(2, '0')}`)
+    if (start === null || start >= 24 * 60) return null
+    const label = Array.from(t).length <= 6 ? t : `${minToHm(start)}頃`
+    return { from: start, to: Math.min(24 * 60, start + 60), kind: 'at', label }
+  }
   return null
 }
 

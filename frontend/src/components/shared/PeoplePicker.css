@@ -1,0 +1,116 @@
+/* 人を打って選ぶ入力欄（予定の対応者・同行者） */
+.pp-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 36px;
+  height: auto !important;
+  padding: 4px 8px !important;
+  cursor: text;
+  position: relative;
+}
+.pp-box.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.pp-input {
+  flex: 1 1 60px;
+  min-width: 60px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.pp-chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pp-chip-x,
+.pp-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.pp-chip-x:hover,
+.pp-clear:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.pp-clear {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.pp-panel {
+  position: fixed;
+  z-index: 13000;
+  box-sizing: border-box;
+  max-height: 248px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+.pp-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.pp-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pp-option.is-active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.pp-option.is-selected {
+  color: var(--primary);
+  font-weight: 700;
+}
+.pp-option.is-muted {
+  color: var(--text-muted);
+}
+.pp-option.is-free {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}

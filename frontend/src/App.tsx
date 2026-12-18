@@ -15,7 +15,9 @@ import { ScheduleModal } from './components/ScheduleModal';
 import { LrtDetailModal } from './components/LrtDetailModal';
 import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
-import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check } from 'lucide-react';
+import { WhatsNewModal } from './components/shared/WhatsNewModal';
+import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
+import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check, Megaphone } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -306,6 +308,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   }, [showUserMenu]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff');
   const [isHelpGuideOpen, setIsHelpGuideOpen] = useState(false);
+  // 更新のお知らせ。見たいちばん新しい id をこの端末に残し、それより新しいお知らせがあれば顔写真とメニューに印を付ける
+  const [releaseSeenId, setReleaseSeenId] = useState<string | null>(() => localStorage.getItem(RELEASE_SEEN_KEY));
+  const [whatsNew, setWhatsNew] = useState<{ seenBefore: string | null } | null>(null);
+  const releaseUnseen = hasUnseenRelease(releaseSeenId);
+  const openWhatsNew = () => {
+    // 「新着」の印は、開く前に見ていた id で決める（開いた時点で既読にする）
+    setWhatsNew({ seenBefore: releaseSeenId });
+    const latest = latestReleaseId();
+    if (latest) {
+      localStorage.setItem(RELEASE_SEEN_KEY, latest);
+      setReleaseSeenId(latest);
+    }
+  };
 
   // グローバルショートカットキー: 「?」キーで操作ガイド・ヘルプを開閉
   useEffect(() => {
@@ -696,6 +711,43 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         target ? target.property_name : '',
         checked ? `管理者確認をしました（${by}）` : '管理者確認を取り消しました'
       );
+      void fetchData(true);
+    } catch (err: any) {
+      alert(err.message || 'エラーが発生しました。');
+    }
+  };
+
+  // まとめて管理者確認（表の「管理者 未確認」の完了・NG のまとめて確認）。1 回の更新で全部に付ける
+  const handleAdminCheckMany = async (scheduleIds: (number | string)[]) => {
+    const ids = scheduleIds
+      .filter(id => !String(id).startsWith('lrt:'))
+      .map(id => (typeof id === 'string' ? Number(id) : id))
+      .filter(id => Number.isFinite(id));
+    if (ids.length === 0) return;
+    const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
+    const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
+    const by = metaName || matched?.name || user?.email || '管理者';
+    const patch = { admin_checked_by: by, admin_checked_at: new Date().toISOString() };
+    const idSet = new Set(ids);
+    if (isSandboxMode) {
+      setSchedules(prev => {
+        const updated = prev.map(s => (typeof s.id === 'number' && idSet.has(s.id) ? { ...s, ...patch } : s));
+        localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updated));
+        return updated;
+      });
+      return;
+    }
+    try {
+      const { error: patchError } = await withTimeout(
+        supabase.from('schedules').update(patch).in('id', ids),
+        15_000,
+        '管理者確認（まとめて）'
+      );
+      if (patchError) throw new Error('管理者確認を保存できませんでした。');
+      for (const id of ids) {
+        const target = schedules.find(s => s.id === id);
+        void saveAuditLog(id, 'update_result', target ? target.property_name : '', `管理者確認をしました（${by}・まとめて確認）`);
+      }
       void fetchData(true);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
@@ -1159,7 +1211,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
-  const handleOpenAddModal = (dateStr: string) => {
+  // 新規予定を開く。prefill は表・カードの人の列から開いたときの人と時刻
+  const [addPrefill, setAddPrefill] = useState<{ staffName?: string; targetTime?: string } | null>(null);
+  const handleOpenAddModal = (dateStr: string, prefill?: { staffName?: string; targetTime?: string }) => {
+    setAddPrefill(prefill ?? null);
     setSelectedSchedule(null);
     setSelectedDate(dateStr);
     setModalReadOnly(false);
@@ -1931,6 +1986,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     </div>
                   );
                   })()}
+                  {releaseUnseen && <span className="avatar-news-dot" title="まだ見ていない更新のお知らせがあります" />}
                   <span className={`avatar-branch-badge is-${currentBranch}`} title={currentBranch === 'tokyo' ? '東京（東日本）の管理画面' : '大阪（西日本）の管理画面'}>
                     {currentBranch === 'tokyo' ? <TokyoIcon size={10} /> : <OsakaIcon size={10} />}
                   </span>
@@ -1996,6 +2052,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                           <span>設定（マスタ管理）</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="user-menu-item menu-action"
+                        onClick={e => {
+                          e.stopPropagation();
+                          openWhatsNew();
+                          setShowUserMenu(false);
+                        }}
+                      >
+                        <Megaphone size={16} />
+                        <span>更新のお知らせ</span>
+                        {releaseUnseen && <span className="menu-news-dot" aria-label="新着あり" />}
+                      </button>
                       <button
                         type="button"
                         className="user-menu-item menu-action"
@@ -2118,6 +2187,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     feEvents={feEvents}
                     onUpdateResult={handleUpdateScheduleResult}
                     onAdminCheck={handleAdminCheck}
+                    onAdminCheckMany={handleAdminCheckMany}
                     onReorder={handleReorderSchedules}
                     onSetProgress={handleSetProgress}
                     loadStatusHistory={loadStatusHistory}
@@ -2234,6 +2304,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? activeLocks[selectedSchedule.id] : null}
             readOnly={modalReadOnly}
             currentUserRole={currentUserRole}
+            prefill={selectedSchedule ? null : addPrefill}
           />
 
           <LrtDetailModal schedule={lrtDetailSchedule} onClose={() => setLrtDetailSchedule(null)} />
@@ -2261,6 +2332,12 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           <HelpGuideModal
             isOpen={isHelpGuideOpen}
             onClose={() => setIsHelpGuideOpen(false)}
+          />
+
+          <WhatsNewModal
+            isOpen={!!whatsNew}
+            seenId={whatsNew?.seenBefore ?? null}
+            onClose={() => setWhatsNew(null)}
           />
 
 

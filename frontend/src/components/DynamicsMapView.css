@@ -1,6 +1,9 @@
 /* 動態マップ（左に担当の一覧、右に地図） */
 
 .dm-view {
+  /* 地図のピン・人のカード（z-index 500〜600）や Leaflet の層を、この中だけの重なりに閉じ込める。
+     しないとヘッダー（z-index 100）のアカウントのメニューより上に出てしまう（2026-12-18 上田さん） */
+  isolation: isolate;
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
   gap: 12px;
@@ -453,8 +456,28 @@
   filter: brightness(1.12);
   border-color: rgba(79, 70, 229, 0.35);
 }
+/* 日付（押すとカレンダー） */
+.dm-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dm-date-trigger:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-glass);
+}
+.dm-date-trigger svg { flex: 0 0 auto; color: var(--text-secondary); }
 .dm-date-label {
-  min-width: 8.5em;
+  min-width: 7.5em;
   text-align: center;
   font-weight: 700;
 }
@@ -570,22 +593,34 @@
   flex: 0 0 3.5em;
   overflow-wrap: anywhere;
 }
-/* 進み具合（完了 / 今日の訪問） */
+/* 進み具合（今日の予定 1 件 = 1 枠）。設置カレンダーの進みの帯と同じく、済んだ分を左から埋める。
+   済んだ枠はバー全体で 1 本のグラデーション（進むほど濃い）。移動中・作業中は地図のピンと同じ色の淡い枠 */
 .dm-progress {
-  position: relative;
+  --dm-prog-a: oklch(0.82 0.08 192);
+  --dm-prog-b: oklch(0.50 0.11 202);
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 40px;
-  height: 6px;
-  border-radius: 999px;
+  height: 8px;
+}
+.dark-theme .dm-progress {
+  --dm-prog-a: oklch(0.50 0.08 198);
+  --dm-prog-b: oklch(0.82 0.12 190);
+}
+.dm-seg {
+  flex: 1 1 0;
+  min-width: 4px;
+  box-sizing: border-box;
   background: color-mix(in srgb, var(--text-muted) 22%, transparent);
-  overflow: hidden;
 }
-.dm-progress-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 999px;
-  background: #10b981;
-}
+.dm-seg:first-child { border-radius: 4px 0 0 4px; }
+.dm-seg:last-child { border-radius: 0 4px 4px 0; }
+.dm-seg:only-child { border-radius: 4px; }
+.dm-seg.is-done { background: color-mix(in oklch, var(--dm-prog-b) var(--tone, 100%), var(--dm-prog-a)); }
+.dm-seg.is-moving { background: color-mix(in srgb, #2563eb 22%, transparent); box-shadow: inset 0 0 0 1px #2563eb; }
+.dm-seg.is-working { background: color-mix(in srgb, #0891b2 24%, transparent); box-shadow: inset 0 0 0 1px #0891b2; }
 /* 残りの件数。数字の桁が全員で縦にそろうよう固定の幅にする */
 .dm-left {
   flex: 0 0 auto;
