@@ -32,6 +32,8 @@ const STACK_MAX = 2;
 /** 1 時間の幅（px）。ガントチャートのように 1 日を見渡せるよう、カード表示（210px）より狭くする。画面に入らなければ横にスクロール */
 const HOUR_W = 160;
 const PERSON_W = 150;
+/** 時刻の軸の左端の下限 */
+const AXIS_MIN = 6 * 60;
 /** カードは番号・号機・エリアの 1 行と物件名の 1 行だけの細長い形（2026-12-18 上田さん「ガントは番号、号機、物件名、エリアのみで、1 画面にもっと人が入るように」） */
 const CARD_H = 38;
 // 線はカードの上に置く（カードは重なっても上端がずれないので、どの行も同じ高さに並ぶ）
@@ -261,6 +263,9 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
     start = Math.min(start, Math.floor(p.start / 60) * 60);
     end = Math.max(end, Math.ceil(p.end / 60) * 60);
   }
+  // 軸は 6:00 より前に広げない。遠方（郡山など）で見込みの出動が夜中になる人がいても、全員の軸が広がって見づらくならないように
+  //   （その人の出動・移動の線は左端から始まる）
+  start = Math.max(start, AXIS_MIN);
   end = Math.min(end, 24 * 60);
   const span = end - start;
   const pct = (m: number) => ((Math.min(Math.max(m, start), end) - start) / span) * 100;
