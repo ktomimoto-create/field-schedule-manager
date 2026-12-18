@@ -1010,7 +1010,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
         talkScriptSupabase
           .from('profiles')
-          .select('email, avatar_url, employee_id, department, display_name')
+          .select('email, avatar_url, employee_id, department, section, telephone, display_name')
       ]);
 
       if (schedulesRes.error || staffRes.error || workTypesRes.error) {
@@ -1057,12 +1057,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         }
 
         const matchedBranch = staffBranchFromProfiles(st, matchProfile);
+        // 人の情報カード（表の対応者・同行者などにカーソルを乗せたとき）に出す名簿の情報
+        const prof = matchProfile(st) as { display_name?: string | null; department?: string | null; section?: string | null; telephone?: string | null } | undefined;
+        const txt = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
 
         return {
           ...st,
           id: Number(st.id),
           avatar_url: matchedAvatar || undefined,
-          ...(matchedBranch ? { branch: matchedBranch } : {})
+          ...(matchedBranch ? { branch: matchedBranch } : {}),
+          full_name: txt(prof?.display_name),
+          department: txt(prof?.department),
+          section: txt(prof?.section),
+          telephone: txt(prof?.telephone),
         };
       });
 

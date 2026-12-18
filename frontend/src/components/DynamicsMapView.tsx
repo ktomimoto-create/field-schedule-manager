@@ -5,7 +5,8 @@ import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
-import { MapCanvas, type MapCanvasHandle, type MapPin } from './MapCanvas';
+import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
+import { isOfficeNotice } from '../utils/dayNotices';
 import { TimelineView } from './TimelineView';
 import './DynamicsMapView.css';
 
@@ -79,7 +80,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [geoProgress, setGeoProgress] = useState<{ done: number; total: number } | null>(null);
 
   const people = useMemo<Person[]>(() => {
-    const todays = schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled');
+    // 社内用務（全体事項）は現地の予定ではないので出さない（2026-12-18 上田さん）
+    const todays = schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled' && !isOfficeNotice(s));
     const evToday = feEvents.filter(e => e.work_date === today);
     const map = new Map<string, Person>();
     const ensure = (member: Staff | undefined, name: string) => {
@@ -197,7 +199,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           lat: ll.lat,
           lng: ll.lng,
           zIndex: isSel ? 500 : 0,
-          html: isSel ? `<div class="dm-site is-selected" style="--c:${color}">${i + 1}</div>` : `<div class="dm-site-dot" style="--c:${color}"></div>`,
+          // しずく形のピン（先が地点）。選んだ人のピンは大きくして番号と物件名の札を付ける。
+          // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
+          html: isSel
+            ? `<div class="dm-site-pin is-selected" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${i + 1}</span></div><div class="dm-site-label">${escapeHtml(v.schedule.property_name || v.schedule.unit_number || '')}</div></div>`
+            : `<div class="dm-site-pin" style="--c:${color}"><div class="dm-site-pin-body"></div></div>`,
           tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}
 ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
           onClick: () => setSelectedKey(p.key),
@@ -219,6 +225,21 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
       }
     }
     return out;
+  }, [shown, sitePos, selectedKey]);
+
+  // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ。位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
+  const lines = useMemo<MapLine[]>(() => {
+    const p = shown.find(x => x.key === selectedKey);
+    if (!p) return [];
+    const path: LatLng[] = [];
+    for (const v of buildDayState(p.visits, p.events).visits) {
+      const ll = sitePos[(v.schedule.unit_number || '').trim()];
+      if (!ll) continue;
+      const last = path[path.length - 1];
+      if (last && last.lat === ll.lat && last.lng === ll.lng) continue;
+      path.push(ll);
+    }
+    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#2563eb', weight: 4, arrows: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
   // 日を変えたら、その日の位置に合わせ直す
@@ -339,7 +360,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={lines} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);

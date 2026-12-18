@@ -1,4 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { parsePastedText, toClipboardText } from '../utils/gridClipboard';
+import { personDayCount } from '../utils/personDay';
+import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
@@ -45,68 +48,7 @@ const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel'
   return r === '完了' ? 'done' : r === 'NG' ? 'ng' : r === 'キャンセル' ? 'cancel' : 'todo';
 };
 
-const parseTSV = (text: string): string[][] => {
-  const result: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
 
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
-
-    if (inQuotes) {
-      if (char === '"') {
-        if (nextChar === '"') {
-          field += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += char;
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-      } else if (char === '\t') {
-        row.push(field);
-        field = '';
-      } else if (char === '\r') {
-        if (nextChar === '\n') i++;
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else if (char === '\n') {
-        row.push(field);
-        result.push(row);
-        row = [];
-        field = '';
-      } else {
-        field += char;
-      }
-    }
-  }
-
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    result.push(row);
-  }
-
-  return result
-    .map(r => r.map(cell => cell.trim()))
-    .filter(r => r.some(cell => cell !== ''));
-};
-
-const formatTsvCell = (val: any): string => {
-  if (val === null || val === undefined) return '';
-  const str = String(val);
-  if (str.includes('\t') || str.includes('\n') || str.includes('\r') || str.includes('"')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-};
 
 const GRID_COLUMNS: (keyof Schedule)[] = [
   'division',
@@ -443,6 +385,21 @@ export const GridView: React.FC<GridViewProps> = ({
     }
   );
 
+  // 人の名前にカーソルを乗せたときの情報カード（その日の件数は、休暇・全体事項を除いた予定で数える）
+  const personDayLabel = (() => {
+    const [, m, d] = selectedDate.split('-');
+    return m && d ? `${Number(m)}/${Number(d)}` : undefined;
+  })();
+  const personHoverProps = (member: Staff | undefined, name: string) => ({
+    member,
+    name,
+    dateLabel: personDayLabel,
+    getCount: () => personDayCount(
+      schedules.filter(s => s.date === selectedDate && s.work_type !== '休暇' && !isOfficeNotice(s)),
+      staff, member, name,
+    ),
+  });
+
   const filteredSchedules = schedules.filter(s => {
     if (s.work_type === '休暇' || isOfficeNotice(s)) {
       return false;
@@ -495,6 +452,8 @@ export const GridView: React.FC<GridViewProps> = ({
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
   const selectionOverlayRef = useRef<HTMLDivElement | null>(null);
   const copyOverlayRef = useRef<HTMLDivElement | null>(null);
+  // この表で 1 マスだけコピーした文字（貼り戻すときに改行で行を分けないため）
+  const lastSingleCopyRef = useRef<string | null>(null);
 
   // スクロールコンテナ参照および表示倍率変更時の中央位置維持（Center-anchored Zoom）用Ref
   const tableWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -920,17 +879,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (selectionRangeRef.current) {
           const { minRow, maxRow, minCol, maxCol } = selectionRangeRef.current;
 
-          let clipboardText = '';
+          const values: unknown[][] = [];
           for (let r = minRow; r <= maxRow; r++) {
             const sched = sortedSchedules[r];
-            let rowText = '';
+            const rowValues: unknown[] = [];
             for (let c = minCol; c <= maxCol; c++) {
-              const field = GRID_COLUMNS[c];
-              const val = sched ? formatTsvCell(sched[field]) : '';
-              rowText += (rowText ? '\t' : '') + val;
+              rowValues.push(sched ? sched[GRID_COLUMNS[c]] : '');
             }
-            clipboardText += (clipboardText ? '\n' : '') + rowText;
+            values.push(rowValues);
           }
+          // 1 マスだけならメールや Teams にそのまま貼れるように中身をそのまま、2 マス以上は TSV
+          const clipboardText = toClipboardText(values);
+          const isSingleCell = minRow === maxRow && minCol === maxCol;
+          lastSingleCopyRef.current = isSingleCell ? clipboardText : null;
 
           navigator.clipboard.writeText(clipboardText).catch(err => {
             console.error('Failed to copy to clipboard:', err);
@@ -959,7 +920,8 @@ export const GridView: React.FC<GridViewProps> = ({
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
 
       e.preventDefault();
-      let parsedRows = parseTSV(text);
+      // この表で 1 マスだけコピーした文字なら、改行があっても 1 マスとして貼る
+      let parsedRows = parsePastedText(text, lastSingleCopyRef.current);
 
       // ★縦並びデータのスマート救済（横展開ガード）:
       if (parsedRows.length >= 10 && parsedRows.length <= 20 && parsedRows.every(r => r.length === 1)) {
@@ -1264,11 +1226,13 @@ export const GridView: React.FC<GridViewProps> = ({
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
-            <span key={name} className="holiday-badge" style={{ gap: '6px' }}>
-              {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-              <StaffFace name={name} avatarUrl={member?.avatar_url} />
-              {name}
-            </span>
+            <PersonHover key={name} {...personHoverProps(member, member?.name || name)}>
+              <span className="holiday-badge" style={{ gap: '6px' }}>
+                {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
+                <StaffFace name={name} avatarUrl={member?.avatar_url} />
+                {name}
+              </span>
+            </PersonHover>
           ))}
           {dayNotices.length > 0 && (
             <span className="day-notices">
@@ -1285,8 +1249,10 @@ export const GridView: React.FC<GridViewProps> = ({
                         return (
                           <span key={p.schedule.id} className="day-notice-person">
                             {i > 0 && <span className="day-notice-sep">・</span>}
-                            <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
-                            {p.name}{p.extra}
+                            <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name)}>
+                              <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
+                              {p.name}{p.extra}
+                            </PersonHover>
                           </span>
                         );
                       })}
@@ -1590,6 +1556,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       {/* 名前は 1 行で省かずに出す。列に入らない長い名前は文字を小さくする（--len＝名前の文字数。アバター 22px＋すき間・札の余白の分を引く） */}
                       {staffMember ? (
+                        <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
                           {staffMember.avatar_url ? (
                             <img 
@@ -1618,13 +1585,16 @@ export const GridView: React.FC<GridViewProps> = ({
                             {getShortName(staffMember.name)}
                           </span>
                         </div>
+                        </PersonHover>
                       ) : (
                         schedule.staff_name ? (
+                          <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
                           <div style={{ width: '100%', containerType: 'inline-size' }}>
                             <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
                               {getShortName(schedule.staff_name)}
                             </span>
                           </div>
+                          </PersonHover>
                         ) : (
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
@@ -1665,7 +1635,7 @@ export const GridView: React.FC<GridViewProps> = ({
                               const member = findStaffByName(staff, name);
                               const shortName = getShortName(name);
                               return (
-                                <span key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <PersonHover key={idx} {...personHoverProps(member, name)}>
                                   {member?.avatar_url ? (
                                     <img src={member.avatar_url} alt={shortName} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
                                   ) : (
@@ -1676,7 +1646,7 @@ export const GridView: React.FC<GridViewProps> = ({
                                   <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)' }}>
                                     {shortName}
                                   </span>
-                                </span>
+                                </PersonHover>
                               );
                             })}
                           </div>

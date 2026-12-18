@@ -24,6 +24,17 @@ export interface LatLngPoint {
   lng: number;
 }
 
+/** 地図に引く線（訪問の順のルートなど） */
+export interface MapLine {
+  id: string;
+  path: LatLngPoint[];
+  color: string;
+  /** 線の太さ（px） */
+  weight?: number;
+  /** 向きの矢印を付ける（Google のときだけ） */
+  arrows?: boolean;
+}
+
 export interface MapCanvasHandle {
   /** 地図がまだ準備中なら false（あとでもう一度呼ぶ） */
   fit: (points: LatLngPoint[], maxZoom?: number) => boolean;
@@ -31,6 +42,8 @@ export interface MapCanvasHandle {
 
 interface Props {
   pins: MapPin[];
+  /** ピンの下に引く線 */
+  lines?: MapLine[];
   /** Google を使えずに地理院地図へ切り替えたとき */
   onFallback?: (reason: string) => void;
 }
@@ -116,11 +129,14 @@ const createOverlayClass = () =>
 
 /* ---------- Google 版 ---------- */
 
-const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, onFail }, ref) => {
+const NO_LINES: MapLine[] = [];
+
+const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const overlayClass = useRef<ReturnType<typeof createOverlayClass> | null>(null);
   const overlays = useRef<google.maps.OverlayView[]>([]);
+  const polylines = useRef<google.maps.Polyline[]>([]);
   const onFailRef = useRef(onFail);
   useEffect(() => {
     onFailRef.current = onFail;
@@ -183,6 +199,25 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
     overlays.current = pins.map(p => new Cls(map, p));
   }, [map, pins]);
 
+  useEffect(() => {
+    if (!map) return;
+    polylines.current.forEach(l => l.setMap(null));
+    polylines.current = lines
+      .filter(l => l.path.length >= 2)
+      .map(l => new google.maps.Polyline({
+        map,
+        path: l.path,
+        strokeColor: l.color,
+        strokeOpacity: 0.85,
+        strokeWeight: l.weight ?? 4,
+        clickable: false,
+        zIndex: 1,
+        icons: l.arrows
+          ? [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 3, strokeColor: l.color, fillColor: l.color, fillOpacity: 1 }, offset: '50%', repeat: '120px' }]
+          : undefined,
+      }));
+  }, [map, lines]);
+
   return <div ref={elRef} className="map-canvas" />;
 });
 
@@ -190,10 +225,11 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins }, ref) => {
+const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const lineLayerRef = useRef<L.LayerGroup | null>(null);
 
   useImperativeHandle(ref, () => ({
     fit: (points, maxZoom = 15) => {
@@ -213,6 +249,8 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins }, ref) => {
       maxNativeZoom: 18,
       attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
     }).addTo(map);
+    // 線はピンより下に置く（先に足した層が下）
+    lineLayerRef.current = L.layerGroup().addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     const ro = new ResizeObserver(() => map.invalidateSize());
@@ -243,18 +281,29 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins }, ref) => {
     }
   }, [pins]);
 
+  useEffect(() => {
+    const layer = lineLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const l of lines) {
+      if (l.path.length < 2) continue;
+      L.polyline(l.path.map(p => [p.lat, p.lng] as L.LatLngTuple), { color: l.color, weight: l.weight ?? 4, opacity: 0.85, interactive: false }).addTo(layer);
+    }
+  }, [lines]);
+
   return <div ref={elRef} className="map-canvas" />;
 });
 
 /* ---------- 入口 ---------- */
 
-export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, onFallback }, ref) => {
+export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback }, ref) => {
   const [googleFailed, setGoogleFailed] = useState(authFailed);
   if (API_KEY && !googleFailed) {
     return (
       <GoogleCanvas
         ref={ref}
         pins={pins}
+        lines={lines}
         onFail={reason => {
           setGoogleFailed(true);
           onFallback?.(reason);
@@ -262,5 +311,5 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, onFallback 
       />
     );
   }
-  return <LeafletCanvas ref={ref} pins={pins} />;
+  return <LeafletCanvas ref={ref} pins={pins} lines={lines} />;
 });

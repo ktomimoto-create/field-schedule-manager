@@ -44,6 +44,11 @@ export default function TooltipLayer() {
       setTip(null);
     };
     const onOver = (e: MouseEvent) => {
+      // 人の名前（情報カードを出すところ）では説明を出さない（全体事項の札の説明とカードが重なるため）
+      if ((e.target as HTMLElement | null)?.closest?.('[data-person-hover]')) {
+        clear();
+        return;
+      }
       const el = (e.target as HTMLElement | null)?.closest?.('[title], [data-tip]') as HTMLElement | null;
       if (!el || el === current.current) return;
       const text = textOf(el);

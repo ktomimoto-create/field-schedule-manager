@@ -53,6 +53,11 @@ export interface Staff {
   employee_code?: string; // 社員番号
   branch?: Branch; // 所属拠点 (tokyo / osaka)
   system_managed?: boolean; // スモール対象メンバー（予定をシステムで入力し、シートから取り込まない）
+  // 以下はエンジ名簿（Employee Master の profiles）から読み込んだ時だけ入る。DB の staff には無い（人の情報カードで使う）
+  full_name?: string; // 名簿の氏名
+  department?: string; // 部署
+  section?: string; // 課
+  telephone?: string; // 電話番号
 }
 
 export type ScheduleStatus = 'free' | 'draft' | 'confirmed' | 'cancelled';
