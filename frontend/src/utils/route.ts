@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toHalfWidth, type Schedule } from '../types';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
 import { parseTimeSlot } from './scheduleDisplay';
+import { BRANCH_OFFICES, type BranchId } from './branchArea';
 
 // 訪問の順番と移動時間の見積もり。
 // 1 件の作業は 60 分（TIME に所要時間が入っていればその時間）。移動は「物件どうしの距離から出した通常の所要時間 ＋ 10 分」。
@@ -98,6 +99,12 @@ const HOME_BASE_BY_SURNAME: Record<string, string> = {
   高橋: '神奈川県横浜市港北区北新横浜1丁目4-7',
 };
 /** 担当の名前 → 出動する拠点の位置（分かるまで null） */
+/** その人の拠点（北新横浜の人は横浜支店、それ以外は東京本社）。大阪の人は呼ぶ側で大阪支店にする */
+export const homeBranchIdOf = (staffName: string): BranchId => {
+  const surname = staffName.trim().split(/\s+/)[0];
+  return HOME_BASE_BY_SURNAME[surname] ? 'yokohama' : 'honsha';
+};
+
 export const useHomeBase = (): ((staffName: string) => LatLng | null) => {
   const [pos, setPos] = useState<Record<string, LatLng | null>>({});
   useEffect(() => {
@@ -117,6 +124,21 @@ export const useHomeBase = (): ((staffName: string) => LatLng | null) => {
     },
     [pos]
   );
+};
+
+/** 拠点（支店）の位置。BRANCH_OFFICES の住所から引く（分かったものから返す） */
+export const useBranchBase = (): ((id: BranchId) => LatLng | null) => {
+  const [pos, setPos] = useState<Partial<Record<BranchId, LatLng | null>>>({});
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(BRANCH_OFFICES.map(async b => [b.id, await geocodeAddress(b.geocode)] as const)).then(list => {
+      if (!cancelled) setPos(Object.fromEntries(list));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return useCallback((id: BranchId) => pos[id] ?? null, [pos]);
 };
 
 /** 物件名から（A制御）などの括弧書き・末尾の①②／A制御／B棟／５号棟・１３号棟・空白を外したもの。
