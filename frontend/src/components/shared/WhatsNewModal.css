@@ -1,0 +1,124 @@
+/* 更新のお知らせ */
+.wn-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+.wn-panel {
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+  max-width: 100%;
+  max-height: min(84vh, 820px);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  line-height: 1.5;
+  overflow: hidden;
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-glass);
+  flex-shrink: 0;
+}
+.wn-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.wn-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--primary, #6366f1);
+  background: color-mix(in srgb, var(--primary, #6366f1) 14%, transparent);
+}
+.wn-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.wn-close:hover {
+  border-color: var(--border-glass);
+  filter: brightness(1.12);
+}
+.wn-body {
+  padding: 4px 16px 16px;
+  overflow-y: auto;
+}
+.wn-empty {
+  margin: 16px 0;
+  color: var(--text-muted);
+}
+.wn-day {
+  padding: 14px 0 6px;
+  border-bottom: 1px solid var(--border-glass);
+}
+.wn-day:last-child {
+  border-bottom: none;
+}
+.wn-day-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.wn-date {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+.wn-new {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, #ea580c 45%, transparent);
+  border-radius: 999px;
+  color: #ea580c;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.wn-section {
+  margin: 8px 0 10px;
+}
+.wn-section h4 {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.wn-section ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.wn-section li {
+  margin: 2px 0;
+  font-size: 0.85rem;
+}
