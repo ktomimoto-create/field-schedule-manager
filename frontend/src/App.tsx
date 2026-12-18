@@ -22,7 +22,7 @@ import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
-import { makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
+import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
 import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
@@ -382,8 +382,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
-        // 黒川様はデフォルトで大阪支店を初期選択（未設定時）
-        if (loginEmail === 'h_kurokawa@fts.co.jp' && !localStorage.getItem('field_app_current_branch')) {
+        // 黒川様などはデフォルトで大阪支店を初期選択（未設定時）
+        if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
@@ -396,6 +396,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         setCurrentStaffId(matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
         if (!canManageSchedules(normalizeRole(matched.role))) setCurrentBranch(resolveStaffBranch(matched));
+        // 予定管理者でも、既定を大阪にする人は大阪支店を初期選択（未設定時。池尻様など）
+        else if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+          setCurrentBranch('osaka');
+          localStorage.setItem('field_app_current_branch', 'osaka');
+        }
       } else {
         setCurrentUserRole('staff');
         setCurrentStaffId(null);

@@ -21,6 +21,16 @@ export const ENG_DEPARTMENTS = ['エンジニアリング事業部', 'エンジ�
 // 西日本の拠点とみなす地名（エンジ名簿の部署名に入っていれば西）
 export const WEST_DEPARTMENT_KEYWORDS = ['大阪', '福岡', '広島'] as const;
 
+/**
+ * 既定の拠点を西（大阪）にする人のメール。
+ * - エンジ名簿の部署で拠点が決まらない人（例: 池尻直美さんは管理センター部）は、ここにあれば西にする
+ * - ログインしたとき、まだ東京・大阪を選んだことがなければ大阪の画面で開く（App.tsx）
+ */
+export const OSAKA_DEFAULT_EMAILS = ['h_kurokawa@fts.co.jp', 'n_ikejiri@fts.co.jp'] as const;
+
+export const isOsakaDefaultEmail = (email: string | null | undefined): boolean =>
+  (OSAKA_DEFAULT_EMAILS as readonly string[]).includes((email || '').toLowerCase().trim());
+
 // エンジ名簿の部署から拠点を決める。
 // 部署名に西日本の地名（大阪・福岡・広島）が入っていれば西、それ以外のエンジニアリング事業部は東、他の部署は判定しない
 export const branchFromDepartment = (department: string | null | undefined): Branch | undefined => {
@@ -338,8 +348,7 @@ export const resolveStaffBranch = (member: Staff | null | undefined): Branch => 
   if (!member) return 'tokyo';
   if (member.branch === 'osaka') return 'osaka';
   if (member.branch === 'tokyo') return 'tokyo';
-  const email = (member.email || '').toLowerCase().trim();
-  if (email === 'h_kurokawa@fts.co.jp') return 'osaka';
+  if (isOsakaDefaultEmail(member.email)) return 'osaka';
   return 'tokyo';
 };
 
