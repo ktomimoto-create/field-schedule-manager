@@ -2054,31 +2054,14 @@ export const GridView: React.FC<GridViewProps> = ({
                       {staffMember ? (
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
-                          {staffMember.avatar_url ? (
-                            <img 
-                              src={staffMember.avatar_url} 
-                              alt={staffMember.name} 
-                              style={{ width: '22px', height: '22px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} 
-                            />
-                          ) : (
-                            <div style={{ 
-                              width: '22px', 
-                              height: '22px', 
-                              borderRadius: '50%', 
-                              backgroundColor: 'var(--primary, #4f46e5)', 
-                              color: 'white', 
-                              display: 'flex', 
-                              alignItems: 'center', 
-                              justifyContent: 'center', 
-                              fontSize: '0.65rem', 
-                              fontWeight: 'bold',
-                              flexShrink: 0
-                            }}>
-                              {getShortName(staffMember.name).substring(0, 1)}
-                            </div>
-                          )}
-                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
-                            {getShortName(staffMember.name)}
+                          {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
+                          <span className="name-badge" style={{ fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
+                            {staffMember.avatar_url ? (
+                              <img className="name-badge-face" src={staffMember.avatar_url} alt="" />
+                            ) : (
+                              <span className="name-badge-face is-initial" aria-hidden>{getShortName(staffMember.name).substring(0, 1)}</span>
+                            )}
+                            <span className="name-badge-text">{getShortName(staffMember.name)}</span>
                           </span>
                           {addSameBtn}
                         </div>
@@ -2147,15 +2130,13 @@ export const GridView: React.FC<GridViewProps> = ({
                               const shortName = getShortName(name);
                               return (
                                 <PersonHover key={idx} {...personHoverProps(member, name)}>
-                                  {member?.avatar_url ? (
-                                    <img src={member.avatar_url} alt={shortName} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                                  ) : (
-                                    <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
-                                      {shortName.substring(0, 1)}
-                                    </span>
-                                  )}
-                                  <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)' }}>
-                                    {shortName}
+                                  <span className="name-badge">
+                                    {member?.avatar_url ? (
+                                      <img className="name-badge-face" src={member.avatar_url} alt="" />
+                                    ) : (
+                                      <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
+                                    )}
+                                    <span className="name-badge-text">{shortName}</span>
                                   </span>
                                 </PersonHover>
                               );
