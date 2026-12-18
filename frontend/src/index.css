@@ -1521,10 +1521,23 @@ main {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
 }
-.sm-row3 {
+.sm-row2 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.3fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
+}
+/* 日付の下に TIME を積む（右の「時間」の欄が縦に長いので、その横の空きを使う） */
+.sm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+/* 障害区分・level・level 2 を 1 行に */
+.sm-disorder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 92px;
+  gap: 0.75rem;
 }
 .sm-audit {
   padding-top: 0.5rem;

@@ -516,7 +516,7 @@ ${description || ''}
 
   const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
 
-  const detailsSummary = detailsSummaryText({ box, type, area, prefecture, division, transport, timeLimit, disorderType, level, level3 });
+  const detailsSummary = detailsSummaryText({ box, type, area, prefecture, division, transport });
 
   /** 保存したあと、続けて次の予定を入れる形にする。日付・対応者・同行者・区分・種別・状態・移動手段は残し、物件ごとの項目だけ空にする */
   const resetForNextEntry = () => {
@@ -744,7 +744,7 @@ ${description || ''}
             </div>
           </div>
 
-          {/* よく使う項目（縦にスクロールしなくて済むよう、2 列にまとめる。BOX・区分・障害区分などは下の「詳細」へ） */}
+          {/* よく使う項目（縦にスクロールしなくて済むよう、2 列にまとめる。BOX・タイプ・エリア・県別・区分・移動手段は下の「詳細」へ） */}
           <div className={`sm-grid ${isAutofillFlashing ? 'autofill-flash' : ''}`}>
             <div className="form-group sm-field">
               <label htmlFor="request_number">
@@ -841,9 +841,16 @@ ${description || ''}
               />
             </div>
 
-            <div className="form-group sm-field">
-              <label htmlFor="date">対応予定日 *</label>
-              <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
+            {/* 日付の下は「時間」の欄（迄・定型の札で縦に長い）の横で空くので、TIME をそこに置く */}
+            <div className="sm-stack">
+              <div className="form-group sm-field">
+                <label htmlFor="date">対応予定日 *</label>
+                <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
+              </div>
+              <div className="form-group sm-field">
+                <label htmlFor="time_limit">TIME（作業時間）</label>
+                <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
+              </div>
             </div>
             <div className="form-group sm-field">
               <label htmlFor="target_time">時間（指定時間）</label>
@@ -905,6 +912,76 @@ ${description || ''}
               )}
             </div>
 
+            <div className="sm-span2 sm-disorder">
+              <div className="form-group sm-field" style={{ minWidth: 0 }}>
+                <label htmlFor="disorder_type">障害区分</label>
+                <Select
+                  id="disorder_type"
+                  className="form-control"
+                  value={disorderType}
+                  placeholder="-- 未設定 --"
+                  maxPanelHeight={320}
+                  onChange={(val) => {
+                    setDisorderType(val);
+                    // level は区分から自動で出す（区分を外したら level も空にする）
+                    setLevel(levelOfDisorder(val) ?? '');
+                  }}
+                  disabled={isInputDisabled}
+                  options={[
+                    { value: '', label: '-- 未設定 --', selectedLabel: '未設定' },
+                    ...DISORDER_CATEGORIES.map((c) => ({
+                      value: c.name,
+                      label: c.name,
+                      icon: <span style={levelTagStyle}>{c.level}</span>,
+                    })),
+                    // 定義表にない古い区分は、消さずに選べるよう残す
+                    ...(disorderType && !findDisorderCategory(disorderType)
+                      ? [{ value: disorderType, label: `${disorderType}（定義表にない区分）` }]
+                      : []),
+                  ]}
+                />
+              </div>
+              <div className="form-group sm-field">
+                <label htmlFor="level">level</label>
+                <input
+                  type="text"
+                  id="level"
+                  className="form-control"
+                  value={level}
+                  placeholder="自動"
+                  readOnly
+                  tabIndex={-1}
+                  title={level3 ? 'level 2 が入っているので、level 2 を正とします' : '障害区分から自動で出します'}
+                  style={{
+                    cursor: 'default',
+                    textAlign: 'center',
+                    background: 'transparent',
+                    textDecoration: level3 && level ? 'line-through' : undefined,
+                    opacity: level3 && level ? 0.55 : 1,
+                  }}
+                  disabled={isInputDisabled}
+                />
+              </div>
+              <div className="form-group sm-field">
+                <label htmlFor="level3">level 2</label>
+                <Select
+                  id="level3"
+                  className="form-control"
+                  value={level3}
+                  placeholder="-- なし --"
+                  title="内容によって level を変えたいときに入れます。入っていれば、こちらを正とします"
+                  onChange={(val) => setLevel3(val)}
+                  disabled={isInputDisabled}
+                  options={[
+                    { value: '', label: '-- なし --', selectedLabel: 'なし' },
+                    ...LEVELS.map((lv) => ({ value: lv, label: lv })),
+                    // A〜E 以外の古い値は、消さずに選べるよう残す
+                    ...(level3 && !(LEVELS as string[]).includes(level3) ? [{ value: level3, label: level3 }] : []),
+                  ]}
+                />
+              </div>
+            </div>
+
             <div className="form-group sm-field sm-span2">
               <div className="sm-label-row">
                 <label htmlFor="co_worker">同行者</label>
@@ -964,18 +1041,18 @@ ${description || ''}
             </div>
           </div>
 
-          {/* 詳細（自動で入る・たまにしか使わない項目）。閉じていても中身は 1 行で見える */}
+          {/* 詳細（号機から自動で入る・たまにしか使わない項目）。閉じていても中身は 1 行で見える。TIME・障害区分は上に出す（2026-12-18 上田さん） */}
           <div className={`sm-details${detailsOpen ? ' is-open' : ''}`}>
             <button
               type="button"
               className="sm-details-toggle"
               aria-expanded={detailsOpen}
               onClick={() => toggleDetails()}
-              title={detailsOpen ? '詳細を畳む' : '詳細を開く（BOX・タイプ・エリア・県別・区分・移動手段・TIME・障害区分）'}
+              title={detailsOpen ? '詳細を畳む' : '詳細を開く（BOX・タイプ・エリア・県別・区分・移動手段）'}
             >
               <ChevronRight size={16} className="sm-details-chevron" />
               <span className="sm-details-title">詳細</span>
-              {!detailsOpen && <span className="sm-details-summary">{detailsSummary || 'BOX・タイプ・エリア・区分・TIME・障害区分 など'}</span>}
+              {!detailsOpen && <span className="sm-details-summary">{detailsSummary || 'BOX・タイプ・エリア・県別・区分・移動手段'}</span>}
             </button>
             {detailsOpen && (
               <div className="sm-details-body">
@@ -998,7 +1075,7 @@ ${description || ''}
                   </div>
                 </div>
 
-                <div className="sm-row3">
+                <div className="sm-row2">
                   <div className="form-group sm-field">
                     <label htmlFor="division">区分</label>
                     <Select
@@ -1018,80 +1095,6 @@ ${description || ''}
                   <div className="form-group sm-field">
                     <label htmlFor="transport">移動手段</label>
                     <input type="text" id="transport" className="form-control" value={transport} onChange={(e) => setTransport(e.target.value)} disabled={isInputDisabled} />
-                  </div>
-                  <div className="form-group sm-field">
-                    <label htmlFor="time_limit">TIME</label>
-                    <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px 92px', gap: '0.65rem' }}>
-                  <div className="form-group sm-field" style={{ minWidth: 0 }}>
-                    <label htmlFor="disorder_type">障害区分</label>
-                    <Select
-                      id="disorder_type"
-                      className="form-control"
-                      value={disorderType}
-                      placeholder="-- 未設定 --"
-                      maxPanelHeight={320}
-                      onChange={(val) => {
-                        setDisorderType(val);
-                        // level は区分から自動で出す（区分を外したら level も空にする）
-                        setLevel(levelOfDisorder(val) ?? '');
-                      }}
-                      disabled={isInputDisabled}
-                      options={[
-                        { value: '', label: '-- 未設定 --', selectedLabel: '未設定' },
-                        ...DISORDER_CATEGORIES.map((c) => ({
-                          value: c.name,
-                          label: c.name,
-                          icon: <span style={levelTagStyle}>{c.level}</span>,
-                        })),
-                        // 定義表にない古い区分は、消さずに選べるよう残す
-                        ...(disorderType && !findDisorderCategory(disorderType)
-                          ? [{ value: disorderType, label: `${disorderType}（定義表にない区分）` }]
-                          : []),
-                      ]}
-                    />
-                  </div>
-                  <div className="form-group sm-field">
-                    <label htmlFor="level">level</label>
-                    <input
-                      type="text"
-                      id="level"
-                      className="form-control"
-                      value={level}
-                      placeholder="自動"
-                      readOnly
-                      tabIndex={-1}
-                      title={level3 ? 'level 2 が入っているので、level 2 を正とします' : '障害区分から自動で出します'}
-                      style={{
-                        cursor: 'default',
-                        textAlign: 'center',
-                        background: 'transparent',
-                        textDecoration: level3 && level ? 'line-through' : undefined,
-                        opacity: level3 && level ? 0.55 : 1,
-                      }}
-                      disabled={isInputDisabled}
-                    />
-                  </div>
-                  <div className="form-group sm-field">
-                    <label htmlFor="level3">level 2</label>
-                    <Select
-                      id="level3"
-                      className="form-control"
-                      value={level3}
-                      placeholder="-- なし --"
-                      title="内容によって level を変えたいときに入れます。入っていれば、こちらを正とします"
-                      onChange={(val) => setLevel3(val)}
-                      disabled={isInputDisabled}
-                      options={[
-                        { value: '', label: '-- なし --', selectedLabel: 'なし' },
-                        ...LEVELS.map((lv) => ({ value: lv, label: lv })),
-                        // A〜E 以外の古い値は、消さずに選べるよう残す
-                        ...(level3 && !(LEVELS as string[]).includes(level3) ? [{ value: level3, label: level3 }] : []),
-                      ]}
-                    />
                   </div>
                 </div>
 
