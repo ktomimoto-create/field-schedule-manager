@@ -1,4 +1,4 @@
-import { branchFromDepartment, isOsakaDefaultEmail, type Branch } from '../types';
+import { branchFromDepartment, isOsakaDefaultEmail, resolveStaffBranch, type Branch, type Staff } from '../types';
 
 export { OSAKA_DEFAULT_EMAILS, isOsakaDefaultEmail } from '../types';
 
@@ -46,4 +46,11 @@ export function makeProfileMatcher<P extends ProfileForBranch>(profiles: P[]) {
 // 名簿の人の拠点をエンジ名簿の部署から決める。判定できなければ undefined（呼び出し側の既定に任せる）
 export function staffBranchFromProfiles(st: StaffKey, match: (st: StaffKey) => ProfileForBranch | undefined): Branch | undefined {
   return branchFromDepartment(match(st)?.department) ?? (isOsakaDefaultEmail(st.email) ? 'osaka' : undefined);
+}
+
+// 東京・大阪をまだ選んだことがない予定管理者・開発者を、大阪の画面で開くか。
+// 名簿の拠点（エンジ名簿の部署から決めたもの）が西なら大阪。名簿に当たらなくても OSAKA_DEFAULT_EMAILS にあれば大阪
+export function opensInOsaka(matched: Pick<Staff, 'branch' | 'email'> | undefined, loginEmail: string | null | undefined): boolean {
+  if (matched && resolveStaffBranch(matched as Staff) === 'osaka') return true;
+  return isOsakaDefaultEmail(loginEmail);
 }

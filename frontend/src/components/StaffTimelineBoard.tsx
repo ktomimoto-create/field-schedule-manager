@@ -18,6 +18,7 @@ import './StaffLaneBoard.css';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
 import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
+import { personNameLines } from '../utils/personName';
 
 // 予定表の時間軸（カード表示を基にした形）: 1 人 1 行、左に担当、右に時間の軸。
 // 訪問カードを時刻の位置に置く。時間の指定が無い訪問は、出動から順番どおりに 1 件 60 分・移動（距離からの見込み＋10 分）で並べた「見込み」の位置（点線の枠）。
@@ -340,7 +341,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
           <div className="lane-person">
             <StaffAvatar member={r.member} name={r.name} size={26} />
             <span className="lane-person-text">
-              <span className="lane-name" title={r.name} style={{ '--len': [...r.name].length } as React.CSSProperties}>{r.name}</span>
+              <span className="lane-name" title={r.name}>{personNameLines(r.name).map((l, i) => <span key={i} className="lane-name-line">{l}</span>)}</span>
               <span className="lane-meta"><b>{r.live}</b>件・完了 <b>{r.done}</b></span>
               <span className="lane-meta stl-travel">
                 <span title={`今の順番で回ったときの移動の合計（${r.mode === 'car' ? '車' : '電車・徒歩'}）`}>
