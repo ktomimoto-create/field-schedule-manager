@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { fetchRoadPath } from '../utils/roadRoute';
 
 // 地図の入口。Google Maps のキー（VITE_GOOGLE_MAPS_API_KEY）があれば Google、無い・読み込めない・キーが弾かれたら地理院地図（Leaflet）で表示する。
 // FE動態（fe-dotai src/components/map）の作りを、動態マップで要る分だけに絞って移したもの。
@@ -31,8 +32,8 @@ export interface MapLine {
   color: string;
   /** 線の太さ（px） */
   weight?: number;
-  /** 向きの矢印を付ける（Google のときだけ） */
-  arrows?: boolean;
+  /** 直線ではなく実際の道に沿わせる（Google のときだけ。地理院地図では直線のまま） */
+  followRoads?: boolean;
 }
 
 export interface MapCanvasHandle {
@@ -201,21 +202,34 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
   useEffect(() => {
     if (!map) return;
+    let cancelled = false;
     polylines.current.forEach(l => l.setMap(null));
     polylines.current = lines
       .filter(l => l.path.length >= 2)
-      .map(l => new google.maps.Polyline({
-        map,
-        path: l.path,
-        strokeColor: l.color,
-        strokeOpacity: 0.85,
-        strokeWeight: l.weight ?? 4,
-        clickable: false,
-        zIndex: 1,
-        icons: l.arrows
-          ? [{ icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 3, strokeColor: l.color, fillColor: l.color, fillOpacity: 1 }, offset: '50%', repeat: '120px' }]
-          : undefined,
-      }));
+      .map(l => {
+        const line = new google.maps.Polyline({
+          map,
+          path: l.path,
+          strokeColor: l.color,
+          strokeOpacity: 0.85,
+          strokeWeight: l.weight ?? 4,
+          clickable: false,
+          zIndex: 1,
+          // 道に沿わせる線は、道の線が届いてから出す（直線が一瞬出てから変わらないように）
+          visible: !l.followRoads,
+        });
+        if (l.followRoads) {
+          void fetchRoadPath(l.path).then(path => {
+            if (cancelled) return;
+            line.setPath(path);
+            line.setVisible(true);
+          });
+        }
+        return line;
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [map, lines]);
 
   return <div ref={elRef} className="map-canvas" />;

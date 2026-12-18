@@ -280,15 +280,26 @@
 
 .card-meta-row {
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0.75rem;
   font-size: 0.75rem;
   color: var(--text-secondary);
+  min-width: 0;
 }
 
+/* 時刻・区・完了の時刻は途中で折り返さない（「大田／区」「完／了」と 2 行に割れないように） */
 .card-meta-item {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.card-meta-row .card-completed-time-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .card-desc-box {
