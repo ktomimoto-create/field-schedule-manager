@@ -2403,6 +2403,9 @@
 .matrix-controls .calendar-division-select.select-trigger {
   box-sizing: border-box;
   height: 32px;
+  /* form-control の width: 100% を受けて見出しの行をはみ出さないよう、中身の幅にする */
+  width: auto;
+  flex: 0 0 auto;
   min-width: 132px;
   font-size: 0.78rem;
   line-height: 1.4;
