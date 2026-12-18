@@ -1420,6 +1420,10 @@ main {
 .sm-span2 {
   grid-column: 1 / -1;
 }
+/* 依頼番号は 1 行に 1 つ。号機は次の行の左から */
+.sm-row-start {
+  grid-column-start: 1;
+}
 .sm-label-note {
   margin-left: 4px;
   color: var(--primary);
@@ -1525,13 +1529,6 @@ main {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.6rem;
-}
-/* 日付の下に TIME を積む（右の「時間」の欄が縦に長いので、その横の空きを使う） */
-.sm-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  min-width: 0;
 }
 /* 障害区分・level・level 2 を 1 行に */
 .sm-disorder {
