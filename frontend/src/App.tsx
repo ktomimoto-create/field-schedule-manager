@@ -1261,10 +1261,20 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     selfName: selfEditorName,
     onOpenNotice: id => handleOpenNotice(id),
   });
+  // 通知を押したら、編集画面ではなく、行動予定の「表」でその予定の「結果」のセルに選択を合わせる（2026-12-18 上田さん）。
+  // そのまま結果を押す・管理者確認ができるように。日付はその予定の日に移す
+  const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
   const handleOpenNotice = (scheduleId: number) => {
-    if (isModalOpen && !modalReadOnly && !window.confirm('編集中の予定を閉じて、通知の予定を開きますか？')) return;
     const target = schedules.find(s => Number(s.id) === scheduleId);
-    if (target) handleOpenEditModal(target);
+    if (!target) return;
+    if (isModalOpen) {
+      if (!modalReadOnly && !window.confirm('編集中の予定を閉じて、通知の予定へ移りますか？')) return;
+      setIsModalOpen(false);
+    }
+    setActiveTab('action');
+    if (canManageDay) setDayView('table');
+    if (target.date) setViewDate(target.date);
+    setFocusRequest({ id: scheduleId, seq: Date.now() });
   };
 
   const handleSaveSchedule = async (scheduleData: Partial<Schedule>) => {
@@ -2193,6 +2203,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     loadStatusHistory={loadStatusHistory}
                     viewDate={viewDate}
                     onViewDateChange={setViewDate}
+                    focusRequest={focusRequest}
                     schedules={transferredSchedules}
                     staff={branchStaff}
                     workTypes={workTypes}
