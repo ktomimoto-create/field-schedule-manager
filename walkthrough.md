@@ -1603,6 +1603,33 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
   - 府県名は正式名にそろえ（`prefFullName`）、関東以外の府県にも 1 府県 1 色を決めた（大阪・京都・兵庫・滋賀・奈良・和歌山・愛知・広島・福岡・北海道・鹿児島。ほかは灰色）。
 - 検証: テストを先に書いて落ちることを確かめた。`tsc -b` 0 件、vitest 57 ファイル 350 件、vite build 成功。
 
+## 2026-12-18: 大阪の事務の方が東京の画面で開く
+- 報告（上田さん）: 大阪の事務の方が東京の予定しか見られていない。
+- 原因: 予定管理者・開発者は、東京・大阪をまだ選んだことがないと東京で開く。大阪で開くのは `OSAKA_DEFAULT_EMAILS`（黒川さん・池尻さん）だけで、名簿の拠点（エンジ名簿の部署から決めた東西）は見ていなかった。西の予定管理者（川上さん・安藤さん・農山さん・宮地さん・渡部さん・大阪info）は東京で開いていた。
+- 対応:
+  - `utils/staffBranch.ts` の `opensInOsaka`: 名簿の拠点が西なら大阪。名簿に当たらなくても `OSAKA_DEFAULT_EMAILS` にあれば大阪。App.tsx のログイン時の既定はこれで決める（選んだことがある人は、その選択のまま）。
+  - エンジ名簿に部署が無い大阪info（o_info）を `OSAKA_DEFAULT_EMAILS` に足した。
+- 検証: `staffBranch.test.ts` に 4 件足し、先に落ちることを確かめた。`tsc -b` 0 件、vitest 59 ファイル 362 件すべて成功、vite build 成功。
+
+## 2026-12-18: マスタ管理で、開発者がスタッフの最終ログインを見られるようにする
+- 依頼（上田さん）: 開発者はマスタ管理で最終ログインが分かるようにしたい。
+- 対応:
+  - `sql/last_login.sql`: `fsm_staff_last_logins()`。auth.users のメールと last_sign_in_at を返す読み取り専用の関数。開発者だけ（`fsm_sche_push_allowed()` で判定）。
+  - `utils/lastLogin.ts`: 今日／昨日／M/D／YYYY/M/D の出し方と、メールでの突き合わせ。
+  - `MasterManagementView.tsx`: 「アクセス権限」の右に「最終ログイン」の列。関数が無いときは「—」。
+- 検証: `scripts/sheet-sync/test/last-login.test.mjs` 5 件（開発者は読める・予定管理者と anon とメールの無いログインは 42501・SQL Editor は読める・anon に実行権限なし）、`lastLogin.test.ts` 7 件。`tsc -b` 0 件、vitest 61 ファイル 369 件、sheet-sync 50 件、vite build 成功。
+- 本番: `sql/last_login.sql` を Waypoint の SQL Editor で流す必要がある（富本さん）。
+
+## 2026-12-18: 表の「移動」に Fun-navi の車・バイク・電車を出す
+- 依頼（上田さん）: 「Funnaviの情報を基に、[移動]に車両を入れたりしたいよね　車両89-91とか、電車、バイクとかね」
+- 調べたこと: 表の「移動」（transport）は 11/18 以降の予定 1,000 件がすべて空。Fun-navi の予約は FE動態が共有 Supabase の `fd_ac_reservations` に取り込んでいる（12/18 15:30 も成功・その日 19 件）が、FE動態の管理者しか読めない。
+- 対応:
+  - `sql/shared/fsm_vehicle_day.sql`（共有 Supabase で流す）: その日の車の使い方だけを返す関数。利用目的の文面は返さない。
+  - `utils/vehicleDay.ts`: `transportOf`（予約の車 → 専用車・専用バイク → 今日・過去は電車）と `useVehicleDay`。
+  - 表の「移動」が空の予定に、東京の人だけ表示（列の幅 48px → 72px）。移動の見込みも東京の人はこれで車・電車を決める。
+- 12/18 のデータで関数の中身を SELECT で試した: 予約の車 12 人（丸山・佐藤・原・吉沼・山内・平本・松下・神崎・築地・藤田・阿部・高倉）、専用の車・バイク 12 台。
+- 検証: テストを先に書いて落ちることを確かめた。PGlite 6 件（`scripts/sheet-sync/test/vehicle-day.test.mjs`）、vitest 367 件、`tsc -b` 0 件、build 成功。GridView の eslint エラーは main と同じ 9 件。
+
 ## 2026-12-18: LRT の予定の完了時刻を、Waypoint が「まだ」→「完了」を見た時刻で残す
 - 依頼（上田さん）: 「LRTから完了が入った時間を完了時間とすれば？」→「それで進めて」。
 - 背景: LRT の API は作業の状態だけを返し、完了した時刻を返さない（12/18 に本番の LRT の返り値を読んで確かめた。tasks は label と status だけ）。

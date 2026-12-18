@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './staffBranch'
+import { isOsakaDefaultEmail, makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './staffBranch'
 
 const profiles = [
   { display_name: '片山章太', email: 's_katayama@fts.co.jp', employee_id: null, department: '福岡支店' },
@@ -47,5 +47,21 @@ describe('既定を西にする人', () => {
   it('isOsakaDefaultEmail は大文字・空白を無視する', () => {
     expect(isOsakaDefaultEmail(' H_Kurokawa@fts.co.jp ')).toBe(true)
     expect(isOsakaDefaultEmail('k_ueda@fts.co.jp')).toBe(false)
+  })
+})
+
+describe('opensInOsaka（東京・大阪を選んだことがない予定管理者・開発者の既定）', () => {
+  it('名簿の拠点が西の予定管理者は大阪で開く（川上さん・宮地さんなど）', () => {
+    expect(opensInOsaka({ branch: 'osaka', email: 's_kawakami@fts.co.jp' }, 's_kawakami@fts.co.jp')).toBe(true)
+  })
+  it('名簿の拠点が東の人は大阪にしない', () => {
+    expect(opensInOsaka({ branch: 'tokyo', email: 's_dobashi@fts.co.jp' }, 's_dobashi@fts.co.jp')).toBe(false)
+  })
+  it('エンジ名簿に部署が無い大阪info（o_info）も大阪で開く', () => {
+    expect(opensInOsaka({ email: 'o_info@fts.co.jp' }, 'o_info@fts.co.jp')).toBe(true)
+  })
+  it('名簿に当たらなくても OSAKA_DEFAULT_EMAILS の人は大阪で開く', () => {
+    expect(opensInOsaka(undefined, 'N_Ikejiri@fts.co.jp')).toBe(true)
+    expect(opensInOsaka(undefined, 'k_ueda@fts.co.jp')).toBe(false)
   })
 })

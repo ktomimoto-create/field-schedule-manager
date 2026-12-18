@@ -24,7 +24,7 @@ import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
-import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
+import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './utils/staffBranch';
 import { todayJst } from './utils/timeline/dates';
 import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
@@ -400,8 +400,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
-        // 黒川様などはデフォルトで大阪支店を初期選択（未設定時）
-        if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+        // 名簿の拠点が西の人（黒川様など）は、東京・大阪を選んだことがなければ大阪で開く
+        if (opensInOsaka(matched, loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
@@ -414,8 +414,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         setCurrentStaffId(matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
         if (!canManageSchedules(normalizeRole(matched.role))) setCurrentBranch(resolveStaffBranch(matched));
-        // 予定管理者でも、既定を大阪にする人は大阪支店を初期選択（未設定時。池尻様など）
-        else if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+        // 予定管理者も、名簿の拠点が西なら（大阪の事務の方・池尻様など）、東京・大阪を選んだことがなければ大阪で開く
+        else if (opensInOsaka(matched, loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }

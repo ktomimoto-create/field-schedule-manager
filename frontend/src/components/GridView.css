@@ -1540,3 +1540,18 @@ tr:hover .cell-edit-modal-btn {
 .grid-add-same:hover {
   filter: brightness(1.12);
 }
+
+/* 表の「移動」: 空の予定に Fun-navi から自動で出す車・バイク・電車（2026-12-18） */
+.auto-transport {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.auto-transport.is-car { color: #2563eb; }
+.auto-transport.is-bike { color: #0e9aa7; }
+.auto-transport.is-train { color: var(--text-muted); }
