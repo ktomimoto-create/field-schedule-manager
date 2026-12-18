@@ -166,6 +166,28 @@
   margin-left: auto;
   color: var(--danger);
 }
+/* 終わった時刻（✓ 11:57）。4 行目（場所の行）の左端。場所のバッジは右のまま。NG は赤 */
+.lane-done-at {
+  flex-shrink: 0;
+  margin-right: auto;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+  color: #16a34a;
+  font-weight: 700;
+}
+.lane-done-at.is-ng {
+  color: #dc2626;
+}
+.lane-done-at-time {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.lane-done-at {
+  font-size: 0.72rem;
+}
 /* 物件名は識別テキストなので省略せず、2 行まで折り返す（それ以上は吹き出しで全文） */
 .lane-property {
   display: -webkit-box;
