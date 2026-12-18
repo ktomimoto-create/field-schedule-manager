@@ -8,6 +8,7 @@ import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
 import { isOfficeNotice } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
+import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { TimelineView } from './TimelineView';
@@ -118,6 +119,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     }
     for (const p of map.values()) {
       p.visits.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
+      // 一覧のカードと同じく、終わった予定を上にまとめて終わった順に（ピンの番号・ルートもこの順）
+      p.visits = orderFinishedFirst(p.visits);
       p.status = statusOf(p.events);
       const located = [...p.events].filter(e => e.lat != null && e.lng != null).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).pop();
       p.pos = located ? { lat: located.lat!, lng: located.lng!, at: located.occurred_at } : null;
@@ -375,6 +378,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         <div className="dm-list dm-board">
           <TimelineView
             embedded
+            finishedFirst
             collapsible
             schedules={schedules}
             staff={staff}

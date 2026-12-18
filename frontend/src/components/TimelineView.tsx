@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, UserRole } from '../types';
+import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
 import { getShortName, canManageSchedules, isLrtSchedule } from '../types';
 
 import { Calendar, Clock, MapPin, ChevronLeft, ChevronRight, GripVertical, ChevronUp, ChevronDown, Check, Columns3, ChartGantt } from 'lucide-react';
@@ -36,6 +37,8 @@ interface TimelineViewProps {
   onViewDateChange?: (date: string) => void;
   /** 予定表の「担当ごと」表示として埋め込む（見出し・日付・切替は予定表側が持つ） */
   embedded?: boolean;
+  /** 終わった予定を上にまとめ、終わった順に並べる（動態マップ）。終わった予定は手で並べ替えない */
+  finishedFirst?: boolean;
   /** 埋め込み時: 自分の予定だけ（予定表の「自分の予定のみ表示」） */
   onlyMine?: boolean;
   /** 担当ごとに縦に積み、見出しを押すとたためる（動態管理・スマホ） */
@@ -65,6 +68,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   viewDate,
   onViewDateChange,
   embedded = false,
+  finishedFirst = false,
   onlyMine,
   collapsible = false,
   collapsedIds,
@@ -452,9 +456,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
         >
         {filteredStaff.map(member => {
           // 当日のこのスタッフ宛ての予定（sort_order昇順でソート）
-          const memberSchedules = todaySchedules
+          const byOrder = todaySchedules
             .filter(s => s.staff_id === member.id)
             .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+          const memberSchedules = finishedFirst ? orderFinishedFirst(byOrder) : byOrder;
 
           return (
             <div key={member.id} className={`staff-board-column${collapsible && collapsed.has(member.id) ? ' is-collapsed' : ''}${selectedStaffId === member.id ? ' is-selected' : ''}`}>
@@ -519,7 +524,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     const isLrt = isLrtSchedule(schedule);
                     const canEdit = !isLrt && (canManageSchedules(currentUserRole) || isMySchedule);
                     // 並び替えは LRT の予定もできる（順番は LRT 側に保存する）
-                    const canReorder = canManageSchedules(currentUserRole) || isMySchedule;
+                    // 終わった順に自動で並べる画面では、終わった予定は動かさず、まだの予定は終わった予定より上へ動かさない
+                    const isFinished = finishedFirst && isFinishedSchedule(schedule);
+                    const canReorder = (canManageSchedules(currentUserRole) || isMySchedule) && !isFinished;
+                    const prevFinished = finishedFirst && idx > 0 && isFinishedSchedule(memberSchedules[idx - 1]);
 
                     return (
                       <div
@@ -527,7 +535,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                         draggable={canReorder}
                         onDragStart={(e) => handleDragStart(e, schedule)}
                         onDragOver={handleDragOver}
-                        onDrop={(e) => handleDrop(e, schedule, memberSchedules)}
+                        onDrop={(e) => {
+                          if (isFinished) {
+                            e.preventDefault();
+                            setDraggedItem(null);
+                            return;
+                          }
+                          handleDrop(e, schedule, memberSchedules);
+                        }}
                         className={`schedule-item-card ${isLrt ? 'lrt-card' : ''} ${isCompleted ? 'completed' : ''} ${schedule.status === 'draft' ? 'draft-card' : ''} ${draggedItem?.id === schedule.id ? 'dragging' : ''}`}
                       >
                         {/* 左部：移動・順序 */}
@@ -538,7 +553,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             <div className="card-sort-buttons">
                               <button 
                                 className="btn-sort-action"
-                                disabled={idx === 0}
+                                disabled={idx === 0 || prevFinished}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleMoveCard(schedule, 'up', memberSchedules);
