@@ -4,6 +4,7 @@ import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { hmToMin, progressOf, statusMeta } from '../utils/scheduleDisplay';
 import { jstHm, type FeEvent } from '../utils/feEvents';
+import { isCancelledSchedule } from '../utils/result';
 import { StaffAvatar } from './ScheduleCards';
 import { UNASSIGNED, VisitCardBody } from './StaffLaneBoard';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
@@ -128,6 +129,8 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
   const rows = useMemo<Row[]>(() => {
     const map = new Map<string, { key: string; name: string; member?: Staff; course: number; items: Schedule[] }>();
     for (const s of schedules) {
+      // キャンセル（予定・結果のどちらか）は時間軸に置かない（置く時間も場所も無く、担当未定の行に薄く残って紛らわしいため。2026-12-18 上田さん）
+      if (isCancelledSchedule(s)) continue;
       // 担当の ID が無くても、名前がマスタの人に当たればその人（例: 高田）
       const member = findScheduleStaff(staff, s);
       const name = member ? member.name : s.staff_name || UNASSIGNED;
