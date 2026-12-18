@@ -419,6 +419,16 @@
   cursor: default;
 }
 
+/* 予定完了確定した日: 到着・作業完了を押せないことの案内 */
+.fe-closed-note {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  font-size: 13px;
+  line-height: 1.5;
+}
 /* 「ナビ」: Google マップの道案内を開く。アクセントは塗らずゴースト */
 .fe-nav {
   display: inline-flex;

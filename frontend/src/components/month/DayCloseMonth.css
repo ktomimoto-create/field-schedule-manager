@@ -1,0 +1,185 @@
+/* 月間予定の「完了確定」: 日ごと・拠点ごとに確定したかを見るカレンダー */
+.dcm-root {
+  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
+  line-height: 1.5;
+}
+
+.dcm-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.dcm-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: 16px;
+  font-size: 13px;
+}
+.dcm-summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.dcm-summary-branch {
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+.dcm-summary-item .dcm-num {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 2ch;
+  text-align: right;
+}
+.dcm-summary-sep,
+.dcm-summary-unit {
+  color: var(--text-muted);
+}
+
+.dcm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.dcm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dcm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.dcm-dot.is-closed { background: #16a34a; }
+.dcm-dot.is-open { background: #ea580c; }
+.dcm-dot.is-none { border: 1px solid var(--text-muted); }
+
+.dcm-note {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(234, 88, 12, 0.08);
+  color: #c2410c;
+  font-size: 13px;
+}
+
+.dcm-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.dcm-weekday {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.dcm-weekday.is-sat,
+.dcm-date.is-sat { color: #2563eb; }
+.dcm-weekday.is-sun,
+.dcm-date.is-sun { color: #dc2626; }
+
+.dcm-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--border-cell);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+}
+.dcm-cell.is-blank {
+  border-color: transparent;
+  background: transparent;
+}
+.dcm-cell.is-today {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary) inset;
+}
+
+.dcm-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.dcm-today-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/* 拠点ごとの行（押すとその日の表へ）。高さをそろえ、名前は左・状態は右 */
+.dcm-branch {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+.dcm-branch:hover {
+  filter: brightness(1.12);
+  box-shadow: 0 0 0 1px var(--primary) inset;
+}
+.dcm-branch:active {
+  transform: translateY(1px);
+}
+.dcm-branch-name {
+  font-weight: 700;
+}
+.dcm-branch-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dcm-branch.is-closed {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.35);
+  color: #15803d;
+}
+.dcm-branch.is-open {
+  background: rgba(234, 88, 12, 0.08);
+  border-color: rgba(234, 88, 12, 0.35);
+  color: #c2410c;
+}
+.dcm-branch.is-none {
+  border-style: dashed;
+  border-color: var(--border-cell);
+  color: var(--text-muted);
+}
+.dcm-branch.is-future {
+  color: var(--text-muted);
+}
+.dcm-cell.is-future .dcm-date {
+  opacity: 0.7;
+}
+
+.dark-theme .dcm-branch.is-closed { color: #4ade80; }
+.dark-theme .dcm-branch.is-open { color: #fb923c; }
