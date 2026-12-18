@@ -1500,6 +1500,26 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
                 const isLrt = isLrtSchedule(schedule);
+                // 同じ人の予定を追加する ＋（名前のすぐ右。行にカーソルを乗せたときだけ見える。予定管理者だけ）
+                const addSameName = isAdmin && !isLrt ? (staffMember?.name || schedule.staff_name || '') : '';
+                const addSameBtn = addSameName ? (
+                  <button
+                    type="button"
+                    className="grid-add-same"
+                    title={`${getShortName(addSameName)} さんの予定を追加`}
+                    aria-label={`${getShortName(addSameName)} さんの予定を追加`}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addForStaff(addSameName);
+                    }}
+                  >
+                    <Plus size={12} />
+                  </button>
+                ) : null;
+                // ＋の分（20px＋すき間 6px）は、長い名前の文字を小さくする計算から引く
+                const addSameSpace = addSameBtn ? 26 : 0;
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
@@ -1662,40 +1682,25 @@ export const GridView: React.FC<GridViewProps> = ({
                               {getShortName(staffMember.name).substring(0, 1)}
                             </div>
                           )}
-                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 46px) / ${[...getShortName(staffMember.name)].length}))` }}>
+                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
                             {getShortName(staffMember.name)}
                           </span>
+                          {addSameBtn}
                         </div>
                         </PersonHover>
                       ) : (
                         schedule.staff_name ? (
                           <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
-                          <div style={{ width: '100%', containerType: 'inline-size' }}>
-                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
+                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${18 + addSameSpace}px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
                               {getShortName(schedule.staff_name)}
                             </span>
+                            {addSameBtn}
                           </div>
                           </PersonHover>
                         ) : (
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
-                      )}
-                      {/* 同じ人の予定を追加（行にカーソルを乗せたときだけ出す。予定管理者だけ） */}
-                      {isAdmin && !isLrt && (staffMember || schedule.staff_name) && (
-                        <button
-                          type="button"
-                          className="grid-add-same"
-                          title={`${getShortName(staffMember?.name || schedule.staff_name || '')} さんの予定を追加`}
-                          aria-label={`${getShortName(staffMember?.name || schedule.staff_name || '')} さんの予定を追加`}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            addForStaff(staffMember?.name || schedule.staff_name || '');
-                          }}
-                        >
-                          <Plus size={12} />
-                        </button>
                       )}
                       {isBottomRightSelectedCell(rowIndex, 9) && <div className="cell-fill-handle" />}
                     </td>
