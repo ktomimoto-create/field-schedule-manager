@@ -430,6 +430,21 @@
   box-shadow: inset 3px 0 0 var(--warning);
 }
 
+/* 管理者がまだ確認していない完了・NG＝オレンジ（予定管理者の画面だけ。確認すると完了の緑に戻る） */
+.row-unchecked {
+  background: rgba(234, 88, 12, 0.1) !important;
+  box-shadow: inset 3px 0 0 #ea580c;
+}
+.dark-theme .row-unchecked {
+  background: rgba(234, 88, 12, 0.16) !important;
+}
+.spreadsheet-row.row-unchecked:hover {
+  background: rgba(234, 88, 12, 0.2) !important;
+}
+.dark-theme .spreadsheet-row.row-unchecked:hover {
+  background: rgba(234, 88, 12, 0.28) !important;
+}
+
 /* キャンセル＝灰。文字も薄くし、物件名に取り消し線（2026-12-17 上田さん「キャンセルってわかりづらい」） */
 .row-cancelled {
   background: rgba(100, 116, 139, 0.16) !important;
@@ -625,14 +640,16 @@
   transition: var(--transition-fast);
 }
 .btn-result-done { --c: #059669; background: color-mix(in srgb, #059669 12%, var(--bg-primary)); }
-.btn-result-ng { --c: #d97706; background: color-mix(in srgb, #d97706 12%, var(--bg-primary)); }
+.btn-result-ng { --c: #dc2626; background: color-mix(in srgb, #dc2626 12%, var(--bg-primary)); }
+/* 管理者がまだ確認していない完了・NG（予定管理者の画面だけ）。確認すると完了は緑・NG は赤に戻る */
+.btn-result.is-unchecked { --c: #ea580c; background: color-mix(in srgb, #ea580c 14%, var(--bg-primary)); }
 .btn-result-cancel { --c: #475569; background: color-mix(in srgb, #64748b 18%, var(--bg-primary)); }
 .dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
 .btn-result-label { display: inline-flex; align-items: center; gap: 4px; }
 .btn-result-time { font-size: 0.65rem; opacity: 0.8; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
-.result-badge-ng { color: #d97706; background: color-mix(in srgb, #d97706 12%, transparent); }
+.result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
 .dark-theme .result-badge-cancel { color: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, transparent); }
 .result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
@@ -1249,25 +1266,6 @@ tr:hover .cell-edit-modal-btn {
 }
 
 /* 管理者確認（結果の下）: 未確認＝橙の枠のボタン、確認済み＝確認した人と時刻 */
-.btn-admin-check {
-  display: block;
-  box-sizing: border-box;
-  height: 13px;
-  margin: 0;
-  padding: 0 8px;
-  border: 1px solid #d97706;
-  border-radius: 4px;
-  background: #fffbeb;
-  color: #b45309;
-  font-size: 0.62rem;
-  font-weight: 700;
-  line-height: 11px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn-admin-check:hover {
-  background: #fef3c7;
-}
 .admin-checked-label {
   display: inline-flex;
   align-items: center;
