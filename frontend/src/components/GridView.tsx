@@ -73,6 +73,8 @@ const GRID_COLUMNS: (keyof Schedule)[] = [
 ];
 
 interface GridViewProps {
+  /** 通知などから「この予定の結果のセルへ」移る依頼（seq が変わるたびに 1 回だけ移る。表のときだけ） */
+  focusRequest?: { id: number; seq: number } | null;
   /** 表示（カード一覧 / 時間軸 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'timeline' | 'table';
   /** 開いたときに「自分の予定だけ」にする（作業者・FE 画面の「予定の詳細」から開いたとき） */
@@ -109,6 +111,7 @@ interface GridViewProps {
 
 export const GridView: React.FC<GridViewProps> = ({
   viewMode: viewModeProp,
+  focusRequest,
   initialMyScheduleOnly = false,
   schedules,
   staff,
@@ -735,6 +738,42 @@ export const GridView: React.FC<GridViewProps> = ({
     selectionStartCoordRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowIdsKey]);
+
+  // 通知から来たとき: その予定の行の「結果」のセルに選択の枠を合わせ、画面の中ほどまで動かす。
+  // 絞り込み（担当者・状況・区分・未確認・自分の予定だけ）で隠れていたら、1 回だけ絞り込みを外してから探す。
+  // 上の「行が入れ替わったら枠を消す」のあとに置く（日付が変わって行が入れ替わった回でも、枠が残るように）
+  const handledFocusSeqRef = useRef<number | null>(null);
+  const focusFilterResetSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest || viewMode !== 'table') return;
+    if (handledFocusSeqRef.current === focusRequest.seq) return;
+    const rowIndex = sortedSchedules.findIndex(s => Number(s.id) === focusRequest.id);
+    if (rowIndex < 0) {
+      const target = schedules.find(s => Number(s.id) === focusRequest.id);
+      // まだ日付が変わっていない（読み込み待ち）なら次の描画で探す
+      if (!target || target.date !== selectedDate) return;
+      if (focusFilterResetSeqRef.current !== focusRequest.seq) {
+        focusFilterResetSeqRef.current = focusRequest.seq;
+        setFilterStaff('all');
+        setFilterStatus('all');
+        setFilterDivision('all');
+        setUncheckedFilter('');
+        setMyScheduleOnly(false);
+      }
+      return;
+    }
+    handledFocusSeqRef.current = focusRequest.seq;
+    const col = GRID_COLUMNS.indexOf('result');
+    selectionStartCoordRef.current = { rowIndex, colIndex: col };
+    updateSelectionOverlayDom(rowIndex, col, rowIndex, col);
+    const cell = document.getElementById(`grid-cell-${rowIndex}-${col}`);
+    cell?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    // 行を少しのあいだ光らせる（描き直しを起こさないよう、クラスを直接付け外しする）
+    const row = cell?.closest('tr');
+    row?.classList.add('focus-flash');
+    window.setTimeout(() => row?.classList.remove('focus-flash'), 2400);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.seq, rowIdsKey, viewMode, selectedDate]);
 
   // スクロールコンテナ監視および表示倍率変更時の中央位置維持（Center-anchored Zoom）
   useEffect(() => {
