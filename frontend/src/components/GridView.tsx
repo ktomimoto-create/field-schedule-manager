@@ -266,8 +266,9 @@ export const GridView: React.FC<GridViewProps> = ({
   const [filterStatus, setFilterStatus] = useState<string>('all');
   // 区分（FTS・委託・未定）の絞り込み。組み合わせは 1 つのプルダウンから選ぶ（バッジを増やさない）
   const [filterDivision, setFilterDivision] = useState<string>('all');
-  // ガント（時間軸）の区分は別に持ち、最初は FTS だけ（2026-12-18 上田さん「ガントはデフォルトFTSのみでOK」）
-  const [ganttDivision, setGanttDivision] = useState<string>('fts');
+  // カード表示・ガント（時間軸）の区分は表とは別に持ち、最初は FTS だけ
+  // （2026-12-18 上田さん「ガントはデフォルトFTSのみでOK」「カード表示もFTSデフォルトでOK」）。カードとガントは同じ値を使う
+  const [boardDivision, setBoardDivision] = useState<string>('fts');
   const [isPrintPreviewOpen, setIsPrintPreviewOpen] = useState(false);
 
   // 表示の切替: カード一覧（既定）/ 時間軸 / 表
@@ -292,10 +293,10 @@ export const GridView: React.FC<GridViewProps> = ({
   // 時間軸は予定管理者だけ。作業者には出さない（時刻の位置に置かれると縛られているように感じるため）
   const canTimeAxis = canManageSchedules(currentUserRole);
   const showTimeAxis = canTimeAxis && cardTimeAxis;
-  // ガント（時間軸の並び）を出しているか。区分の絞り込みは表・カードとは別の値を使う
-  const isGantt = viewMode === 'timeline' || (viewMode === 'card' && showTimeAxis);
-  const activeDivision = isGantt ? ganttDivision : filterDivision;
-  const setActiveDivision = isGantt ? setGanttDivision : setFilterDivision;
+  // カード・ガント（表以外）を出しているか。区分の絞り込みは表とは別の値を使う
+  const isBoard = viewMode !== 'table';
+  const activeDivision = isBoard ? boardDivision : filterDivision;
+  const setActiveDivision = isBoard ? setBoardDivision : setFilterDivision;
 
   // 切り替えは流れるように: 同じ予定のカードを、前の位置・幅から新しい位置・幅へ滑らせる（FLIP）。
   // 行・見出し・カードの大きさは両方の表示でそろえてあるので、動くのはカードの位置だけになる
