@@ -32,6 +32,7 @@ import { ResultMenu } from './shared/ResultMenu';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -534,7 +535,7 @@ export const GridView: React.FC<GridViewProps> = ({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const copyToastTimerRef = useRef<any>(null);
 
-  const sortedSchedules = [...cleansedSchedules].sort((a, b) => {
+  const sortedRaw = [...cleansedSchedules].sort((a, b) => {
     if (sortColumn === 'default') {
       return compareSchedules(a, b);
     }
@@ -556,6 +557,8 @@ export const GridView: React.FC<GridViewProps> = ({
     const cmp = valA.localeCompare(valB, 'ja', { numeric: true });
     return sortOrder === 'asc' ? cmp : -cmp;
   });
+  // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
+  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(sortedRaw) : sortedRaw;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
