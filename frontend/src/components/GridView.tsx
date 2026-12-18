@@ -708,6 +708,22 @@ export const GridView: React.FC<GridViewProps> = ({
     selectionRangeRef.current = null;
   };
 
+  // 選択の枠とコピーの点線は「何行目か」で覚えている。拠点・日付・絞り込み・並べ替えで
+  // 表に並ぶ行が入れ替わったら、別の予定を囲んでしまうので両方とも消す（2026-12-18 上田さん）。
+  // 同じ行のまま読み直しただけ（数秒ごとの再取得など）なら消さない。
+  // コピーした中身はクリップボードに残るので、別の拠点で貼り付けることはできる。
+  const rowIdsKey = sortedSchedules.map(s => s.id).join('|');
+  const prevRowIdsKeyRef = useRef(rowIdsKey);
+  useEffect(() => {
+    if (prevRowIdsKeyRef.current === rowIdsKey) return;
+    prevRowIdsKeyRef.current = rowIdsKey;
+    copiedRangeRef.current = null;
+    if (copyOverlayRef.current) copyOverlayRef.current.style.display = 'none';
+    clearSelectionOverlay();
+    selectionStartCoordRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowIdsKey]);
+
   // スクロールコンテナ監視および表示倍率変更時の中央位置維持（Center-anchored Zoom）
   useEffect(() => {
     const wrapper = tableWrapperRef.current;
