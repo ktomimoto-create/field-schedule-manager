@@ -2041,3 +2041,18 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
   - `CalendarView` に `showAllStaffRows` を足し、`App.tsx` から大阪の画面のときだけ `true` を渡す。
 - **並び**: コース番号の無い人のフリーの行は、コース番号のある予定のあと、担当者（スタッフの id）ごとに並ぶ（`compareSchedules` は変えていない）。
 - **影響しないもの**: 東京の月間予定・行動予定・シート取り込み・担当者マスタ。行動予定の表（`GridView`）は元からフリーの行を出さない。
+
+## 40. スタッフの権限を Employee Master に書き戻す（2026-12-18）
+- **背景**: マスタ管理で変えた内容は、今まで Waypoint の `staff` にだけ残り、Employee Master（共有 Supabase の `profiles`）には入らなかった。Employee Master には予定表用の権限の列 `sche_role`（developer・manager・staff）があるのに、Waypoint の権限と別々に管理されていた（上田さんの依頼）。
+- **書き戻すのは権限だけ**: 氏名・メール・社員番号・部署（東西）・顔写真は Employee Master が正本のまま（2 章の「社員マスタ同期」で Waypoint に取り込む）。メールはほかのアプリのログインにも使われるので、Waypoint から書き換えない。コース番号・スモール対象は Waypoint だけの項目なので書き戻さない。
+- **作り**:
+  - Waypoint の DB（`sql/sche_role_sync.sql`）: `staff` の `role`・`email`・`employee_code` が変わったら、トリガー `trg_staff_push_sche_role` が pg_net で共有 Supabase の `rpc/fsm_set_sche_role` を呼ぶ。非同期なので、送るのに失敗しても Waypoint の保存は止まらない。画面のコードは変えていない（マスタ管理・貼り付け取り込み・SQL のどこで変えても送られる）。
+  - 共有 Supabase（employee-master の `supabase/migrations/20261218_fsm_sche_role_sync.sql`）: `fsm_set_sche_role(合言葉, 社員番号, メール, 権限)` が、社員番号 → メールの順で 1 人を探して `sche_role` だけを書く。見つからなければ何もしない（外注の FE・FR、大阪info など）。書いたものは `fsm_sche_role_sync_log` に残る。
+  - 合言葉: Waypoint の DB の `fsm_new_em_sche_token()` が作って `fsm_private_settings` にしまい、SHA-256 だけを返す。共有 Supabase 側はそのハッシュだけを `fsm_register_sche_role_token` で登録する。合言葉そのものは Waypoint の DB から出ない。
+  - 共有 Supabase の権限列ガード（`fn_profiles_guard_privileged_columns`）は、`fsm_set_sche_role` の中で `sche_role` を書く 1 文の間だけ通す（合言葉で確かめたあと）。
+- **入れたときの差**（2026-12-18 時点）: Waypoint の 57 人のうち、37 人は今の `sche_role` と同じ、12 人は `sche_role` が空（大阪の 9 人・福岡支店の 2 人・高倉さん）、8 人は Employee Master に当たらない（外注 6 件・坂田学・大阪info）。違う値の人はいないので、最初のまとめ送り（`fsm_push_all_sche_roles()`）で変わるのは空の 12 人だけ。坂田学は社員番号（Waypoint 500062・Employee Master 100034）もメールも違うので当たらない。
+- **本番への適用**（順番どおりに）:
+  1. 共有 Supabase で employee-master の `20261218_fsm_sche_role_sync.sql` を流す（上田さん）。
+  2. Waypoint の DB で `sql/sche_role_sync.sql` を流し、`select public.fsm_new_em_sche_token();` のハッシュを上田さんに渡す（富本さん）。
+  3. 共有 Supabase で `select public.fsm_register_sche_role_token('<ハッシュ>', 'Waypoint');`（上田さん）。
+  4. Waypoint の DB で `select public.fsm_push_all_sche_roles();` を 1 回流し、`net._http_response` で 200 が返っているか見る（富本さん）。
