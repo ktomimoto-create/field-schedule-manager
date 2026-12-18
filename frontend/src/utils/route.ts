@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toHalfWidth, type Schedule } from '../types';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
 import { parseTimeSlot } from './scheduleDisplay';
+import { BRANCH_OFFICES, type BranchId } from './branchArea';
 
 // 訪問の順番と移動時間の見積もり。
 // 1 件の作業は 60 分（TIME に所要時間が入っていればその時間）。移動は「物件どうしの距離から出した通常の所要時間 ＋ 10 分」。
@@ -117,6 +118,21 @@ export const useHomeBase = (): ((staffName: string) => LatLng | null) => {
     },
     [pos]
   );
+};
+
+/** 拠点（支店）の位置。BRANCH_OFFICES の住所から引く（分かったものから返す） */
+export const useBranchBase = (): ((id: BranchId) => LatLng | null) => {
+  const [pos, setPos] = useState<Partial<Record<BranchId, LatLng | null>>>({});
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(BRANCH_OFFICES.map(async b => [b.id, await geocodeAddress(b.geocode)] as const)).then(list => {
+      if (!cancelled) setPos(Object.fromEntries(list));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return useCallback((id: BranchId) => pos[id] ?? null, [pos]);
 };
 
 /** 物件名から（A制御）などの括弧書き・末尾の①②／A制御／B棟／５号棟・１３号棟・空白を外したもの。
