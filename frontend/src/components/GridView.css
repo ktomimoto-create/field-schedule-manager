@@ -1578,6 +1578,90 @@ tr:hover .cell-edit-modal-btn {
   50% { box-shadow: inset 0 2px 0 0 var(--primary), inset 0 -2px 0 0 var(--primary); }
 }
 
+/* ── セルの変更（貼り付け・セルの中での書き換え） ── */
+/* まだ保存していないセル（セルを出るときに確認のポップを出す） */
+.spreadsheet-table td.cell-draft {
+  background: rgba(234, 179, 8, 0.16) !important;
+  outline: 1px dashed #d97706;
+  outline-offset: -3px;
+}
+/* セルの中で書き換える欄（セルの上に重ねる） */
+.cell-inline-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  max-width: 520px;
+  max-height: 240px;
+  padding: 6px 8px;
+  border: 2px solid #2563eb;
+  border-radius: 2px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: both;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  outline: none;
+}
+/* 確認のポップの変更一覧 */
+.cell-diff-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cell-diff-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.cell-diff-where {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-from {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.cell-diff-from.is-empty,
+.cell-diff-to.is-empty {
+  text-decoration: none;
+  opacity: 0.7;
+}
+.cell-diff-arrow {
+  color: var(--text-secondary);
+}
+.cell-diff-to {
+  font-weight: 700;
+}
+.cell-diff-list li.cell-diff-more {
+  border-style: dashed;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
 /* 対応者・同行者の名前バッジ: 顔写真と名前を 1 つの丸いバッジに（左端の色の線なし・2026-12-18） */
 .name-badge {
   display: inline-flex;

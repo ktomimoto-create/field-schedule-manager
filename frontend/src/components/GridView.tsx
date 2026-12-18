@@ -8,7 +8,7 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2 } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -35,6 +35,10 @@ import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import {
+  applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
+  editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
+} from '../utils/cellEdits';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -600,6 +604,245 @@ export const GridView: React.FC<GridViewProps> = ({
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
+
+  // ── セルの変更（貼り付け・セルの中での書き換え）と、戻す・進む（2026-12-18 上田さん） ──
+  // 貼り付けはすぐには保存しない。まだ保存していない分（draft）として黄色の点線で出し、
+  // そのセルを出るとき（ほかのセルや画面を押す・矢印キー・Enter）に確認のポップを出して「更新する」で保存する。Esc で取り消し。
+  // セルの中での書き換え（ダブルクリック・F2）は、書き終えてセルを出るとき（Enter・Tab・外を押す）に確認のポップを出す。
+  // 保存したセルの変更は履歴に積み、Ctrl+Z／Ctrl+Y（表の上のボタン）で戻す・進む。保存は今までどおり onSave
+  const canEditCells = canManageSchedules(currentUserRole);
+  const [draft, setDraftState] = useState<CellChange[]>([]);
+  const draftRef = useRef<CellChange[]>([]);
+  const setDraft = (next: CellChange[]) => { draftRef.current = next; setDraftState(next); };
+  const [cellHistory, setCellHistoryState] = useState<CellHistory>(emptyHistory);
+  const cellHistoryRef = useRef<CellHistory>(emptyHistory());
+  const setCellHistory = (h: CellHistory) => { cellHistoryRef.current = h; setCellHistoryState(h); };
+  const committingRef = useRef(false);
+  // 画面に出す行（まだ保存していない分を重ねる）。並び・行の番号は sortedSchedules と同じ
+  const viewSchedules = draft.length ? sortedSchedules.map(s => applyDraft(s, draft)) : sortedSchedules;
+
+  const flash = (msg: string) => {
+    setCopyToast(msg);
+    if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+    copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
+  };
+
+  // 1 つのセルの値を、保存する形にそろえて payload に入れる（貼り付けとセルの中での書き換えで共通）。
+  // 備考は、もとの備考の同行のつながり・シートに送らない印を残す（sched の備考から）
+  const putCellValue = (payload: Partial<Schedule>, field: keyof Schedule, raw: string, sched?: Schedule) => {
+    let val = raw;
+    if (field === 'notes') val = keepNoteMarkers(val, sched?.notes);
+    if (field === 'target_time') val = normalizeTargetTime(val);
+    if (field === 'time_limit') val = toHalfWidth(val);
+    if (field === 'staff_name') {
+      const matchedStaff = val ? findStaffByName(staff, val) : undefined;
+      if (matchedStaff) {
+        payload.staff_id = matchedStaff.id;
+        val = matchedStaff.name;
+      } else if (!val.trim()) {
+        payload.staff_id = null as unknown as number;
+      }
+    }
+    (payload as Record<string, unknown>)[field] = val;
+  };
+
+  // 予定 1 件の変更にする。依頼番号を入れたときは FC の自動補完も一緒に（今までの貼り付けと同じ）
+  const changeFor = async (sched: Schedule, payload: Partial<Schedule>): Promise<CellChange> => {
+    if (payload.request_number) {
+      const patch = await buildFcAutofillPatch(payload.request_number, { ...sched, ...payload });
+      if (patch) Object.assign(payload, patch);
+    }
+    const after = { ...payload };
+    delete after.id;
+    return { id: sched.id as number, name: sched.property_name || '（物件名なし）', before: beforeOf(sched, after), after };
+  };
+
+  // 保存する（side: after＝変えたあとの値、before＝戻す）。保存できた分を返す
+  const saveChanges = async (changes: CellChange[], side: 'before' | 'after'): Promise<CellChange[]> => {
+    const saved: CellChange[] = [];
+    const failed: string[] = [];
+    for (const c of changes) {
+      try {
+        await onSave({ id: c.id, ...(side === 'after' ? c.after : c.before) });
+        saved.push(c);
+      } catch (err) {
+        console.error('Failed to save cell change in GridView:', err);
+        failed.push(c.name);
+      }
+    }
+    if (failed.length) alert(`保存できなかった予定があります：${failed.join('、')}`);
+    return saved;
+  };
+
+  const countCells = (changes: CellChange[]) => changes.reduce((n, c) => n + cellDiffs(c.before, c.after).length, 0);
+
+  // 確認のポップの本文：物件名・列・前 → 後（多いときは 8 か所まで）
+  const diffBody = (changes: CellChange[]) => {
+    const rows = changes.flatMap(c => cellDiffs(c.before, c.after).map(d => ({ ...d, id: c.id, name: c.name })));
+    const shown = rows.slice(0, 8);
+    const cut = (v: string) => (v.length > 40 ? `${v.slice(0, 40)}…` : v);
+    return (
+      <ul className="cell-diff-list">
+        {shown.map(d => (
+          <li key={`${d.id}-${String(d.field)}`}>
+            <span className="cell-diff-where">{d.name}・{FIELD_LABELS[d.field] ?? String(d.field)}</span>
+            <span className="cell-diff-values">
+              <span className={`cell-diff-from${d.from ? '' : ' is-empty'}`}>{d.from ? cut(d.from) : '（空）'}</span>
+              <span className="cell-diff-arrow">→</span>
+              <span className={`cell-diff-to${d.to ? '' : ' is-empty'}`}>{d.to ? cut(d.to) : '（空）'}</span>
+            </span>
+          </li>
+        ))}
+        {rows.length > shown.length && <li className="cell-diff-more">ほか {rows.length - shown.length} か所</li>}
+      </ul>
+    );
+  };
+
+  // まだ保存していない分を確かめて保存する。extra はセルの中で書き換えた分（今の draft に重ねる）
+  const commitDraft = async (extra: CellChange[] = [], kind = '貼り付け') => {
+    if (committingRef.current) return;
+    const label = draftRef.current.length > 0 && extra.length > 0 ? '貼り付け・書き換え' : kind;
+    const merged = extra.length ? mergeDraft(draftRef.current, extra) : draftRef.current;
+    const changes = effectiveChanges(merged);
+    if (changes.length === 0) {
+      if (draftRef.current.length) setDraft([]);
+      return;
+    }
+    setDraft(merged);
+    committingRef.current = true;
+    try {
+      const cells = countCells(changes);
+      const ok = await confirm({
+        title: `${cells} か所のセルを更新しますか？`,
+        body: diffBody(changes),
+        confirmLabel: '更新する',
+        cancelLabel: `${label}を取り消す`,
+        dismissOnBackdrop: false,
+        wide: true,
+      });
+      if (!ok) {
+        flash(`${label}を取り消しました`);
+        return;
+      }
+      const saved = await saveChanges(changes, 'after');
+      if (saved.length) setCellHistory(pushHistory(cellHistoryRef.current, { label, changes: saved }));
+      if (saved.length === changes.length) flash(`更新しました（${label}・${cells} か所）。Ctrl+Z で戻せます`);
+    } finally {
+      setDraft([]);
+      committingRef.current = false;
+    }
+  };
+
+  const discardDraft = () => {
+    if (!draftRef.current.length) return;
+    setDraft([]);
+    flash('貼り付けを取り消しました');
+  };
+
+  // 戻す・進む。その後ほかで変わっていたら、上書きしてよいか確かめる
+  const runHistory = async (dir: 'undo' | 'redo') => {
+    if (!canEditCells || committingRef.current) return;
+    // 貼り付けたばかり（まだ保存していない）なら、Ctrl+Z はその貼り付けの取り消し
+    if (dir === 'undo' && draftRef.current.length) {
+      discardDraft();
+      return;
+    }
+    const step = dir === 'undo' ? undoStep(cellHistoryRef.current) : redoStep(cellHistoryRef.current);
+    if (!step) {
+      flash(dir === 'undo' ? '戻せる変更はありません' : 'やり直せる変更はありません');
+      return;
+    }
+    const verb = dir === 'undo' ? '元に戻す' : 'やり直す';
+    const conflicts = conflictsOf(step.entry, schedules, dir);
+    committingRef.current = true;
+    try {
+      if (conflicts.length) {
+        const ok = await confirm({
+          title: `${verb}前に確かめてください`,
+          body: `${conflicts.map(c => c.name).join('、')} は、そのあとほかの操作で変わっています。${verb}と、その変更を上書きします。`,
+          confirmLabel: verb,
+        });
+        if (!ok) return;
+      }
+      const saved = await saveChanges(step.entry.changes, dir === 'undo' ? 'before' : 'after');
+      if (saved.length === step.entry.changes.length) {
+        setCellHistory(step.history);
+        flash(`${dir === 'undo' ? '元に戻しました' : 'やり直しました'}（${step.entry.label}・${countCells(step.entry.changes)} か所）`);
+      }
+    } finally {
+      committingRef.current = false;
+    }
+  };
+
+  // セルの中での書き換え（ダブルクリック・F2・Enter）。文字の列だけ。区分・種別・結果は今までどおり
+  type InlineEdit = {
+    id: number; col: number; field: keyof Schedule; value: string; original: string;
+    left: number; top: number; width: number; height: number;
+  };
+  const [inlineEdit, setInlineEditState] = useState<InlineEdit | null>(null);
+  const inlineEditRef = useRef<InlineEdit | null>(null);
+  const setInlineEdit = (v: InlineEdit | null) => { inlineEditRef.current = v; setInlineEditState(v); };
+  const inlineDoneRef = useRef(false);
+
+  // 書き換えを始めたら true（行のダブルクリックで編集画面を開かないように）
+  const startInlineEdit = (rowIndex: number, col: number): boolean => {
+    if (!canEditCells || viewMode !== 'table' || committingRef.current) return false;
+    const field = GRID_COLUMNS[col];
+    if (!field || !isInlineEditableField(field)) return false;
+    const raw = sortedSchedules[rowIndex];
+    if (!raw || typeof raw.id !== 'number' || isLrtSchedule(raw)) return false;
+    if (activeLocks[raw.id]) {
+      alert(`現在、${activeLocks[raw.id].userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+      return true;
+    }
+    const td = document.getElementById(`grid-cell-${rowIndex}-${col}`);
+    const container = tableContainerRef.current;
+    if (!td || !container) return false;
+    const cr = container.getBoundingClientRect();
+    const r = td.getBoundingClientRect();
+    const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
+    const shown = applyDraft(raw, draftRef.current) as unknown as Record<string, unknown>;
+    const value = editableText(field, shown[field]);
+    inlineDoneRef.current = false;
+    setInlineEdit({
+      id: raw.id, col, field, value, original: value,
+      left: (r.left - cr.left) / scale, top: (r.top - cr.top) / scale, width: r.width / scale, height: r.height / scale,
+    });
+    return true;
+  };
+
+  // 書き換えを終える。save なら、変わっていれば確認のポップを出す
+  const finishInlineEdit = async (save: boolean) => {
+    const ed = inlineEditRef.current;
+    if (!ed || inlineDoneRef.current) return;
+    inlineDoneRef.current = true;
+    setInlineEdit(null);
+    if (!save || ed.value === ed.original) return;
+    const raw = sortedSchedules.find(s => s.id === ed.id) ?? schedules.find(s => s.id === ed.id);
+    if (!raw) return;
+    const payload: Partial<Schedule> = {};
+    putCellValue(payload, ed.field, ed.value, raw);
+    const change = await changeFor(raw, payload);
+    await commitDraft([change], 'セルの書き換え');
+  };
+
+  // まだ保存していない分があるとき、そのセルの外を押したら確かめる（確認のポップ・書き換え中の欄の中は除く）
+  useEffect(() => {
+    if (draft.length === 0) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest('.cd-backdrop') || t.closest('.cell-inline-editor')) return;
+      const td = t.closest('td[id^="grid-cell-"]');
+      const m = td?.id.match(/^grid-cell-(\d+)-(\d+)$/);
+      if (m) {
+        const sched = sortedSchedules[Number(m[1])];
+        if (sched && draftHas(draftRef.current, sched.id, GRID_COLUMNS[Number(m[2])])) return;
+      }
+      void commitDraft();
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  });
   // 人の列・行から、その人（と時刻）を入れた新規予定を開く
   const addForStaff = (staffName: string, targetTime?: string) => {
     onOpenAddModal(selectedDate, { staffName, targetTime });
@@ -865,7 +1108,11 @@ export const GridView: React.FC<GridViewProps> = ({
   }, [zoomLevel]);
 
   // セル描画の超軽量化: クラス計算を全廃し、テーブル再描画コストを完全ゼロ化
-  const getCellClassName = (_rowIndex: number, _colIndex: number, extraClass: string = '') => extraClass;
+  // まだ保存していない（貼り付けた・書き換えた）セルは黄色の点線
+  const getCellClassName = (rowIndex: number, colIndex: number, extraClass: string = '') => {
+    const s = draft.length ? sortedSchedules[rowIndex] : undefined;
+    return s && draftHas(draft, s.id, GRID_COLUMNS[colIndex]) ? `${extraClass} cell-draft`.trim() : extraClass;
+  };
   const isBottomRightSelectedCell = (_rowIndex: number, _colIndex: number) => false;
 
   const handleCellMouseDown = (e: React.MouseEvent, rowIndex: number, colIndex: number) => {
@@ -950,6 +1197,24 @@ export const GridView: React.FC<GridViewProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      // 確認のポップ・予定の編集画面が開いているときは、表のキー操作をしない
+      if (document.querySelector('.cd-backdrop, .schedule-sidebar-overlay, .modal-overlay')) return;
+
+      if (viewMode === 'table' && canEditCells) {
+        const mod = e.ctrlKey || e.metaKey;
+        const k = e.key.toLowerCase();
+        // 戻す（Ctrl+Z）・やり直す（Ctrl+Y / Ctrl+Shift+Z）
+        if (mod && !e.altKey && k === 'z' && !e.shiftKey) { e.preventDefault(); void runHistory('undo'); return; }
+        if (mod && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); void runHistory('redo'); return; }
+        // 貼り付けてまだ保存していない分: Esc で取り消し、Enter で確かめて保存
+        if (draftRef.current.length && e.key === 'Escape') { e.preventDefault(); discardDraft(); return; }
+        if (draftRef.current.length && e.key === 'Enter') { e.preventDefault(); void commitDraft(); return; }
+        // F2・Enter で、選んでいる 1 マスをセルの中で書き換える
+        const sel = selectionRangeRef.current;
+        if ((e.key === 'F2' || e.key === 'Enter') && sel && sel.minRow === sel.maxRow && sel.minCol === sel.maxCol) {
+          if (startInlineEdit(sel.minRow, sel.minCol)) { e.preventDefault(); return; }
+        }
+      }
 
       // 矢印キー移動（0.001ms・React再レンダリング0回）
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -971,6 +1236,12 @@ export const GridView: React.FC<GridViewProps> = ({
         if (e.key === 'ArrowDown') nextRow = Math.min(sortedSchedules.length - 1, nextRow + 1);
         if (e.key === 'ArrowLeft') nextCol = Math.max(0, nextCol - 1);
         if (e.key === 'ArrowRight') nextCol = Math.min(GRID_COLUMNS.length - 1, nextCol + 1);
+
+        // 貼り付けてまだ保存していないセルから出るときは確かめる
+        if (draftRef.current.length) {
+          const nextSched = sortedSchedules[nextRow];
+          if (!nextSched || !draftHas(draftRef.current, nextSched.id, GRID_COLUMNS[nextCol])) void commitDraft();
+        }
 
         updateSelectionOverlayDom(nextRow, nextCol, nextRow, nextCol);
 
@@ -1041,6 +1312,7 @@ export const GridView: React.FC<GridViewProps> = ({
       }
       const text = e.clipboardData?.getData('text/plain');
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
+      if (!canEditCells || viewMode !== 'table') return;
 
       e.preventDefault();
       // この表で 1 マスだけコピーした文字なら、改行があっても 1 マスとして貼る
@@ -1056,50 +1328,33 @@ export const GridView: React.FC<GridViewProps> = ({
       const startRow = selectionRangeRef.current.minRow;
       const startCol = isFullRowPaste ? 0 : selectionRangeRef.current.minCol;
 
+      // すぐには保存しない。まだ保存していない分（黄色の点線）にして、セルを出るときに確かめる
+      const added: CellChange[] = [];
       for (let rOffset = 0; rOffset < parsedRows.length; rOffset++) {
         const targetRow = startRow + rOffset;
         if (targetRow >= sortedSchedules.length) break;
         const targetSched = sortedSchedules[targetRow];
-        if (!targetSched || typeof targetSched.id !== 'number') continue;
+        if (!targetSched || typeof targetSched.id !== 'number' || isLrtSchedule(targetSched)) continue;
 
         const cols = parsedRows[rOffset];
-        const updatePayload: Partial<Schedule> = { id: targetSched.id };
+        const updatePayload: Partial<Schedule> = {};
 
         for (let cOffset = 0; cOffset < cols.length; cOffset++) {
           const targetCol = startCol + cOffset;
           if (targetCol >= GRID_COLUMNS.length) break;
-          const field = GRID_COLUMNS[targetCol];
-          let val = cols[cOffset];
-
-          if (field === 'target_time') val = normalizeTargetTime(val);
-          if (field === 'time_limit') val = toHalfWidth(val);
-          if (field === 'staff_name' && val) {
-            const matchedStaff = findStaffByName(staff, val);
-            if (matchedStaff) {
-              (updatePayload as any).staff_id = matchedStaff.id;
-              val = matchedStaff.name;
-            }
-          }
-
-          (updatePayload as any)[field] = val;
+          putCellValue(updatePayload, GRID_COLUMNS[targetCol], cols[cOffset], targetSched);
         }
-
-        // ミス防止: 依頼番号入力時はFC自動補完
-        if (updatePayload.request_number) {
-          const patch = await buildFcAutofillPatch(updatePayload.request_number, { ...targetSched, ...updatePayload });
-          if (patch) Object.assign(updatePayload, patch);
-        }
-
-        try {
-          await onSave(updatePayload);
-        } catch (err) {
-          console.error('Failed to paste schedule in GridView:', err);
-        }
+        // ミス防止: 依頼番号入力時はFC自動補完（changeFor の中）
+        added.push(await changeFor(targetSched, updatePayload));
       }
 
-      setCopyToast('📋 貼り付けが完了しました');
-      if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
-      copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2000);
+      const next = effectiveChanges(mergeDraft(draftRef.current, added));
+      setDraft(next);
+      if (next.length === 0) {
+        flash('貼り付けても変わるセルはありませんでした');
+        return;
+      }
+      flash('貼り付けました（まだ保存していません）。セルを出ると確認します。Esc で取り消し');
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -1108,7 +1363,9 @@ export const GridView: React.FC<GridViewProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePaste);
     };
-  }, [sortedSchedules, staff, onSave]);
+  // セルの変更・戻す・進むの関数は毎回作り直すので、描くたびに付け直す
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
 
   const formatJapaneseDate = (dateStr: string) => {
     const d = new Date(dateStr);
@@ -1330,6 +1587,38 @@ export const GridView: React.FC<GridViewProps> = ({
               </button>
             )}
 
+            {/* セルの変更を戻す・やり直す（表で、予定を変えられる人だけ） */}
+            {viewMode === 'table' && canEditCells && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-toggle-view btn-icon-only"
+                  onClick={() => { void runHistory('undo'); }}
+                  disabled={!draft.length && cellHistory.past.length === 0}
+                  title={draft.length
+                    ? '貼り付けを取り消す（Ctrl+Z）'
+                    : cellHistory.past.length
+                      ? `元に戻す（Ctrl+Z）：${cellHistory.past[cellHistory.past.length - 1].label}`
+                      : '元に戻す（Ctrl+Z）：戻せる変更はありません'}
+                  aria-label="元に戻す"
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-toggle-view btn-icon-only"
+                  onClick={() => { void runHistory('redo'); }}
+                  disabled={cellHistory.future.length === 0}
+                  title={cellHistory.future.length
+                    ? `やり直す（Ctrl+Y）：${cellHistory.future[0].label}`
+                    : 'やり直す（Ctrl+Y）：やり直せる変更はありません'}
+                  aria-label="やり直す"
+                >
+                  <Redo2 size={16} />
+                </button>
+              </>
+            )}
+
             {/* 全文表示（表のときだけ使える。ボタンの位置がずれないよう、表以外でも場所は取っておく） */}
             <button
               type="button"
@@ -1488,6 +1777,30 @@ export const GridView: React.FC<GridViewProps> = ({
             <div className="selection-overlay-handle" />
           </div>
           <div ref={copyOverlayRef} id="grid-copy-overlay" className="copy-overlay" />
+          {inlineEdit && (
+            <textarea
+              className="cell-inline-editor"
+              autoFocus
+              value={inlineEdit.value}
+              aria-label={`${FIELD_LABELS[inlineEdit.field] ?? ''}を書き換える`}
+              title="Enter で確定（Shift+Enter で改行）・Esc で取り消し"
+              style={{
+                transform: `translate3d(${inlineEdit.left}px, ${inlineEdit.top}px, 0)`,
+                width: `${Math.max(inlineEdit.width, 160)}px`,
+                minHeight: `${inlineEdit.height}px`,
+              }}
+              onFocus={e => { const v = e.currentTarget; v.setSelectionRange(v.value.length, v.value.length); }}
+              onChange={e => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape') { e.preventDefault(); void finishInlineEdit(false); }
+                else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); void finishInlineEdit(true); }
+              }}
+              onBlur={() => { void finishInlineEdit(true); }}
+              onMouseDown={e => e.stopPropagation()}
+              onDoubleClick={e => e.stopPropagation()}
+            />
+          )}
 
           <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}`}>
           <thead>
@@ -1553,7 +1866,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </td>
               </tr>
             ) : (
-              sortedSchedules.map((schedule, rowIndex) => {
+              viewSchedules.map((schedule, rowIndex) => {
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
                 // 行の色: 完了＝緑、作業中＝黄、移動中＝青（動態マップと同じ色。文字は薄くしない）
                 const rowStage = stageOf(schedule, feEvents);
@@ -1614,6 +1927,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       style={{ textAlign: 'center', fontWeight: '500' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 0)) e.stopPropagation(); }}
                     >
                       {schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
@@ -1623,6 +1937,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 1, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 1)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 1)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 1)) e.stopPropagation(); }}
                     >
                       {schedule.request_number}
                       {isBottomRightSelectedCell(rowIndex, 1) && <div className="cell-fill-handle" />}
@@ -1632,6 +1947,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 2, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 2)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
                       {schedule.type}
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
@@ -1641,6 +1957,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 3, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 3)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
                       {boxText(schedule.box)}
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
@@ -1650,6 +1967,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 4, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 4)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 4)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 4)) e.stopPropagation(); }}
                     >
                       {schedule.unit_number}
                       {isBottomRightSelectedCell(rowIndex, 4) && <div className="cell-fill-handle" />}
@@ -1660,6 +1978,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={schedule.property_name}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 5)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 5)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 5)) e.stopPropagation(); }}
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
@@ -1695,6 +2014,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 6, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 6)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 6)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 6)) e.stopPropagation(); }}
                     >
                       {schedule.work_type}
                       {isBottomRightSelectedCell(rowIndex, 6) && <div className="cell-fill-handle" />}
@@ -1705,6 +2025,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={schedule.description || ''}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 7)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 7)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 7)) e.stopPropagation(); }}
                     >
                       <div className="cell-clamp-3">
                         {schedule.description}
@@ -1716,6 +2037,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 8, 'time-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 8)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 8)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 8)) e.stopPropagation(); }}
                     >
                       {normalizeTargetTime(schedule.target_time)}
                       {isBottomRightSelectedCell(rowIndex, 8) && <div className="cell-fill-handle" />}
@@ -1726,6 +2048,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       style={{ verticalAlign: 'middle', position: 'relative' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 9)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 9)) e.stopPropagation(); }}
                     >
                       {/* 名前は 1 行で省かずに出す。列に入らない長い名前は文字を小さくする（--len＝名前の文字数。アバター 22px＋すき間・札の余白の分を引く） */}
                       {staffMember ? (
@@ -1764,6 +2087,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 10, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 10)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 10)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 10)) e.stopPropagation(); }}
                     >
                       {schedule.area}
                       {isBottomRightSelectedCell(rowIndex, 10) && <div className="cell-fill-handle" />}
@@ -1773,6 +2097,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 11, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 11)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 11)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 11)) e.stopPropagation(); }}
                     >
                       {schedule.transport || (() => {
                         const t = autoTransportOf(schedule);
@@ -1792,6 +2117,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 12, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 12)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 12)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 12)) e.stopPropagation(); }}
                     >
                       {(() => {
                         const coWorkersStr = schedule.co_worker || '';
@@ -1826,6 +2152,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       style={{ textAlign: 'center', verticalAlign: 'middle' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 13)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 13)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 13)) e.stopPropagation(); }}
                     >
                       {/* 結果のボタンと、その下の管理者確認（未確認・確認した人と時刻）を縦に並べ、行の高さ（58px）に収める */}
                       <div className="result-cell-stack">
@@ -1900,6 +2227,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={cleanMetadata(schedule.notes)}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 14)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 14)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 14)) e.stopPropagation(); }}
                     >
                       <div className="cell-clamp-2">
                         {cleanMetadata(schedule.notes)}

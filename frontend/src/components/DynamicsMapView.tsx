@@ -1,16 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Layers, LocateFixed, PanelLeftClose, PanelLeftOpen, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
+import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { isOfficeNotice } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
+import { dayFitPoints } from '../utils/dayFitPoints';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
@@ -80,6 +82,26 @@ const statusOf = (events: FeEvent[]): Status => {
   const last = [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).pop();
   if (!last) return 'off';
   return ({ shift_start: 'ready', depart: 'moving', arrive: 'working', finish: 'waiting', shift_end: 'done' } as const)[last.kind];
+};
+
+/** 地図の表示の設定（この端末に残す）: 地図の種類・一覧を開いているか */
+const SETTINGS_KEY = 'fsm_dm_map_settings';
+interface MapSettings {
+  kind: MapKind;
+  listOpen: boolean;
+}
+const readSettings = (): MapSettings => {
+  const fallback: MapSettings = { kind: 'map', listOpen: true };
+  try {
+    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null') as Partial<MapSettings> | null;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return fallback;
+    return {
+      kind: MAP_KINDS.includes(v.kind as MapKind) ? (v.kind as MapKind) : fallback.kind,
+      listOpen: typeof v.listOpen === 'boolean' ? v.listOpen : fallback.listOpen,
+    };
+  } catch {
+    return fallback;
+  }
 };
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -227,6 +249,29 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [mapNote, setMapNote] = useState<string | null>(null);
   // 地図を作り直した回数（Google → 地理院地図に切り替わったら範囲を合わせ直す）
   const [mapGen, setMapGen] = useState(0);
+  const usingGoogle = hasGoogleMapsKey && mapNote == null;
+  const [settings, setSettings] = useState<MapSettings>(readSettings);
+  const updateSettings = (patch: Partial<MapSettings>) =>
+    setSettings(prev => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch { /* 残せない環境では画面の中だけ */ }
+      return next;
+    });
+  const [kindMenuOpen, setKindMenuOpen] = useState(false);
+  const kindMenuRef = useRef<HTMLDivElement>(null);
+  // 地図の種類のメニューは、外を押したら閉じる
+  useEffect(() => {
+    if (!kindMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!kindMenuRef.current?.contains(e.target as Node)) setKindMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [kindMenuOpen]);
+  // 追従（今日だけ）: 位置が届くたびに、選んだ人（選んでいなければ一覧に出ている全員）が入るよう地図を動かす
+  const [follow, setFollow] = useState(false);
 
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
@@ -307,16 +352,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
-  // 日を変えたら、その日の位置に合わせ直す
+  // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
+  const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
   useEffect(() => {
     fittedRef.current = false;
-  }, [today]);
+  }, [today, staffKey]);
 
-  // 訪問先の位置を調べ終わったら、分かっている位置が全部入るように 1 回だけ合わせる
+  // 最初の広さ（2026-12-18 上田さん）: その日の予定のピン（訪問先）が全部入る大きさ。
+  // 予定は東京／大阪で分けて渡されるので、見ている拠点の分だけ。訪問先の位置が 1 つも分からない日は FE の位置に合わせる。
+  // 訪問先の位置を調べ終わってから 1 回だけ合わせる（そのあと手で動かした地図は、日か拠点を変えるまで動かさない）
   useEffect(() => {
     if (fittedRef.current) return;
     if (geoProgress && geoProgress.done < geoProgress.total) return;
-    const pts = [...people.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })), ...Object.values(sitePos).filter((v): v is LatLng => !!v)];
+    const pts = dayFitPoints(people.map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
     if (pts.length === 0) return;
     let tries = 0;
     const tryFit = () => {
@@ -330,6 +378,30 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     tryFit();
   }, [people, sitePos, geoProgress, mapGen]);
 
+  /** 一覧に出ている人の位置と訪問先が全部入るように合わせる */
+  const fitAll = () => {
+    const pts = [
+      ...shown.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
+      ...shown.flatMap(p => p.visits.map(v => sitePos[(v.unit_number || '').trim()])).filter((v): v is LatLng => !!v),
+    ];
+    if (pts.length) mapRef.current?.fit(pts, 14);
+  };
+
+  // 追従: 追う人の位置が変わったときだけ合わせ直す（20 秒ごとの取り直しで位置が同じなら動かさない）
+  const followTargets = useMemo(() => {
+    if (!follow || today !== realToday) return [];
+    const sel = shown.find(p => p.key === selectedKey);
+    const targets = sel ? [sel] : shown;
+    return targets.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng }));
+  }, [follow, today, realToday, shown, selectedKey]);
+  const followKey = followTargets.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+  useEffect(() => {
+    if (!followKey) return;
+    mapRef.current?.fit(followTargets, 15);
+    // followTargets は followKey と同じ中身なので、位置が変わったときだけ動かす
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followKey]);
+
   const focus = (p: Person) => {
     setSelectedKey(p.key);
     const pts = [
@@ -340,8 +412,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
 
   return (
-    <div className="dm-view">
-      <aside className="dm-side">
+    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}`}>
+      <aside className="dm-side" hidden={!settings.listOpen}>
         <div className="dm-date">
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
             <ChevronLeft size={16} />
@@ -477,11 +549,74 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} lines={lines} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={lines} kind={settings.kind} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
           }} />
+        </div>
+        {/* 地図の操作（左上）。右上は人のカードを出すので空けておく */}
+        <div className="dm-tools" role="toolbar" aria-label="地図の操作">
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
+              onClick={() => updateSettings({ listOpen: !settings.listOpen })}
+              title={settings.listOpen ? '一覧を閉じて地図を広げる' : '一覧を開く'}
+              aria-label={settings.listOpen ? '一覧を閉じる' : '一覧を開く'}
+            >
+              {settings.listOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            </button>
+          </span>
+          <span className="dm-tool-group" ref={kindMenuRef}>
+            <button
+              type="button"
+              className="dm-tool"
+              aria-expanded={kindMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setKindMenuOpen(o => !o)}
+              title={`地図の種類（いま: ${mapKindLabel(settings.kind, usingGoogle)}）`}
+              aria-label="地図の種類"
+            >
+              <Layers size={16} />
+            </button>
+            {kindMenuOpen && (
+              <div className="dm-tool-menu" role="menu" aria-label="地図の種類">
+                {MAP_KINDS.map(k => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={settings.kind === k}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      updateSettings({ kind: k });
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span>{mapKindLabel(k, usingGoogle)}</span>
+                    {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
+              aria-pressed={follow}
+              disabled={today !== realToday}
+              onClick={() => setFollow(f => !f)}
+              title={today !== realToday ? '追従は今日の地図だけで使えます' : follow ? '追従を止める' : '追従する（位置が届くたびに、選んだ人／選んでいなければ一覧の全員が入るよう地図を動かす）'}
+              aria-label="追従"
+            >
+              <Crosshair size={16} />
+            </button>
+            <button type="button" className="dm-tool" onClick={fitAll} title="一覧に出ている全員（位置と訪問先）が入るように表示" aria-label="全員を表示">
+              <Expand size={16} />
+            </button>
+          </span>
         </div>
         {cardPerson && cardDay && (() => {
           const st = STATUS[cardPerson.status];
