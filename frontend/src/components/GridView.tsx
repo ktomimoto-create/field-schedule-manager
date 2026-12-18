@@ -24,7 +24,8 @@ import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
-import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
+import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
+import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
@@ -376,12 +377,14 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
-  // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の人だけ自動で出す（2026-12-18 上田さん）
+  // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の FTS の人だけ自動で出す（2026-12-18 上田さん）。
+  // 委託（名簿の委託・区分が委託の予定）は Fun-navi では分からないので出さない（同じ苗字の社員の車を取り違えていた）
   const vehicleUses = useVehicleDay(selectedDate, staff);
   const autoTransportOf = (s: Schedule): DayTransport | null => {
     if ((s.transport || '').trim()) return null;
+    if (isConsignment(s)) return null;
     const st = staff.find(x => x.id === s.staff_id);
-    if (!st || resolveStaffBranch(st) !== 'tokyo') return null;
+    if (!st || resolveStaffBranch(st) !== 'tokyo' || isOutsourceStaff(st)) return null;
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
   };
   // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
