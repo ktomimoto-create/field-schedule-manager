@@ -590,6 +590,19 @@
   color: white;
 }
 
+/* 休日出勤表の同行（緑系・見るだけなので押せない） */
+.badge-companion {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #047857;
+  cursor: default;
+}
+
+.badge-companion:hover {
+  transform: none;
+  box-shadow: none;
+}
+
 /* インライン簡易フォーム */
 .quick-add-form-inline {
   display: flex;

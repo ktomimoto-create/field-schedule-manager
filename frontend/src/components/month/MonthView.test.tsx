@@ -28,6 +28,27 @@ const setup = () => {
 describe('MonthView', () => {
   afterEach(() => window.history.replaceState(null, '', '/'))
 
+  it('見るだけ（閲覧者）: 追加・貼り付け・行動予定へ移すを出さず、空いた所を押しても追加しない。予定は開ける', () => {
+    const props = {
+      schedules,
+      staff,
+      onOpenAdd: vi.fn(),
+      onOpenEdit: vi.fn(),
+      onTransfer: vi.fn(async () => {}),
+      onOpenPasteImport: vi.fn(),
+      onJumpToDay: vi.fn(),
+    }
+    render(<MonthView {...props} readOnly />)
+    expect(screen.queryByLabelText('予定を追加')).toBeNull()
+    expect(screen.queryByLabelText('貼り付けて登録')).toBeNull()
+    expect(screen.queryByLabelText(/行動予定へ移す/)).toBeNull()
+    expect(screen.queryAllByTitle('クリックで予定を追加')).toHaveLength(0)
+    fireEvent.click(document.querySelectorAll('.cp-cell')[0])
+    expect(props.onOpenAdd).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('A棟'))
+    expect(props.onOpenEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }))
+  })
+
   it('カレンダー: 予定を押すと編集、空いた所を押すとその日の追加', () => {
     const p = setup()
     fireEvent.click(screen.getByText('A棟'))

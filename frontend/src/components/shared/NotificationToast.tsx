@@ -36,7 +36,7 @@ export function NotificationToast({ notice, onOpen, onCheck, onClose }: Props) {
       <button
         type="button"
         className="nt-toast-body"
-        title="この予定を開く"
+        title="表でこの予定の結果へ移る"
         onClick={() => {
           onOpen(notice.scheduleId)
           onClose()

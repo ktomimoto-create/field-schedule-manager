@@ -1,5 +1,6 @@
 // アクセス権限の3段階: staff=現地対応者(閲覧+自分の予定の結果報告) / manager=予定管理者(配車・予定編集) / developer=開発者(全機能)
-export type UserRole = 'staff' | 'manager' | 'developer';
+// viewer（閲覧者）: 予定管理者の画面を見るだけ（直せない）。2026-12-18 大阪の事務の人向け
+export type UserRole = 'staff' | 'manager' | 'developer' | 'viewer';
 
 // 拠点区分: tokyo=東京(東日本) / osaka=大阪(西日本)
 export type Branch = 'tokyo' | 'osaka';
@@ -43,14 +44,23 @@ export const branchFromDepartment = (department: string | null | undefined): Bra
 
 // DB の role 文字列を UserRole に正規化（旧値 admin/user もマッピング）
 export const normalizeRole = (role: string | null | undefined): UserRole => {
-  if (role === 'developer' || role === 'admin') return 'developer';
-  if (role === 'manager') return 'manager';
+  const r = (role || '').trim().toLowerCase();
+  if (r === 'developer' || r === 'admin') return 'developer';
+  if (r === 'manager') return 'manager';
+  if (r === 'viewer') return 'viewer';
   return 'staff';
 };
 
-// 予定の追加・編集・配車操作が可能か（予定管理者以上）
+// 予定の追加・編集・配車操作が可能か（予定管理者以上）。閲覧者は直せない
 export const canManageSchedules = (role?: UserRole | null): boolean =>
   role === 'developer' || role === 'manager';
+
+// 予定管理者の画面（月間予定・日別の表とカード・動態マップ・集計）を見られるか。閲覧者も見られる
+export const canViewSchedules = (role?: UserRole | null): boolean =>
+  canManageSchedules(role) || role === 'viewer';
+
+export const roleLabel = (role?: UserRole | null): string =>
+  role === 'developer' ? '開発者' : role === 'manager' ? '予定管理者' : role === 'viewer' ? '閲覧者' : '一般作業者';
 
 export interface Staff {
   id: number;
