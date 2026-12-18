@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFieldJob, isHoliday, workTone } from './workTone'
+import { isFieldJob, isHoliday, isOfficeWork, workTone } from './workTone'
 import { makeSchedule } from '../../test/factories'
 
 describe('workTone', () => {
@@ -31,5 +31,12 @@ describe('isHoliday / isFieldJob', () => {
     expect(isFieldJob(makeSchedule({ work_type: '障害', status: 'cancelled' }))).toBe(false)
     expect(isFieldJob(makeSchedule({ work_type: '障害', result: 'キャンセル' }))).toBe(false)
     expect(isFieldJob(makeSchedule({ work_type: '研修' }))).toBe(false)
+  })
+})
+
+describe('isOfficeWork', () => {
+  it('社内・ミーティング・研修・面談は社内の予定、休暇と現地の作業は違う', () => {
+    for (const w of ['社内', 'ミーティング', '研修', '面談']) expect(isOfficeWork({ work_type: w })).toBe(true)
+    for (const w of ['休暇', '障害', '定期', '工事', '', null]) expect(isOfficeWork({ work_type: w })).toBe(false)
   })
 })
