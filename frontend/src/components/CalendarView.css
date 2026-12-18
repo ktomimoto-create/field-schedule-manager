@@ -2398,3 +2398,12 @@
 .cal-icon-btn.is-placeholder {
   visibility: hidden;
 }
+
+/* 区分の絞り込み（FTS だけ・委託だけなど）。見出しの行の 32px にそろえる */
+.matrix-controls .calendar-division-select.select-trigger {
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 132px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}

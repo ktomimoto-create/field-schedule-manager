@@ -1,6 +1,7 @@
-import { isLrtSchedule, type Schedule } from '../types';
+import { isLrtSchedule, type Schedule, type Staff } from '../types';
 import { isOfficeNotice } from './dayNotices';
 import { isResultClosed } from './result';
+import { isOutsourceStaff } from './laneOrder';
 
 /** 委託の予定（行動予定表の区分が「委託」、または種別が「委託」） */
 export const isConsignment = (s: Pick<Schedule, 'division' | 'work_type'>): boolean =>
@@ -43,3 +44,28 @@ export const DIVISION_FILTER_OPTIONS: { value: string; label: string }[] = [
 
 export const matchesDivisionFilter = (s: Pick<Schedule, 'division' | 'work_type' | 'status'>, filter: string): boolean =>
   filter === 'all' || filter.split('+').includes(divisionGroupOf(s));
+
+/**
+ * 月間予定（日付並列カレンダーグリッド）の区分の絞り込みで、その行を出すか。
+ * - 休暇・社内予定・全体事項（isOfficeNotice）は、区分に関係なく出す（休みの人・全体事項が見えなくならないように）
+ * - 画面で作るフリーの行（id が temp-）は、担当者が委託（isOutsourceStaff）なら委託、それ以外は FTS として扱う
+ * - 担当未定の空き行（temp-unassigned-）は「未定」として扱う
+ * - そのほかの予定は行動予定表と同じ divisionGroupOf で決める
+ */
+export const keepRowForDivision = (
+  s: Pick<Schedule, 'id' | 'division' | 'work_type' | 'status' | 'staff_id'> & Partial<Pick<Schedule, 'property_name' | 'staff_name' | 'description'>>,
+  filter: string,
+  internalWorkTypes: string[],
+  staff: Staff[]
+): boolean => {
+  if (filter === 'all') return true;
+  const groups = filter.split('+');
+  if (s.work_type === '休暇' || (s.work_type && internalWorkTypes.includes(s.work_type))) return true;
+  if (isOfficeNotice(s)) return true;
+  if (typeof s.id === 'string' && s.id.startsWith('temp-')) {
+    if (s.id.startsWith('temp-unassigned-')) return groups.includes('undecided');
+    const member = staff.find(st => st.id === s.staff_id);
+    return groups.includes(member && isOutsourceStaff(member) ? 'consign' : 'fts');
+  }
+  return groups.includes(divisionGroupOf(s));
+};

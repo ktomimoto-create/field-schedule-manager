@@ -3,6 +3,7 @@ import type { Schedule, Staff, WorkType, UserRole } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
+import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingCount';
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
@@ -407,6 +408,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   // === 検索用のステートとRef ===
   const [searchQuery, setSearchQuery] = useState<string>('');
+  // 区分の絞り込み（FTS だけ・委託だけなど。行動予定表の「区分で絞り込み」と同じ選択肢）
+  const [filterDivision, setFilterDivision] = useState<string>('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Googleスプレッドシート完全同等: Selection Overlay アーキテクチャ (CalendarView)（遅延0ms・React再レンダリング0回）
@@ -672,11 +675,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       blended.sort(compareSchedules);
 
-      map[targetDate] = blended;
+      // 区分の絞り込み（フリーの行を作ったあとで絞る。フリーかどうかは全部の予定で決める）
+      map[targetDate] = filterDivision === 'all'
+        ? blended
+        : blended.filter(s => keepRowForDivision(s, filterDivision, internalWorkTypes, staff));
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows]);
+  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows, filterDivision]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {
@@ -2700,6 +2706,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span className="btn-text-full">予定を追加</span>
               <span className="btn-text-short">予定追加</span>
             </button>
+            <Select
+              className="form-control calendar-division-select"
+              value={filterDivision}
+              onChange={setFilterDivision}
+              options={DIVISION_FILTER_OPTIONS}
+              aria-label="区分で絞り込み"
+            />
             <div className="calendar-search-wrapper">
               <Search size={14} className="calendar-search-icon" />
               <input
@@ -2817,6 +2830,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               const isInternalType = s.work_type && internalWorkTypes.includes(s.work_type);
               
               if (isHolidayType || isInternalType) return false;
+              if (!keepRowForDivision(s, filterDivision, internalWorkTypes, staff)) return false;
               if (s.staff_id && holidayStaffIds.has(s.staff_id)) return false;
               if (s.staff_name && holidayStaffNames.has(s.staff_name.trim())) return false;
               

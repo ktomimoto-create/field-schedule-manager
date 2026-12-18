@@ -298,11 +298,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  /* セルを 1 つずつ角丸のマスにする（隣と 4px あける。行の高さは 2px + 32px + 2px = 36px のまま） */
+  height: 32px;
+  margin: 2px;
   padding: 0;
   border: 0;
-  border-right: 1px solid var(--border-cell);
-  border-bottom: 1px solid var(--border-cell);
+  border-radius: 6px;
   background: var(--heat-0);
   color: var(--text-primary);
   font-family: var(--tl-font-num);
@@ -349,7 +350,7 @@
 .hp-legend-swatch {
   width: 16px;
   height: 16px;
-  border-radius: 3px;
+  border-radius: 4px;
   border: 1px solid var(--border-cell);
 }
 
