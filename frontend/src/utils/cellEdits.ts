@@ -1,4 +1,4 @@
-import type { Schedule } from '../types';
+import { cleanMetadata, type Schedule } from '../types';
 
 // 行動予定の表のセルの変更（貼り付け・セルの中での書き換え）と、戻す・進むの履歴。
 // 画面（GridView）からは「何を・どう変えたか」だけを受け取り、保存は onSave に任せる。
@@ -25,8 +25,9 @@ export interface CellHistory {
 
 const HISTORY_LIMIT = 50;
 
-// 値の見比べ。null・undefined・空文字は同じとみなす
-const norm = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+// 値の見比べ。null・undefined・空文字は同じとみなす。
+// 備考の裏の目印（拠点・同行のつながり・シートに送らない印）と前後の空白は見ない（保存で拠点の目印が付くため）
+const norm = (v: unknown) => (v === null || v === undefined ? '' : cleanMetadata(String(v)));
 const same = (a: unknown, b: unknown) => norm(a) === norm(b);
 
 // 確認のポップには出さない（名前と一緒に変わる裏の値）
@@ -133,3 +134,17 @@ export const FIELD_LABELS: Partial<Record<keyof Schedule, string>> = {
   property_name: '物件名', work_type: '種別', description: '作業内容', target_time: '時間',
   staff_name: '対応者', area: 'エリア', transport: '移動', co_worker: '同行者', result: '結果', notes: '備考',
 };
+
+// 備考の裏の目印のうち、書き換えても残すもの（同行のつながり・シートに送らない印）。拠点の目印は保存（App.tsx）で付く
+const KEEP_NOTE_MARKERS = /\[__(?:parent_id:\d+|no_sync)__\]/g;
+
+/** 書き換えた備考（目印なし）に、もとの備考にあった同行のつながり・シートに送らない印を付け直す */
+export function keepNoteMarkers(newText: string, rawOld: string | null | undefined): string {
+  const body = cleanMetadata(newText);
+  const markers = String(rawOld || '').match(KEEP_NOTE_MARKERS) || [];
+  return [body, ...markers].filter(Boolean).join(' ');
+}
+
+/** セルの中で書き換えるときに欄へ出す値（備考は裏の目印を外す） */
+export const editableText = (field: keyof Schedule, v: unknown): string =>
+  v === null || v === undefined ? '' : field === 'notes' ? cleanMetadata(String(v)) : String(v);

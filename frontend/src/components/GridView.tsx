@@ -36,7 +36,7 @@ import { appendCancelReason, isResultClosed, resultChange, resultLabel, type Res
 import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
-  isInlineEditableField, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
+  editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
 } from '../utils/cellEdits';
 import './GridView.css';
 
@@ -624,9 +624,11 @@ export const GridView: React.FC<GridViewProps> = ({
     copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
   };
 
-  // 1 つのセルの値を、保存する形にそろえて payload に入れる（貼り付けとセルの中での書き換えで共通）
-  const putCellValue = (payload: Partial<Schedule>, field: keyof Schedule, raw: string) => {
+  // 1 つのセルの値を、保存する形にそろえて payload に入れる（貼り付けとセルの中での書き換えで共通）。
+  // 備考は、もとの備考の同行のつながり・シートに送らない印を残す（sched の備考から）
+  const putCellValue = (payload: Partial<Schedule>, field: keyof Schedule, raw: string, sched?: Schedule) => {
     let val = raw;
+    if (field === 'notes') val = keepNoteMarkers(val, sched?.notes);
     if (field === 'target_time') val = normalizeTargetTime(val);
     if (field === 'time_limit') val = toHalfWidth(val);
     if (field === 'staff_name') {
@@ -797,7 +799,7 @@ export const GridView: React.FC<GridViewProps> = ({
     const r = td.getBoundingClientRect();
     const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
     const shown = applyDraft(raw, draftRef.current) as unknown as Record<string, unknown>;
-    const value = shown[field] === null || shown[field] === undefined ? '' : String(shown[field]);
+    const value = editableText(field, shown[field]);
     inlineDoneRef.current = false;
     setInlineEdit({
       id: raw.id, col, field, value, original: value,
@@ -816,7 +818,7 @@ export const GridView: React.FC<GridViewProps> = ({
     const raw = sortedSchedules.find(s => s.id === ed.id) ?? schedules.find(s => s.id === ed.id);
     if (!raw) return;
     const payload: Partial<Schedule> = {};
-    putCellValue(payload, ed.field, ed.value);
+    putCellValue(payload, ed.field, ed.value, raw);
     const change = await changeFor(raw, payload);
     await commitDraft([change], 'セルの書き換え');
   };
@@ -1337,7 +1339,7 @@ export const GridView: React.FC<GridViewProps> = ({
         for (let cOffset = 0; cOffset < cols.length; cOffset++) {
           const targetCol = startCol + cOffset;
           if (targetCol >= GRID_COLUMNS.length) break;
-          putCellValue(updatePayload, GRID_COLUMNS[targetCol], cols[cOffset]);
+          putCellValue(updatePayload, GRID_COLUMNS[targetCol], cols[cOffset], targetSched);
         }
         // ミス防止: 依頼番号入力時はFC自動補完（changeFor の中）
         added.push(await changeFor(targetSched, updatePayload));

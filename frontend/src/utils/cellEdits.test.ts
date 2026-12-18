@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { Schedule } from '../types'
 import {
   beforeOf, cellDiffs, mergeDraft, emptyHistory, pushHistory, undoStep, redoStep,
-  conflictsOf, isInlineEditableField, draftHas, applyDraft, type CellChange,
+  conflictsOf, isInlineEditableField, draftHas, applyDraft, keepNoteMarkers, type CellChange,
 } from './cellEdits'
 
 const s = (o: Partial<Schedule>): Schedule => ({ id: 1, date: '2026-12-18', ...o } as Schedule)
@@ -89,5 +89,19 @@ describe('isInlineEditableField', () => {
     expect(isInlineEditableField('division')).toBe(false)
     expect(isInlineEditableField('work_type')).toBe(false)
     expect(isInlineEditableField('result')).toBe(false)
+  })
+})
+
+describe('備考の裏の目印（拠点・同行のつながり・シートに送らない印）', () => {
+  it('保存で拠点の目印が付いても、変わっていない・ほかで変わっていないとみなす', () => {
+    const entry = { label: '貼り付け', changes: [{ id: 1, name: 'ルクレ住吉', before: { notes: '' }, after: { notes: 'テスト' } }] }
+    expect(conflictsOf(entry, [s({ id: 1, notes: 'テスト\n\n[__branch:tokyo__]' })], 'undo')).toEqual([])
+    expect(cellDiffs({ notes: 'メモ\n\n[__branch:osaka__]' }, { notes: 'メモ' })).toEqual([])
+  })
+  it('書き換えた備考に、もとの同行のつながり・シートに送らない印を残す（拠点の目印は保存で付く）', () => {
+    expect(keepNoteMarkers('新しいメモ', '古いメモ [__parent_id:12__] [__no_sync__]\n\n[__branch:tokyo__]'))
+      .toBe('新しいメモ [__parent_id:12__] [__no_sync__]')
+    expect(keepNoteMarkers('', '[__parent_id:12__]')).toBe('[__parent_id:12__]')
+    expect(keepNoteMarkers('メモ', null)).toBe('メモ')
   })
 })
