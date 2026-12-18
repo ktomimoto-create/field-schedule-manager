@@ -27,7 +27,18 @@
   cursor: pointer;
 }
 .rm-option.rm-done { --c: #059669; }
-.rm-option.rm-ng { --c: #d97706; }
+.rm-option.rm-ng { --c: #dc2626; }
+/* 管理者の「確認する」。押すと完了が緑になるので緑（未確認の完了・NG のときだけ一番上に出る） */
+.rm-option.rm-check {
+  --c: #059669;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  line-height: 1.4;
+  border-color: color-mix(in srgb, var(--c) 55%, transparent);
+}
 .rm-option.rm-cancel { --c: #64748b; }
 .rm-option:hover:not(:disabled) {
   background: color-mix(in srgb, var(--c) 12%, transparent);
