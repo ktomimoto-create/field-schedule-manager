@@ -99,6 +99,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       return next;
     });
   };
+  // 見出しを押したとき。人を選べる画面（動態マップ）では、選んで（たたんでいれば）開くだけで、開いている人は閉じない
+  // （2026-12-18 上田さん「地図で予定を見たいのに、押すと閉じてしまうのが煩わしい」）。それ以外の画面は今までどおり開け閉め
+  const pressHeader = (id: number) => {
+    if (onSelectStaff) {
+      if (collapsed.has(id)) toggleCollapse(id);
+      onSelectStaff(id);
+    } else {
+      toggleCollapse(id);
+    }
+  };
   // 表示の切替: 担当ごとのカード（既定）/ 時間軸
   const [viewMode, setViewMode] = useState<'board' | 'timeline'>(() => {
     try {
@@ -454,18 +464,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   role: 'button',
                   tabIndex: 0,
                   'aria-expanded': !collapsed.has(member.id),
-                  onClick: () => {
-                    toggleCollapse(member.id);
-                    onSelectStaff?.(member.id);
-                  },
+                  onClick: () => pressHeader(member.id),
                   onKeyDown: (e: React.KeyboardEvent) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      toggleCollapse(member.id);
-                      onSelectStaff?.(member.id);
+                      pressHeader(member.id);
                     }
                   },
-                  title: collapsed.has(member.id) ? '開く' : 'たたむ',
+                  title: onSelectStaff ? '地図でこの人を見る' : collapsed.has(member.id) ? '開く' : 'たたむ',
                 } : {})}
               >
                 {member.avatar_url ? (
@@ -482,7 +488,24 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                 )}
                 <span className="board-staff-name">{getShortName(member.name)}</span>
                 {renderHeaderExtra ? renderHeaderExtra(member) : <span className="board-schedule-count">{memberSchedules.length}件の対応</span>}
-                {collapsible && <ChevronDown size={16} className="board-collapse-icon" />}
+                {collapsible && (onSelectStaff ? (
+                  // 人を選べる画面（動態マップ）では、たたむ・開くはこの印だけで行う
+                  <button
+                    type="button"
+                    className="board-collapse-btn"
+                    title={collapsed.has(member.id) ? '開く' : 'たたむ'}
+                    aria-label={collapsed.has(member.id) ? '開く' : 'たたむ'}
+                    onClick={e => {
+                      e.stopPropagation();
+                      toggleCollapse(member.id);
+                    }}
+                    onKeyDown={e => e.stopPropagation()}
+                  >
+                    <ChevronDown size={16} className="board-collapse-icon" />
+                  </button>
+                ) : (
+                  <ChevronDown size={16} className="board-collapse-icon" />
+                ))}
               </div>
 
               {!(collapsible && collapsed.has(member.id)) && (
