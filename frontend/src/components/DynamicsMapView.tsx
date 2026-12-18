@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, type LucideIcon } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -11,6 +11,7 @@ import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
+import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
@@ -97,6 +98,13 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
   const [sitePos, setSitePos] = useState<Record<string, LatLng | null>>({});
   const [geoProgress, setGeoProgress] = useState<{ done: number; total: number } | null>(null);
+  // 位置の古さ・注意の判定に使う「いま」（30 秒ごとに進める）
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const isToday = today === realToday;
 
   const people = useMemo<Person[]>(() => {
     // 社内用務（全体事項）は現地の予定ではないので出さない（2026-12-18 上田さん）
@@ -137,6 +145,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     };
     return [...map.values()].sort((a, b) => courseOf(a) - courseOf(b) || a.name.localeCompare(b.name, 'ja'));
   }, [schedules, staff, feEvents, fePositions, today]);
+
+  // 注意の一文（今日だけ）: 勤務中なのに位置が 15 分以上届いていない／最初の訪問の時刻を過ぎても勤務開始が押されていない
+  const alerts = useMemo(() => {
+    const m = new Map<string, string>();
+    if (!isToday) return m;
+    for (const p of people) {
+      const onShift = p.status !== 'off' && p.status !== 'done';
+      const visits = buildDayState(p.visits, p.events).visits;
+      const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
+      if (a) m.set(p.key, a);
+    }
+    return m;
+  }, [people, isToday, today, nowMs]);
 
   const counts = useMemo(() => {
     const c: Record<Status, number> = { off: 0, ready: 0, moving: 0, working: 0, waiting: 0, done: 0 };
@@ -420,8 +441,23 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   <span className="dm-head-dot" title={st.label}>
                     <StatusDot status={p.status} />
                   </span>
-                  <span className="dm-pos" title={p.pos ? `${jstHm(p.pos.at)} の位置` : '位置の記録なし'}>
-                    {p.pos ? <LocateFixed size={14} /> : <span className="dm-muted">—</span>}
+                  {/* 位置の最終更新（今日は「◯分」前まで出す。勤務中で 15 分より古ければ黄色） */}
+                  <span
+                    className={`dm-pos${isToday && p.pos && isPositionStale(p.status !== 'off' && p.status !== 'done', p.pos, nowMs) ? ' is-stale' : ''}`}
+                    title={p.pos ? `${jstHm(p.pos.at)} の位置${isToday ? `（${formatElapsed(p.pos.at, nowMs)}前）` : ''}` : '位置の記録なし'}
+                  >
+                    {p.pos ? (
+                      <>
+                        <LocateFixed size={12} aria-hidden />
+                        {isToday && <span className="dm-pos-ago dm-num">{formatAgoShort(p.pos.at, nowMs)}</span>}
+                      </>
+                    ) : (
+                      <span className="dm-muted">—</span>
+                    )}
+                  </span>
+                  {/* 注意（無い人も幅を取って、列の位置をそろえる） */}
+                  <span className="dm-alert" title={alerts.get(p.key) ?? undefined}>
+                    {alerts.has(p.key) && <TriangleAlert size={14} aria-label={alerts.get(p.key)} />}
                   </span>
                 </span>
               );
@@ -497,13 +533,23 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     {cardPerson.pos ? (
                       <>
                         <span>{addr ? addr : addr === null ? '住所を出せませんでした' : '住所を調べています'}</span>
-                        <span className="dm-muted dm-num">{jstHm(cardPerson.pos.at)} の位置</span>
+                        <span className="dm-muted dm-num">{jstHm(cardPerson.pos.at)} の位置{isToday ? `（${formatElapsed(cardPerson.pos.at, nowMs)}前）` : ''}</span>
                       </>
                     ) : (
                       <span className="dm-muted">位置の記録なし</span>
                     )}
                   </dd>
                 </div>
+                {alerts.has(cardPerson.key) && (
+                  <div className="dm-card-alert">
+                    <dt>注意</dt>
+                    <dd>
+                      <span>
+                        <TriangleAlert size={12} aria-hidden /> {alerts.get(cardPerson.key)}
+                      </span>
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
           );

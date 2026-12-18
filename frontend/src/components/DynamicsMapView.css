@@ -668,3 +668,43 @@
 .dm-board .card-completed-word {
   display: none;
 }
+
+/* 位置の最終更新（アイコン＋「◯分」）。数字の桁が全員で縦にそろうよう固定の幅にする */
+.dm-board .dm-pos {
+  /* 「12時間」まで入る固定の幅（中身で幅が変わると、全員の列の位置がずれる） */
+  flex: 0 0 4.8em;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.dm-pos-ago {
+  color: var(--text-secondary);
+}
+/* 勤務中なのに 15 分より古い位置 */
+.dm-pos.is-stale,
+.dm-pos.is-stale .dm-pos-ago {
+  color: #d97706;
+}
+/* 注意（無い人も同じ幅を取る） */
+.dm-alert {
+  flex: 0 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: #d97706;
+}
+.dm-card-alert dd {
+  color: #b45309;
+}
+.dark-theme .dm-card-alert dd {
+  color: #fbbf24;
+}
+.dm-card-alert svg {
+  vertical-align: -1px;
+}
