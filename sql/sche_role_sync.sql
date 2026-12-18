@@ -3,6 +3,11 @@
 --         氏名・メール・社員番号・部署は Employee Master が正本のまま（マスタ管理の「社員マスタ同期」で Waypoint に取り込む）
 --   作り: staff の role・email・employee_code が変わったら、トリガーが pg_net で共有 Supabase の
 --         rpc/fsm_set_sche_role を呼ぶ（非同期。失敗しても Waypoint の保存は止めない）
+--   送る変更: SQL Editor・service_role からの変更と、画面（API）からは開発者が変えたときだけ。
+--         今の staff の RLS はログインした人なら誰でも書けるので、現地対応者が API で変えた権限を送らないため（富本さん 2026-12-18）。
+--         開発者は staff.role では決めない（それも誰でも書けるため）。fsm_private_settings の em_sche_push_emails（カンマ区切りのメール）で決める。
+--         既定は App.tsx の開発者ホワイトリストと同じ 3 人。変えるときは SQL Editor で:
+--           update public.fsm_private_settings set value = 'a@fts.co.jp,b@fts.co.jp' where key = 'em_sche_push_emails';
 --   相手側: employee-master の supabase/migrations/20261218_fsm_sche_role_sync.sql
 --   決定: Obsidian Vault Projects/field-schedule-manager/Decisions/2026-12-18_権限だけをEmployeeMasterに書き戻す
 --
@@ -31,6 +36,49 @@ insert into public.fsm_private_settings (key, value) values
   ('em_url', 'https://bvhfmwrjrrqrpqvlzkyd.supabase.co'),
   ('em_anon_key', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ2aGZtd3JqcnJxcnBxdmx6a3lkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njk1ODIwODcsImV4cCI6MjA4NTE1ODA4N30.MUKx28jIf6j7fVli6PDeUEYrHqRuCrgM7bpqZFjG9JA')
 on conflict (key) do update set value = excluded.value;
+
+-- 画面（API）から変えたときに送ってよい人（開発者）。流し直しても、SQL Editor で直した値は残す
+insert into public.fsm_private_settings (key, value) values
+  ('em_sche_push_emails', 'k_tomimoto@fts.co.jp,k_ueda@fts.co.jp,h_kurokawa@fts.co.jp')
+on conflict (key) do nothing;
+
+-- この変更を Employee Master に送ってよいか
+--   JWT が無い（SQL Editor・migration・pg_cron）・service_role → 送る
+--   ログインした人（authenticated）→ JWT のメールが em_sche_push_emails にあるときだけ送る
+--   anon・メールの無い JWT・読めない JWT → 送らない
+create or replace function public.fsm_sche_push_allowed()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_raw text := nullif(current_setting('request.jwt.claims', true), '');
+  v_claims jsonb;
+  v_role text;
+  v_email text;
+  v_list text;
+begin
+  if v_raw is null then return true; end if;
+  begin
+    v_claims := v_raw::jsonb;
+  exception when others then
+    return false;
+  end;
+  v_role := coalesce(v_claims ->> 'role', '');
+  if v_role not in ('anon', 'authenticated') then return true; end if;
+  if v_role = 'anon' then return false; end if;
+  v_email := lower(trim(coalesce(v_claims ->> 'email', '')));
+  if v_email = '' then return false; end if;
+  select value into v_list from public.fsm_private_settings where key = 'em_sche_push_emails';
+  return exists (
+    select 1 from unnest(string_to_array(coalesce(v_list, ''), ',')) as e(mail)
+    where lower(trim(e.mail)) = v_email
+  );
+end;
+$$;
+revoke all on function public.fsm_sche_push_allowed() from public, anon, authenticated;
 
 -- 合言葉を作り直す（SQL Editor から）。合言葉はこの表にだけしまい、返すのはその SHA-256 だけ
 create or replace function public.fsm_new_em_sche_token()
@@ -89,6 +137,9 @@ begin
      or new.role is distinct from old.role
      or new.email is distinct from old.email
      or new.employee_code is distinct from old.employee_code then
+    if not public.fsm_sche_push_allowed() then
+      return new;
+    end if;
     begin
       perform public.fsm_push_sche_role(new.employee_code, new.email, new.role);
     exception when others then
@@ -131,4 +182,5 @@ revoke all on function public.fsm_push_all_sche_roles() from public, anon, authe
 -- drop function if exists public.fsm_push_all_sche_roles();
 -- drop function if exists public.fsm_push_sche_role(text, text, text);
 -- drop function if exists public.fsm_new_em_sche_token();
+-- drop function if exists public.fsm_sche_push_allowed();
 -- drop table if exists public.fsm_private_settings;

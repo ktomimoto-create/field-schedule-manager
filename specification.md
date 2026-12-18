@@ -2050,6 +2050,7 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
   - 共有 Supabase（employee-master の `supabase/migrations/20261218_fsm_sche_role_sync.sql`）: `fsm_set_sche_role(合言葉, 社員番号, メール, 権限)` が、社員番号 → メールの順で 1 人を探して `sche_role` だけを書く。見つからなければ何もしない（外注の FE・FR、大阪info など）。書いたものは `fsm_sche_role_sync_log` に残る。
   - 合言葉: Waypoint の DB の `fsm_new_em_sche_token()` が作って `fsm_private_settings` にしまい、SHA-256 だけを返す。共有 Supabase 側はそのハッシュだけを `fsm_register_sche_role_token` で登録する。合言葉そのものは Waypoint の DB から出ない。
   - 共有 Supabase の権限列ガード（`fn_profiles_guard_privileged_columns`）は、`fsm_set_sche_role` の中で `sche_role` を書く 1 文の間だけ通す（合言葉で確かめたあと）。
+  - **送る変更**（富本さん 2026-12-18）: 今の `staff` の RLS はログインした人なら誰でも書けるので、画面（API）からの変更は開発者が変えたときだけ送る（`fsm_sche_push_allowed()`）。JWT の無い変更（SQL Editor・migration）と service_role からは送る。anon・メールの無い JWT からは送らない。開発者は `staff.role` では決めず（それも誰でも書けるため）、`fsm_private_settings` の `em_sche_push_emails`（既定は `App.tsx` の開発者ホワイトリストと同じ 3 人）で決める。`staff` の書き換えを開発者だけにする RLS の直しは別（富本さん）。
 - **入れたときの差**（2026-12-18 時点）: Waypoint の 57 人のうち、37 人は今の `sche_role` と同じ、12 人は `sche_role` が空（大阪の 9 人・福岡支店の 2 人・高倉さん）、8 人は Employee Master に当たらない（外注 6 件・坂田学・大阪info）。違う値の人はいないので、最初のまとめ送り（`fsm_push_all_sche_roles()`）で変わるのは空の 12 人だけ。坂田学は社員番号（Waypoint 500062・Employee Master 100034）もメールも違うので当たらない。
 - **本番への適用**（順番どおりに）:
   1. 共有 Supabase で employee-master の `20261218_fsm_sche_role_sync.sql` を流す（上田さん）。
