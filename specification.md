@@ -2067,7 +2067,7 @@ FC依頼番号（11桁）および号機による物件・住所・BOX・タイ�
 - 関数がまだ入っていない・読めないときは、列は「—」のまま（画面は止めない）。
 - 前提: `sql/sche_role_sync.sql` を流してあること。
 
-## 42. 表の「移動」に Fun-navi の車・バイク・電車を出す（2026-12-18）
+## 43. 表の「移動」に Fun-navi の車・バイク・電車を出す（2026-12-18）
 - 依頼（上田さん）: 「Funnaviの情報を基に、[移動]に車両を入れたりしたいよね　車両89-91とか、電車、バイクとかね」
 - 元のデータは FE動態（fe-dotai）が Fun-navi から取り込んでいる `fd_ac_reservations`（予約）と `fd_ac_vehicles`（車両の一覧）。共有 Supabase にあり、FE動態の管理者しか読めない。
 - 共有 Supabase に関数 `fsm_vehicle_day(p_date, p_names)`（`sql/shared/fsm_vehicle_day.sql`）を置き、その日の車の使い方だけを返す。予約の利用目的の文面は返さない。

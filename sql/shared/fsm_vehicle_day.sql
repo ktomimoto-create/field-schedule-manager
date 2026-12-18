@@ -1,6 +1,6 @@
 -- 共有 Supabase（employee-master と同じプロジェクト bvhfmwrjrrqrpqvlzkyd）で流す。Waypoint の DB ではない。
 -- その日にだれがどの車・バイクを使うか（Waypoint の表の「移動」と、移動の見込みの車・電車の判断に使う）
--- 仕様: specification.md 42 章
+-- 仕様: specification.md 43 章
 --
 -- 元のデータ: FE動態（fe-dotai）が Fun-navi から取り込んでいる fd_ac_reservations と、車両の一覧 fd_ac_vehicles。
 --   どちらも FE動態の管理者しか読めない。この関数は、その日の車の使い方だけを返す（予約の利用目的の文面は返さない）。
