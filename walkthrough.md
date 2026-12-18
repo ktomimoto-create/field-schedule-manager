@@ -1629,3 +1629,13 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
   - 表の「移動」が空の予定に、東京の人だけ表示（列の幅 48px → 72px）。移動の見込みも東京の人はこれで車・電車を決める。
 - 12/18 のデータで関数の中身を SELECT で試した: 予約の車 12 人（丸山・佐藤・原・吉沼・山内・平本・松下・神崎・築地・藤田・阿部・高倉）、専用の車・バイク 12 台。
 - 検証: テストを先に書いて落ちることを確かめた。PGlite 6 件（`scripts/sheet-sync/test/vehicle-day.test.mjs`）、vitest 367 件、`tsc -b` 0 件、build 成功。GridView の eslint エラーは main と同じ 9 件。
+
+## 2026-12-18: LRT の予定の完了時刻を、Waypoint が「まだ」→「完了」を見た時刻で残す
+- 依頼（上田さん）: 「LRTから完了が入った時間を完了時間とすれば？」→「それで進めて」。
+- 背景: LRT の API は作業の状態だけを返し、完了した時刻を返さない（12/18 に本番の LRT の返り値を読んで確かめた。tasks は label と status だけ）。
+- 対応:
+  - `sql/lrt_done_times.sql`: 表 `lrt_done_times` と関数 `fsm_lrt_done_times(p_open, p_done)`。「まだ」を見たことがある予定が「完了」になったのを最初に見た時刻を残す。「まだ」を見ていない完了には時刻を付けない。完了がまだに戻ったら消す。
+  - 画面: 5 分ごとの LRT の読み直しのたびに、昨日・今日の LRT の予定を「まだ」と「完了」に分けて関数に渡し、返ってきた時刻を LRT の予定の `completed_at` に入れる（`syncLrtDoneTimes`・`toLrtSchedules` の第 3 引数）。
+  - SQL を流す前・失敗しても、完了時刻を出さないだけで予定はそのまま出す。
+- 本番: 富本さんに `sql/lrt_done_times.sql` を流してもらう。流した日の朝より前に完了した分は、時刻が付かない。
+- 検証: テストを先に書いて落ちることを確かめた。PGlite のテスト 5 件（`scripts/sheet-sync/test/lrt-done-times.test.mjs`）、vitest 361 件、`tsc -b` 0 件、vite build 成功。
