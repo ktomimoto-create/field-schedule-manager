@@ -488,3 +488,12 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* 最終ログイン（開発者だけ）。数字だけ等幅版にして桁をそろえる */
+.master-last-login {
+  white-space: nowrap;
+  line-height: 1.5;
+}
+.master-last-login .master-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
