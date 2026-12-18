@@ -7,6 +7,8 @@ import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } fro
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
 import { isOfficeNotice } from '../utils/dayNotices';
+import { isSameSite } from '../utils/route';
+import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { TimelineView } from './TimelineView';
 import './DynamicsMapView.css';
 
@@ -35,6 +37,9 @@ const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => 
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
 const STAGE_COLOR: Record<VisitStage, string> = { todo: '#94a3b8', moving: '#2563eb', working: '#0891b2', done: '#059669' };
+/** まとめたピンの色: 作業中 → 移動中 → 未着手 → 完了 の順に、いちばん今に近い段階 */
+const groupStage = (stages: VisitStage[]): VisitStage =>
+  (['working', 'moving', 'todo', 'done'] as const).find(st => stages.includes(st)) ?? 'todo';
 
 interface Person {
   key: string;
@@ -199,25 +204,44 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     for (const p of shown) {
       const day = buildDayState(p.visits, p.events);
       const isSel = p.key === selectedKey;
-      day.visits.forEach((v, i) => {
-        const ll = sitePos[(v.schedule.unit_number || '').trim()];
-        if (!ll) return;
-        const color = STAGE_COLOR[v.stage];
-        out.push({
-          id: `s-${p.key}-${v.schedule.id}`,
-          lat: ll.lat,
-          lng: ll.lng,
-          zIndex: isSel ? 500 : 0,
-          // しずく形のピン（先が地点）。選んだ人のピンは大きくして番号と物件名の札を付ける。
-          // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
-          html: isSel
-            ? `<div class="dm-site-pin is-selected" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${i + 1}</span></div><div class="dm-site-label">${escapeHtml(v.schedule.property_name || v.schedule.unit_number || '')}</div></div>`
-            : `<div class="dm-site-pin" style="--c:${color}"><div class="dm-site-pin-body"></div></div>`,
-          tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}
-${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
-          onClick: () => setSelectedKey(p.key),
+      if (isSel) {
+        // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
+        const visits = day.visits.flatMap((v, i) => {
+          const ll = sitePos[(v.schedule.unit_number || '').trim()];
+          return ll ? [{ no: i + 1, ll, item: v }] : [];
         });
-      });
+        for (const g of groupBySite(visits)) {
+          const color = STAGE_COLOR[groupStage(g.items.map(v => v.stage))];
+          const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
+          const label = siteLabelLines(g.nos, names).map(l => `<div>${escapeHtml(l)}</div>`).join('');
+          out.push({
+            id: `s-${p.key}-${g.items.map(v => v.schedule.id).join('-')}`,
+            lat: g.ll.lat,
+            lng: g.ll.lng,
+            zIndex: 500,
+            html: `<div class="dm-site-pin is-selected${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            tooltip: g.items
+              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
+              .join('\n'),
+            onClick: () => setSelectedKey(p.key),
+          });
+        }
+      } else {
+        // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
+        day.visits.forEach((v, i) => {
+          const ll = sitePos[(v.schedule.unit_number || '').trim()];
+          if (!ll) return;
+          out.push({
+            id: `s-${p.key}-${v.schedule.id}`,
+            lat: ll.lat,
+            lng: ll.lng,
+            zIndex: 0,
+            html: `<div class="dm-site-pin" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body"></div></div>`,
+            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
+            onClick: () => setSelectedKey(p.key),
+          });
+        });
+      }
       if (p.pos) {
         const st = STATUS[p.status];
         const face = p.member?.avatar_url ? `<img src="${escapeHtml(p.member.avatar_url)}" alt="" />` : `<span>${escapeHtml(getShortName(p.name).slice(0, 1))}</span>`;
@@ -237,6 +261,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
   }, [shown, sitePos, selectedKey]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
+  // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
   // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
@@ -245,11 +270,11 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
       if (!ll) continue;
-      const last = path[path.length - 1];
-      if (last && last.lat === ll.lat && last.lng === ll.lng) continue;
+      // 同じ敷地（100m 以内）が続くときは 1 点にする（ピンも 1 つにまとめているため）
+      if (isSameSite(path[path.length - 1], ll)) continue;
       path.push(ll);
     }
-    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#2563eb', weight: 4, followRoads: true }] : [];
+    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
   // 日を変えたら、その日の位置に合わせ直す
