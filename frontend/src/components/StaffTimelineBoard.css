@@ -463,3 +463,8 @@
     animation: none;
   }
 }
+
+/* 行の空いている所をダブルクリックで、その時刻の予定を追加できる行 */
+.stl-track.can-add {
+  cursor: cell;
+}

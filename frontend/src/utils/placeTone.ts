@@ -61,10 +61,28 @@ const PREFS: Pref[] = [
   },
 ];
 const OTHER = { base: '#888780' };
+/** 関東以外の府県の色（関東と同じく 1 府県 1 色。2026-12-18 上田さん「京都で色は統一、関東と同じルールで」）。無い府県は灰色 */
+const PREF_COLOR: Record<string, string> = {
+  大阪府: '#0E9AA7', 京都府: '#B4519A', 兵庫県: '#5B8C1F', 滋賀県: '#3A6EA5', 奈良県: '#9A6A2F', 和歌山県: '#D97A1E',
+  愛知県: '#C2477A', 広島県: '#4F8F8B', 福岡県: '#8A5CC2', 北海道: '#2E86AB', 鹿児島県: '#A8743A',
+};
 // 同じ名前の区を見分ける印（中央区T＝東京・C＝千葉・S＝さいたま・K/Y＝神奈川）
 const SUFFIX_PREF: Record<string, string> = { T: '23', C: '千葉', S: '埼玉', K: '神奈川', Y: '神奈川' };
 
 const prefByKey = (k: string) => PREFS.find(p => p.key === k);
+
+const PREF47 = [
+  '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+  '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
+  '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
+  '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県',
+];
+/** 「京都」「京都府」→「京都府」、「兵庫」→「兵庫県」（予定の県別の書き方がまちまちなので、出すときは正式名にそろえる） */
+export const prefFullName = (raw: string): string => {
+  const t = (raw || '').trim();
+  if (!t) return '';
+  return PREF47.find(p => p === t || p.replace(/[都道府県]$/, '') === t) ?? (/[都道府県]$/.test(t) ? t : `${t}県`);
+};
 const normPrefKey = (p: string) => {
   const t = p.trim().replace(/[都道府県]$/, '');
   if (t === '23' || t === '23区') return '23';
@@ -105,8 +123,8 @@ export const placeTone = (prefRaw: string, areaRaw: string): PlaceTone | null =>
   if (!key && !area) return null;
   const pref = prefByKey(key);
   if (!pref) {
-    const label = key ? (/[都道府県]$/.test((prefRaw || '').trim()) ? prefRaw.trim() : `${key}県`) : '';
-    return { prefLabel: label, areaLabel: area, group: '', color: OTHER.base };
+    const label = key ? prefFullName(prefRaw) : '';
+    return { prefLabel: label, areaLabel: area, group: '', color: PREF_COLOR[label] ?? OTHER.base };
   }
   const listed = pref.groups.find(g => g.areas.includes(area));
   // 一覧に無い市町村は「そのほか」の方面があればそこ
