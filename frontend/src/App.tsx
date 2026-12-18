@@ -717,6 +717,43 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     }
   };
 
+  // まとめて管理者確認（表の「管理者 未確認」の完了・NG のまとめて確認）。1 回の更新で全部に付ける
+  const handleAdminCheckMany = async (scheduleIds: (number | string)[]) => {
+    const ids = scheduleIds
+      .filter(id => !String(id).startsWith('lrt:'))
+      .map(id => (typeof id === 'string' ? Number(id) : id))
+      .filter(id => Number.isFinite(id));
+    if (ids.length === 0) return;
+    const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
+    const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
+    const by = metaName || matched?.name || user?.email || '管理者';
+    const patch = { admin_checked_by: by, admin_checked_at: new Date().toISOString() };
+    const idSet = new Set(ids);
+    if (isSandboxMode) {
+      setSchedules(prev => {
+        const updated = prev.map(s => (typeof s.id === 'number' && idSet.has(s.id) ? { ...s, ...patch } : s));
+        localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updated));
+        return updated;
+      });
+      return;
+    }
+    try {
+      const { error: patchError } = await withTimeout(
+        supabase.from('schedules').update(patch).in('id', ids),
+        15_000,
+        '管理者確認（まとめて）'
+      );
+      if (patchError) throw new Error('管理者確認を保存できませんでした。');
+      for (const id of ids) {
+        const target = schedules.find(s => s.id === id);
+        void saveAuditLog(id, 'update_result', target ? target.property_name : '', `管理者確認をしました（${by}・まとめて確認）`);
+      }
+      void fetchData(true);
+    } catch (err: any) {
+      alert(err.message || 'エラーが発生しました。');
+    }
+  };
+
   // 対応状況を変える（管理側・カードの右クリック）。結果・開始・完了の時刻を合わせて直し、変更履歴に残す
   const SANDBOX_STATUS_HISTORY_KEY = 'field_app_sandbox_status_history';
   const handleSetProgress = async (s: Schedule, p: Progress) => {
@@ -1174,7 +1211,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
-  const handleOpenAddModal = (dateStr: string) => {
+  // 新規予定を開く。prefill は表・カードの人の列から開いたときの人と時刻
+  const [addPrefill, setAddPrefill] = useState<{ staffName?: string; targetTime?: string } | null>(null);
+  const handleOpenAddModal = (dateStr: string, prefill?: { staffName?: string; targetTime?: string }) => {
+    setAddPrefill(prefill ?? null);
     setSelectedSchedule(null);
     setSelectedDate(dateStr);
     setModalReadOnly(false);
@@ -2147,6 +2187,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     feEvents={feEvents}
                     onUpdateResult={handleUpdateScheduleResult}
                     onAdminCheck={handleAdminCheck}
+                    onAdminCheckMany={handleAdminCheckMany}
                     onReorder={handleReorderSchedules}
                     onSetProgress={handleSetProgress}
                     loadStatusHistory={loadStatusHistory}
@@ -2262,6 +2303,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? activeLocks[selectedSchedule.id] : null}
             readOnly={modalReadOnly}
             currentUserRole={currentUserRole}
+            prefill={selectedSchedule ? null : addPrefill}
           />
 
           <LrtDetailModal schedule={lrtDetailSchedule} onClose={() => setLrtDetailSchedule(null)} />

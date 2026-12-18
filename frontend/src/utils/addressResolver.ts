@@ -95,3 +95,21 @@ export function resolveAddress(rawAddress: string): ResolvedAddress {
 
   return { prefecture: prefectureVal, area: areaVal };
 }
+
+/**
+ * カードの「場所」を出すとき用。関東などは resolveAddress のまま、それ以外の都道府県も関東と同じ決め方で
+ * 「都道府県」と「市町村（政令指定都市は区だけ。大阪市阿倍野区 → 阿倍野区）」を返す。
+ * 予定の県別・エリアに書き込む値には使わない（書き込みは resolveAddress のまま）。
+ */
+export function resolvePlace(rawAddress: string): ResolvedAddress {
+  const r = resolveAddress(rawAddress);
+  if (r.prefecture) return r;
+  const address = (rawAddress || '').trim();
+  const m = /^(北海道|東京都|(?:京都|大阪)府|.{2,3}?県)/.exec(address);
+  if (!m) return r;
+  const rest = address.slice(m[1].length).trim();
+  const ward = /^.+?市(.+?区)/.exec(rest);
+  if (ward) return { prefecture: m[1], area: ward[1] };
+  const city = /^(.+?[市区]|.+?郡.+?[町村]|.+?[町村])/.exec(rest);
+  return { prefecture: m[1], area: city ? city[1] : '' };
+}

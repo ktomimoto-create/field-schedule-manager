@@ -430,6 +430,21 @@
   box-shadow: inset 3px 0 0 var(--warning);
 }
 
+/* 移動中（出発を押して、まだ到着していない）は青。動態マップの移動中と同じ色 */
+.row-moving {
+  background: rgba(37, 99, 235, 0.08) !important;
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+.dark-theme .row-moving {
+  background: rgba(59, 130, 246, 0.14) !important;
+}
+.spreadsheet-row.row-moving:hover {
+  background: rgba(37, 99, 235, 0.16) !important;
+}
+.dark-theme .spreadsheet-row.row-moving:hover {
+  background: rgba(59, 130, 246, 0.24) !important;
+}
+
 /* 確認済みの NG＝赤（結果の札の NG と同じ色。済んだ扱いだが完了の緑にしない。2026-12-18 上田さん「NG だけど緑」） */
 .row-ng {
   background: rgba(220, 38, 38, 0.1) !important;
@@ -668,6 +683,13 @@
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
 .dark-theme .result-badge-cancel { color: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, transparent); }
 .result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
+/* 結果がまだで、移動中・作業中のとき（動態マップと同じ色） */
+.btn-result.is-moving { --c: #2563eb; background: color-mix(in srgb, #2563eb 12%, var(--bg-primary)); }
+.btn-result.is-working { --c: #d97706; background: color-mix(in srgb, #d97706 14%, var(--bg-primary)); }
+.dark-theme .btn-result.is-moving { --c: #60a5fa; }
+.dark-theme .btn-result.is-working { --c: #fbbf24; }
+.result-badge-moving { color: #2563eb; background: color-mix(in srgb, #2563eb 12%, transparent); }
+.result-badge-working { color: #d97706; background: color-mix(in srgb, #d97706 14%, transparent); }
 
 /* ステータスセル */
 .status-badge-cell {
@@ -1313,30 +1335,134 @@ tr:hover .cell-edit-modal-btn {
 }
 
 /* 画面上の「管理者 未確認 ◯」。押すと未確認だけに絞る */
-.admin-unchecked-badge {
+.admin-unchecked {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-left: 8px;
-  padding: 6px 12px;
-  border: 1px solid #f59e0b;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid rgba(234, 88, 12, 0.45);
   border-radius: 10px;
-  background: #fffbeb;
-  color: #b45309;
-  cursor: pointer;
-}
-.admin-unchecked-badge.active {
-  background: #f59e0b;
-  color: #ffffff;
+  background: rgba(234, 88, 12, 0.06);
 }
 .admin-unchecked-title {
+  color: #c2410c;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* 完了・NG それぞれの「絞り込み」と「まとめて確認」 */
+.admin-unchecked-seg {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+.admin-unchecked-filter {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #c2410c;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.admin-unchecked-filter:hover:not(:disabled) {
+  background: rgba(234, 88, 12, 0.1);
+}
+.admin-unchecked-filter.active {
+  border-color: #ea580c;
+  background: #ea580c;
+  color: #ffffff;
+}
+.admin-unchecked-seg.is-zero .admin-unchecked-filter {
+  opacity: 0.45;
+  cursor: default;
+}
+.admin-unchecked-kind {
   font-size: 0.75rem;
   font-weight: 700;
 }
+.admin-unchecked-seg.is-ng .admin-unchecked-kind {
+  color: #dc2626;
+}
+.admin-unchecked-seg.is-ng .admin-unchecked-filter.active .admin-unchecked-kind {
+  color: #ffffff;
+}
 .admin-unchecked-number {
-  font-size: 1.3rem;
-  font-weight: 800;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15rem;
+  font-weight: 700;
   line-height: 1;
+}
+/* まとめて確認（ゴースト。押すと確認のポップ） */
+.admin-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(5, 150, 105, 0.4);
+  border-radius: 7px;
+  background: transparent;
+  color: #059669;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.admin-bulk-btn:hover:not(:disabled) {
+  background: rgba(5, 150, 105, 0.1);
+}
+.admin-bulk-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+/* まとめて確認のポップの中身 */
+.bulk-check-body {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.5;
+}
+.bulk-check-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bulk-check-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5em;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.bulk-check-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.bulk-check-staff {
+  color: var(--text-secondary);
+  text-align: left;
+}
+.bulk-check-more,
+.bulk-check-note {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
 }
 
 /* 全体事項（行動予定表の 1 行目の社内予定）: 公休の右に並べる。人の名前を含むのでバッジにせず、薄い枠の文字で出す */
@@ -1387,3 +1513,32 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .day-notices-label { color: #fbbf24; }
 .dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }
+
+/* 表の対応者の横の ＋（同じ人の予定を追加）。行にカーソルを乗せたときだけ出す */
+.grid-add-same {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--primary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.spreadsheet-row:hover .grid-add-same,
+.grid-add-same:focus-visible {
+  opacity: 1;
+}
+.grid-add-same:hover {
+  filter: brightness(1.12);
+}

@@ -43,7 +43,7 @@ describe('placeTone', () => {
     expect(placeTone('都下', '奥多摩町')!.color).toBe(placeTone('都下', '府中市')!.color);
   });
 
-  it('5 つ以外の県は灰色で、県名だけでも出す', () => {
+  it('色を決めていない県は灰色で、県名だけでも出す', () => {
     const t = placeTone('群馬', '高崎市')!;
     expect(t.prefLabel).toBe('群馬県');
     expect(t.color).toBe(placeTone('静岡', '熱海市')!.color);
@@ -55,5 +55,28 @@ describe('placeTone', () => {
     expect(t.areaLabel).toBe('');
     expect(t.prefLabel).toBe('千葉県');
     expect(placeTone('', '')).toBeNull();
+  });
+});
+
+describe('placeTone（関東以外の県）', () => {
+  it('「京都」「京都府」はどちらも「京都府」と出す（2026-12-18 上田さん: 京都と京都府が混ざる）', () => {
+    expect(placeTone('京都', '')!.prefLabel).toBe('京都府');
+    expect(placeTone('京都府', '')!.prefLabel).toBe('京都府');
+    expect(placeTone('大阪', '')!.prefLabel).toBe('大阪府');
+    expect(placeTone('兵庫', '')!.prefLabel).toBe('兵庫県');
+    expect(placeTone('北海道', '')!.prefLabel).toBe('北海道');
+  });
+  it('市・区の名前があればそれを出す', () => {
+    expect(placeTone('大阪府', '阿倍野区')!.areaLabel).toBe('阿倍野区');
+    expect(placeTone('兵庫県', '伊丹市')!.areaLabel).toBe('伊丹市');
+  });
+  it('色は府県ごとに 1 色（京都と京都府、市が違っても同じ。府県が違えば違う色、関東とも違う）', () => {
+    const kyoto = placeTone('京都', '')!.color;
+    expect(placeTone('京都府', '中京区')!.color).toBe(kyoto);
+    expect(placeTone('京都府', '宇治市')!.color).toBe(kyoto);
+    expect(placeTone('大阪府', '阿倍野区')!.color).not.toBe(kyoto);
+    expect(placeTone('兵庫県', '伊丹市')!.color).not.toBe(placeTone('大阪', '')!.color);
+    expect(kyoto).not.toBe(placeTone('23', '千代田区')!.color);
+    expect(kyoto).not.toBe('#888780');
   });
 });

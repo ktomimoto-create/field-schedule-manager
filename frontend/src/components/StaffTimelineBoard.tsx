@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, Footprints, Info, Lock, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
+import { CarFront, Footprints, Info, Lock, Plus, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { hmToMin, progressOf, statusMeta } from '../utils/scheduleDisplay';
@@ -17,6 +17,7 @@ import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/
 import './StaffLaneBoard.css';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
+import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
 
 // 予定表の時間軸（カード表示を基にした形）: 1 人 1 行、左に担当、右に時間の軸。
 // 訪問カードを時刻の位置に置く。時間の指定が無い訪問は、出動から順番どおりに 1 件 60 分・移動（距離からの見込み＋10 分）で並べた「見込み」の位置（点線の枠）。
@@ -45,10 +46,10 @@ const TRACK_H = CARD_TOP + CARD_H + STACK_SHIFT * STACK_MAX + 6;
 const LEG_ICON: Partial<Record<LegKind, typeof CarFront>> = { car: CarFront, train: TrainFront, walk: Footprints };
 const LEG_LABEL: Record<LegKind, string> = { car: '車', train: '電車・バスと徒歩', walk: '徒歩', same: '同じ建物', unknown: '位置が分からないため 15 分' };
 /** ガントのカードの中身: 番号・号機・エリアの 1 行と、物件名の 1 行（物件名の全部はカードの title に出す） */
-const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; place: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, lock, place }) => (
+const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; stage?: Stage; lock?: boolean; place: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, stage, lock, place }) => (
   <>
     <div className="stl-card-top">
-      <span className={`lane-no p-${progress}${s.result === 'NG' ? ' is-ng' : ''}`}>{noLabel ?? no}</span>
+      <span className={`lane-no p-${progress}${stage ? ` s-${stage}` : ''}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : stage ? STAGE_TEXT[stage] : undefined}>{noLabel ?? no}</span>
       <span className="lane-unit">{s.unit_number || ''}</span>
       {lock && <Lock size={12} className="lane-lock" />}
       {place && (
@@ -100,6 +101,8 @@ interface Props {
   /** 対応状況を変える（管理側。カードの右クリック） */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
   loadStatusHistory?: (s: Schedule) => Promise<StatusHistoryItem[]>;
+  /** その人の予定を追加する（人の名前の横の ＋、行の空いている所のダブルクリックはその時刻で。予定管理者だけ） */
+  onAddForStaff?: (staffName: string, targetTime?: string) => void;
 }
 
 const fmt = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
@@ -112,7 +115,7 @@ const todayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory }) => {
+export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, planCtx, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = [], onSetProgress, loadStatusHistory, onAddForStaff }) => {
   const [now, setNow] = useState(nowMin);
   const placeOf = usePlaceLabel(schedules);
   // 右クリックで開く対応状況のメニュー
@@ -359,8 +362,33 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
               </span>
             </span>
+            {onAddForStaff && r.member && (
+                <button
+                  type="button"
+                  className="lane-add-btn"
+                  title={`${r.name} さんの予定を追加`}
+                  aria-label={`${r.name} さんの予定を追加`}
+                  onClick={() => onAddForStaff(r.member!.name)}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
           </div>
-          <div className="stl-track" style={{ height: TRACK_H }}>
+          <div
+            className={`stl-track${onAddForStaff && r.member ? ' can-add' : ''}`}
+            style={{ height: TRACK_H }}
+            title={onAddForStaff && r.member ? '空いている所をダブルクリックすると、その時刻で予定を追加' : undefined}
+            onDoubleClick={e => {
+              // 予定のバーなどの上ではなく、行の空いている所だけ。押した位置の時刻を 30 分単位で入れて開く
+              if (!onAddForStaff || !r.member) return;
+              const el = e.target as HTMLElement;
+              if (el !== e.currentTarget && !el.classList.contains('stl-grid')) return;
+              const box = e.currentTarget.getBoundingClientRect();
+              const m = start + ((e.clientX - box.left) / box.width) * span;
+              const rounded = Math.min(Math.max(Math.round(m / 30) * 30, start), end);
+              onAddForStaff(r.member.name, `${String(Math.floor(rounded / 60)).padStart(2, '0')}:${String(rounded % 60).padStart(2, '0')}`);
+            }}
+          >
             {hours.map(h => <span key={h} className="stl-grid" style={{ left: `${pct(h)}%` }} />)}
             <span
               className={`stl-depart${r.departRecorded ? '' : ' is-est'}`}
@@ -386,6 +414,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
               const meta = statusMeta(s.status);
               const time = normalizeTargetTime(s.target_time);
               const progress = progressOf(s, feEvents);
+              const stage = stageOf(s, feEvents);
               const isDone = progress === 'done';
               const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
               const act = actuals.get(s.id);
@@ -426,7 +455,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
                 <div
                   data-sid={String(s.id)}
-                  className={`lane-card stl-card tone-${meta.tone} p-${progress}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
+                  className={`lane-card stl-card tone-${meta.tone} p-${progress} s-${stage}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
                   style={{ left, width: `calc(${w}% - 4px)`, top, zIndex: isSpread ? 30 + k : 1 + k }}
                   draggable={isSpread && canEdit && !!onReorder}
                   onDragStart={e => {
@@ -475,6 +504,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                     no={p.no}
                     noLabel={p.stackSize > 1 && !isSpread && k === p.stackSize - 1 ? p.stackLabel : undefined}
                     progress={progress}
+                    stage={stage}
                     lock={!!lock}
                     place={placeOf(s)}
                   />
