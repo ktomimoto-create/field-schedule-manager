@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Schedule } from '../types';
 import { fetchAddressesByUnit } from './geocode';
-import { resolveAddress } from './addressResolver';
+import { resolvePlace } from './addressResolver';
 import { placeTone, type PlaceTone } from './placeTone';
 
 // カードの 4 行目「場所」。予定の県別・エリアが空のときは物件マスタの住所から出す（読むだけ）
@@ -22,7 +22,7 @@ export const usePlaceLabel = (schedules: Schedule[]) => {
     void fetchAddressesByUnit(units).then(addr => {
       if (cancelled) return;
       const next: Record<string, { prefecture: string; area: string }> = {};
-      for (const u of units) next[u] = addr[u] ? resolveAddress(addr[u]) : { prefecture: '', area: '' };
+      for (const u of units) next[u] = addr[u] ? resolvePlace(addr[u]) : { prefecture: '', area: '' };
       setMaster(prev => ({ ...prev, ...next }));
     }).catch(() => { /* 出せなければエリアだけ */ });
     return () => {
@@ -31,6 +31,12 @@ export const usePlaceLabel = (schedules: Schedule[]) => {
   }, [missing]);
 
   return (s: Schedule): PlaceLabel => {
+    // LRT の予定は県別だけでエリアが無いので、LRT の住所から市まで出す
+    const lrtAddress = (s.lrt_detail?.address || '').trim();
+    if (!(s.area || '').trim() && lrtAddress) {
+      const r = resolvePlace(lrtAddress);
+      if (r.prefecture || r.area) return placeTone(r.prefecture || (s.prefecture || '').trim(), r.area);
+    }
     const m = master[(s.unit_number || '').trim()];
     return placeTone((s.prefecture || '').trim() || m?.prefecture || '', (s.area || '').trim() || m?.area || '');
   };

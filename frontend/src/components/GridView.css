@@ -430,6 +430,21 @@
   box-shadow: inset 3px 0 0 var(--warning);
 }
 
+/* 移動中（出発を押して、まだ到着していない）は青。動態マップの移動中と同じ色 */
+.row-moving {
+  background: rgba(37, 99, 235, 0.08) !important;
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+.dark-theme .row-moving {
+  background: rgba(59, 130, 246, 0.14) !important;
+}
+.spreadsheet-row.row-moving:hover {
+  background: rgba(37, 99, 235, 0.16) !important;
+}
+.dark-theme .spreadsheet-row.row-moving:hover {
+  background: rgba(59, 130, 246, 0.24) !important;
+}
+
 /* 確認済みの NG＝赤（結果の札の NG と同じ色。済んだ扱いだが完了の緑にしない。2026-12-18 上田さん「NG だけど緑」） */
 .row-ng {
   background: rgba(220, 38, 38, 0.1) !important;
@@ -668,6 +683,13 @@
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
 .dark-theme .result-badge-cancel { color: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, transparent); }
 .result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
+/* 結果がまだで、移動中・作業中のとき（動態マップと同じ色） */
+.btn-result.is-moving { --c: #2563eb; background: color-mix(in srgb, #2563eb 12%, var(--bg-primary)); }
+.btn-result.is-working { --c: #d97706; background: color-mix(in srgb, #d97706 14%, var(--bg-primary)); }
+.dark-theme .btn-result.is-moving { --c: #60a5fa; }
+.dark-theme .btn-result.is-working { --c: #fbbf24; }
+.result-badge-moving { color: #2563eb; background: color-mix(in srgb, #2563eb 12%, transparent); }
+.result-badge-working { color: #d97706; background: color-mix(in srgb, #d97706 14%, transparent); }
 
 /* ステータスセル */
 .status-badge-cell {

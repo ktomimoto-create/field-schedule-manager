@@ -1,14 +1,14 @@
-import type { Progress } from './scheduleDisplay';
+import type { Stage } from './stage';
 
 /**
- * 行動予定の表（GridView）の行の色のクラス。強い順に
- *   キャンセル＝灰 → 管理者の未確認（完了・NG）＝オレンジ → NG＝赤 → 完了＝緑 → 対応中（移動中・作業中）＝黄
- * NG は済んだ扱い（progress = 'done'）だが、結果の札と同じ赤にする（2026-12-18 上田さん「NG だけど緑」）。
+ * 行動予定の表の行の色（強い順）。
+ * キャンセル＝灰 → 管理者の未確認＝オレンジ → NG＝赤 → 完了＝緑 → 作業中＝黄 → 移動中＝青（動態マップの色と同じ）→ まだ＝色なし
  */
-export function rowToneClass(p: { cancelled: boolean; unchecked: boolean; progress: Progress; result?: string | null }): string {
+export function rowToneClass(p: { cancelled: boolean; unchecked: boolean; stage: Stage; result?: string | null }): string {
   if (p.cancelled) return 'row-cancelled';
   if (p.unchecked) return 'row-unchecked';
-  if (p.progress === 'done') return (p.result || '').trim() === 'NG' ? 'row-ng' : 'row-completed';
-  if (p.progress === 'working') return 'row-working';
+  if (p.stage === 'done') return (p.result || '').trim() === 'NG' ? 'row-ng' : 'row-completed';
+  if (p.stage === 'working') return 'row-working';
+  if (p.stage === 'moving') return 'row-moving';
   return '';
 }
