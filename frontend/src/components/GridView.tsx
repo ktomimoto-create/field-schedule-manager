@@ -35,6 +35,7 @@ import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { fcRequestUrl } from '../utils/fcLink';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
@@ -2023,7 +2024,25 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 1)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 1)) e.stopPropagation(); }}
                     >
-                      {schedule.request_number}
+                      {(() => {
+                        // 依頼番号を押すと FC の依頼の画面を別のタブで開く（社内ネットのみ）。セルの選択・編集はリンクの外を押す
+                        const fcUrl = fcRequestUrl(schedule.request_number, schedule.unit_number);
+                        return fcUrl ? (
+                          <a
+                            className="fc-request-link"
+                            href={fcUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="FC でこの依頼を開く（社内ネットのみ）"
+                            onMouseDown={e => e.stopPropagation()}
+                            onDoubleClick={e => e.stopPropagation()}
+                          >
+                            {schedule.request_number}
+                          </a>
+                        ) : (
+                          schedule.request_number
+                        );
+                      })()}
                       {isBottomRightSelectedCell(rowIndex, 1) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
