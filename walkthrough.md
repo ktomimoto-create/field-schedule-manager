@@ -1570,3 +1570,14 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
 - 要望（黒川さん）: 工事（LRT の予定）も並び替えたい。障害の予定と混ぜて並べたい。
 - 対応: LRT の予定の順番は LRT 側（`external_schedule_orders`）に保存し、読み込み時に `sortOrder` として返してもらう。予定表の予定は従来どおり `schedules.sort_order`。両方とも同じ番号の付け方なので混ぜて並ぶ。予定表の DB は変えていない（`specification.md` 35 章）。
 - 検証: `tsc -b` 0 件、vite build 成功、vitest すべて成功（`lrtSchedules.test.ts` に並び順のテストを追加）。
+
+## 2026-12-18: スタッフの権限を Employee Master（sche_role）に書き戻す
+- 要望（上田さん）: マスタ管理で変えた権限を Employee Master にも入れたい。書き戻すのは権限だけ（氏名・メール・部署は Employee Master が正本のまま）。
+- 対応: `sql/sche_role_sync.sql` を足した。`staff` の `role`・`email`・`employee_code` が変わると、トリガー `trg_staff_push_sche_role` が pg_net で共有 Supabase の `rpc/fsm_set_sche_role` を呼ぶ。画面のコードは変えていない（`specification.md` 40 章）。
+  - 合言葉は `fsm_new_em_sche_token()` がこの DB の中で作り、SHA-256 だけを返す。共有 Supabase 側はハッシュだけを持つ。
+  - 共有 Supabase 側（employee-master `supabase/migrations/20261218_fsm_sche_role_sync.sql`）は 2026-12-18 に本番適用済み。
+- 富本さんの指摘（2026-12-18）: 今の `staff` の RLS（`enable_rls.sql` の "Allow all for authenticated users"）では、ログインした人なら API で誰でも `role` や社員番号を変えられ、それが Employee Master にも送られる。
+  - 直し: 画面（API）からの変更は、開発者が変えたときだけ送る（`fsm_sche_push_allowed()`）。SQL Editor・service_role からは今までどおり送る。anon・メールの無い JWT からは送らない。
+  - 開発者は `staff.role` では決めない（それも誰でも書けるため）。`fsm_private_settings` の `em_sche_push_emails`（既定は `App.tsx` の開発者ホワイトリストと同じ富本・上田・黒川の 3 人）で決める。この表は anon・authenticated から読み書きできない。SQL を流し直しても、SQL Editor で直した一覧は残る。
+  - `staff` の `role` などを開発者しか変えられないようにする RLS の直しは、富本さんが別で進める。
+- 検証: `scripts/sheet-sync/test/sche-role-sync.test.mjs` を足した（PGlite。pg_net は呼ばれた中身を表に残すだけの仮の関数）。先に書いて、直す前は「現地対応者の変更も送る」など 4 件が落ちることを確かめた。直したあと 9 件すべて成功、sheet-sync のテスト全体 45 件すべて成功。共有 Supabase 側は、本番で最後に例外を出して全部取り消す形で試した（合言葉違い・権限の値違い・anon からの直接更新は 42501 などで止まり、社員番号・メールで当たった人の `sche_role` だけが変わる）。
