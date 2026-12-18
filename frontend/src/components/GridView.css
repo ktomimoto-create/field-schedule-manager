@@ -1514,11 +1514,9 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }
 
-/* 表の対応者の横の ＋（同じ人の予定を追加）。行にカーソルを乗せたときだけ出す */
+/* 表の対応者の名前のすぐ右の ＋（同じ人の予定を追加）。行にカーソルを乗せたときだけ見える */
 .grid-add-same {
-  position: absolute;
-  top: calc(50% - 10px);
-  right: 2px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
