@@ -12,6 +12,7 @@ import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
+import { dayFitPoints } from '../utils/dayFitPoints';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
@@ -351,16 +352,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
-  // 日を変えたら、その日の位置に合わせ直す
+  // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
+  const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
   useEffect(() => {
     fittedRef.current = false;
-  }, [today]);
+  }, [today, staffKey]);
 
-  // 訪問先の位置を調べ終わったら、分かっている位置が全部入るように 1 回だけ合わせる
+  // 最初の広さ（2026-12-18 上田さん）: その日の予定のピン（訪問先）が全部入る大きさ。
+  // 予定は東京／大阪で分けて渡されるので、見ている拠点の分だけ。訪問先の位置が 1 つも分からない日は FE の位置に合わせる。
+  // 訪問先の位置を調べ終わってから 1 回だけ合わせる（そのあと手で動かした地図は、日か拠点を変えるまで動かさない）
   useEffect(() => {
     if (fittedRef.current) return;
     if (geoProgress && geoProgress.done < geoProgress.total) return;
-    const pts = [...people.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })), ...Object.values(sitePos).filter((v): v is LatLng => !!v)];
+    const pts = dayFitPoints(people.map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
     if (pts.length === 0) return;
     let tries = 0;
     const tryFit = () => {
