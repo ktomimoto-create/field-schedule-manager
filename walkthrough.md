@@ -1602,3 +1602,12 @@ GoogleスプレッドシートやExcel Webが超高速に動く理由は、**「
   - 場所: 表示用の `resolvePlace` を足し、関東以外も関東と同じく市まで（政令指定都市は区だけ）を出す。予定に書き込む resolveAddress は変えていない。LRT の予定は LRT の住所から出す。
   - 府県名は正式名にそろえ（`prefFullName`）、関東以外の府県にも 1 府県 1 色を決めた（大阪・京都・兵庫・滋賀・奈良・和歌山・愛知・広島・福岡・北海道・鹿児島。ほかは灰色）。
 - 検証: テストを先に書いて落ちることを確かめた。`tsc -b` 0 件、vitest 57 ファイル 350 件、vite build 成功。
+
+## 2026-12-18: マスタ管理で、開発者がスタッフの最終ログインを見られるようにする
+- 依頼（上田さん）: 開発者はマスタ管理で最終ログインが分かるようにしたい。
+- 対応:
+  - `sql/last_login.sql`: `fsm_staff_last_logins()`。auth.users のメールと last_sign_in_at を返す読み取り専用の関数。開発者だけ（`fsm_sche_push_allowed()` で判定）。
+  - `utils/lastLogin.ts`: 今日／昨日／M/D／YYYY/M/D の出し方と、メールでの突き合わせ。
+  - `MasterManagementView.tsx`: 「アクセス権限」の右に「最終ログイン」の列。関数が無いときは「—」。
+- 検証: `scripts/sheet-sync/test/last-login.test.mjs` 5 件（開発者は読める・予定管理者と anon とメールの無いログインは 42501・SQL Editor は読める・anon に実行権限なし）、`lastLogin.test.ts` 7 件。`tsc -b` 0 件、vitest 61 ファイル 369 件、sheet-sync 50 件、vite build 成功。
+- 本番: `sql/last_login.sql` を Waypoint の SQL Editor で流す必要がある（富本さん）。
