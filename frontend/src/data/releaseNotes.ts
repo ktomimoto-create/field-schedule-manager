@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-18k',
+    date: '2026-12-18',
+    sections: [
+      {
+        heading: 'FE画面の「ナビ」',
+        items: [
+          'FE画面の「次の訪問」の右上に「ナビ」を置きました。押すと Google マップで、その訪問先までの車の道案内が開きます（スマホでは Google マップのアプリ）。',
+          '行き先は物件マスタの住所です。住所が登録されていない訪問先と、作業中・社内の予定には出しません。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-18j',
     date: '2026-12-18',
     sections: [
