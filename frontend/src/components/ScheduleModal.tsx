@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
-import { X, Mail, Lock } from 'lucide-react';
+import { X, Mail, Lock, ChevronRight } from 'lucide-react';
+import { PeoplePicker } from './shared/PeoplePicker';
+import { detailsSummaryText } from '../utils/scheduleForm';
 import { Select } from './shared/Select';
 import { DurationRoll, TargetTimeRoll } from './shared/TimeRollFields';
 import { isDurationComplete } from '../utils/timeRoll';
@@ -35,6 +37,8 @@ interface ScheduleModalProps {
   currentUserRole?: UserRole;
   /** 見るだけ（現地対応者が行動予定のカードから開いたとき）。入力・保存・削除をさせない */
   readOnly?: boolean;
+  /** 新規のとき、最初から入れておく値（表・カードの人の列から開いたとき） */
+  prefill?: { staffName?: string; targetTime?: string } | null;
 }
 
 export const ScheduleModal: React.FC<ScheduleModalProps> = ({
@@ -52,6 +56,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   lockedBy,
   currentUserRole,
   readOnly = false,
+  prefill = null,
 }) => {
   // 現場作業用の種別リスト（不要な「保守」「依頼有/非認可」を除外し、フリーを含める）
   const fieldWorkTypeList = useMemo(() => {
@@ -96,10 +101,20 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [level, setLevel] = useState('');
   const [level3, setLevel3] = useState('');
   const [isSyncCoWorker, setIsSyncCoWorker] = useState(true);
+  // 「保存して次を追加」で続けて入れた件数（新規の画面を開いている間）
+  const [savedInRow, setSavedInRow] = useState(0);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  // 詳細（BOX・タイプ・エリア・県別・区分・移動手段・TIME・障害区分）の開け閉め。開け閉めはこの端末に残す
+  const [detailsOpen, setDetailsOpen] = useState(() => localStorage.getItem('fsm_schedule_details_open') === '1');
+  const toggleDetails = () => {
+    setDetailsOpen(prev => {
+      localStorage.setItem('fsm_schedule_details_open', prev ? '0' : '1');
+      return !prev;
+    });
+  };
   
   // プルダウン選択時の自由入力モード管理
   const [isCustomWorkType, setIsCustomWorkType] = useState(false);
-  const [isCustomStaff, setIsCustomStaff] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [forceUnlocked, setForceUnlocked] = useState(false);
@@ -291,29 +306,6 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
     setShowSuggestions(false);
   };
 
-  const handleToggleCoWorker = (name: string) => {
-    if (readOnly) return;
-    const trimmedName = name.trim();
-    const shortName = getShortName(trimmedName);
-    // 同行者リストを分解
-    const currentList = splitCoWorkers(coWorker, staff);
-    
-    let newList: string[];
-    // 本名または苗字のいずれかでリストに含まれているか判定
-    const hasItem = currentList.some(n => n === trimmedName || n === shortName || getShortName(n) === shortName);
-    
-    if (hasItem) {
-      // 削除する（本名・苗字の両方のパターンを除外）
-      newList = currentList.filter(n => n !== trimmedName && n !== shortName);
-    } else {
-      // 選択されていない場合は苗字を追加
-      newList = [...currentList, shortName];
-    }
-    
-    // カンマ区切りの文字列に戻す
-    setCoWorker(newList.join(', '));
-  };
-
   useEffect(() => {
     if (selectedSchedule) {
       setStatus(selectedSchedule.status || 'free');
@@ -337,20 +329,9 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setDate(selectedSchedule.date || selectedDate || '');
       
       const sId = selectedSchedule.staff_id;
-      let curStaffName = '';
-      if (sId) {
-        const matched = staff.find(st => st.id === sId);
-        curStaffName = matched ? matched.name : (selectedSchedule.staff_name || '');
-      } else {
-        curStaffName = selectedSchedule.staff_name || '';
-      }
+      const matchedStaff = sId ? staff.find(st => st.id === sId) : undefined;
+      const curStaffName = matchedStaff ? matchedStaff.name : (selectedSchedule.staff_name || '');
       setStaffName(curStaffName);
-      if (curStaffName) {
-        const isKnownStaff = staff.some(st => st.name === curStaffName);
-        setIsCustomStaff(!isKnownStaff);
-      } else {
-        setIsCustomStaff(false);
-      }
 
       setArea(selectedSchedule.area || '');
       setPrefecture(selectedSchedule.prefecture || '');
@@ -398,10 +379,12 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setWorkType('');
       setIsCustomWorkType(false);
       setDescription('');
-      setTargetTime('');
+      setTargetTime(prefill?.targetTime || '');
       setDate(selectedDate || new Date().toISOString().split('T')[0]);
-      setStaffName('');
-      setIsCustomStaff(false);
+      // 表・カードの人の列から開いたときは、その人と時間を最初から入れる
+      const preStaff = prefill?.staffName || '';
+      setStaffName(preStaff);
+      setCourse(preStaff ? findStaffByName(staff, preStaff)?.default_course || '' : '');
       setArea('');
       setPrefecture('');
       setTransport('');
@@ -409,7 +392,6 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setRequestNumber('');
       setRequestNumberHint('');
       setTimeLimit('');
-      setCourse('');
       setResult('');
       setNotes('');
       setIsSyncCoWorker(true);
@@ -417,7 +399,10 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setLevel('');
       setLevel3('');
     }
-  }, [selectedSchedule, selectedDate, isOpen, staff, fieldWorkTypeList]);
+    setSavedInRow(0);
+    // スタッフの一覧・種別の読み直しでは入れかけの内容を消さない（開いたとき・開く予定が変わったときだけ入れ直す）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSchedule, selectedDate, isOpen, prefill]);
 
   // コース番号の変更に連動して、区分を自動判定してセットする（空の場合はデフォルトFTSを維持）
   useEffect(() => {
@@ -531,7 +516,33 @@ ${description || ''}
 
   const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const detailsSummary = detailsSummaryText({ box, type, area, prefecture, division, transport, timeLimit, disorderType, level, level3 });
+
+  /** 保存したあと、続けて次の予定を入れる形にする。日付・対応者・同行者・区分・種別・状態・移動手段は残し、物件ごとの項目だけ空にする */
+  const resetForNextEntry = () => {
+    setRequestNumber('');
+    setRequestNumberHint('');
+    setUnitNumber('');
+    setPropertyName('');
+    setPropertyAddress('');
+    setBox('');
+    setType('');
+    setArea('');
+    setPrefecture('');
+    setDescription('');
+    setNotes('');
+    setTargetTime('');
+    setTimeLimit('');
+    setDisorderType('');
+    setLevel('');
+    setLevel3('');
+    setPropertySuggestions([]);
+    setShowSuggestions(false);
+    setSavedInRow(n => n + 1);
+    setTimeout(() => firstFieldRef.current?.focus(), 0);
+  };
+
+  const handleSubmit = async (e: React.FormEvent, andNext = false) => {
     e.preventDefault();
     if (readOnly) return;
     if (isEffectiveLocked) {
@@ -602,7 +613,8 @@ ${description || ''}
       }
 
       await onSave(payload);
-      onClose();
+      if (andNext && !isEdit) resetForNextEntry();
+      else onClose();
     } catch (err) {
       console.error('Failed to save schedule:', err);
     } finally {
@@ -639,7 +651,17 @@ ${description || ''}
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ flex: 1, display: 'flex', flexDirection: 'column', height: 'calc(100vh - 110px)', overflow: 'hidden' }}>
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          onKeyDown={(e) => {
+            // Ctrl+Enter（Mac は ⌘+Enter）で保存。Shift も押すと「保存して次を追加」
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !readOnly && !isInputDisabled) {
+              e.preventDefault();
+              void handleSubmit(e, e.shiftKey && !isEditMode);
+            }
+          }}
+          style={{ flex: 1, display: 'flex', flexDirection: 'column', height: 'calc(100vh - 110px)', overflow: 'hidden' }}
+        >
           <div style={{ flex: 1, overflowY: 'auto', paddingRight: '8px', marginBottom: '1rem' }}>
           {/* 同時編集ロック警告バナー */}
           {isEffectiveLocked && (
@@ -693,8 +715,8 @@ ${description || ''}
             </div>
           )}
 
-          {/* ステータストグル */}
-          <div className="status-toggle" style={{ marginBottom: '1.5rem', opacity: (isEffectiveLocked || readOnly) ? 0.6 : 1, pointerEvents: (isEffectiveLocked || readOnly) ? 'none' : 'auto' }}>
+          {/* 状態（通常・仮予定・確定・キャンセル） */}
+          <div className="status-toggle sm-status" style={{ opacity: (isEffectiveLocked || readOnly) ? 0.6 : 1, pointerEvents: (isEffectiveLocked || readOnly) ? 'none' : 'auto' }}>
             <div 
               className={`status-toggle-btn free ${status === 'free' ? 'active' : ''}`}
               onClick={() => !(isEffectiveLocked || readOnly) && setStatus('free')}
@@ -722,103 +744,90 @@ ${description || ''}
             </div>
           </div>
 
-          {/* カード 1: 物件情報 */}
-          <div className={`schedule-modal-card card-accent-fc ${isAutofillFlashing ? 'autofill-flash' : ''}`}>
-            <div className="schedule-card-header">
-              <h4 className="schedule-card-title">
-                <span className="card-indicator"></span>
-                1. 物件情報
-              </h4>
+          {/* よく使う項目（縦にスクロールしなくて済むよう、2 列にまとめる。BOX・区分・障害区分などは下の「詳細」へ） */}
+          <div className={`sm-grid ${isAutofillFlashing ? 'autofill-flash' : ''}`}>
+            <div className="form-group sm-field">
+              <label htmlFor="request_number">
+                依頼番号 <span className="sm-label-note">11桁</span>
+              </label>
+              <input
+                ref={firstFieldRef}
+                type="text"
+                id="request_number"
+                className="form-control"
+                value={requestNumber}
+                onChange={(e) => { setRequestNumber(e.target.value); setRequestNumberHint(''); }}
+                onBlur={handleRequestNumberBlur}
+                autoComplete="off"
+                disabled={isInputDisabled}
+              />
+              {requestNumberHint && <div className="sm-hint">{requestNumberHint}</div>}
             </div>
 
-            {/* 依頼番号 & 号機 */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="request_number" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  依頼番号 <span style={{ fontSize: '0.74rem', color: 'var(--primary)', fontWeight: 'normal' }}>(11桁)</span>
-                </label>
-                <input
-                  type="text"
-                  id="request_number"
-                  className="form-control"
-                  value={requestNumber}
-                  onChange={(e) => { setRequestNumber(e.target.value); setRequestNumberHint(''); }}
-                  onBlur={handleRequestNumberBlur}
-                  autoComplete="off"
-                  disabled={isInputDisabled}
-                />
-                {requestNumberHint && (
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted, #64748b)', marginTop: '4px', lineHeight: '1.3' }}>
-                    {requestNumberHint}
-                  </div>
-                )}
-              </div>
-
-              <div className="form-group" style={{ position: 'relative', marginBottom: 0 }}>
-                <label htmlFor="unit_number">号機</label>
-                <input
-                  type="text"
-                  id="unit_number"
-                  className="form-control"
-                  value={unitNumber}
-                  onChange={(e) => handleUnitNumberChange(e.target.value)}
-                  onFocus={() => {
-                    if (propertySuggestions.length > 0) setShowSuggestions(true);
-                  }}
-                  onBlur={handleUnitNumberBlur}
-                  autoComplete="off"
-                  disabled={isInputDisabled}
-                />
-                {showSuggestions && (
-                  <ul className="property-suggestions-list" style={{
-                    position: 'absolute',
-                    top: '100%',
-                    left: 0,
-                    right: 0,
-                    zIndex: 1000,
-                    background: 'var(--card-bg, #ffffff)',
-                    border: '1px solid var(--border-color, #e2e8f0)',
-                    borderRadius: '6px',
-                    boxShadow: '0 8px 16px -2px rgba(0, 0, 0, 0.12)',
-                    maxHeight: '200px',
-                    overflowY: 'auto',
-                    padding: '4px 0',
-                    margin: '2px 0 0 0',
-                    listStyle: 'none'
-                  }}>
-                    {propertySuggestions.map((prop) => (
-                      <li
-                        key={prop.id}
-                        onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
-                        onMouseEnter={() => setActiveHoverId(prop.id)}
-                        onMouseLeave={() => setActiveHoverId(null)}
-                        style={{
-                          padding: '8px 12px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          borderBottom: '1px solid var(--border-color, #f1f5f9)',
-                          fontSize: '0.85rem',
-                          backgroundColor: activeHoverId === prop.id ? 'var(--hover-bg, #f1f5f9)' : 'transparent'
-                        }}
-                        onMouseDown={(e) => e.preventDefault()}
-                        className="suggestion-item"
-                      >
-                        <div style={{ fontWeight: '600', color: 'var(--text-main, #1e293b)' }}>
-                          号機: {prop.unit_number} - {prop.property_name}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted, #64748b)', marginTop: '2px' }}>
-                          住所: {prop.address} | 型式: {prop.model_type}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+            <div className="form-group sm-field" style={{ position: 'relative' }}>
+              <label htmlFor="unit_number">号機</label>
+              <input
+                type="text"
+                id="unit_number"
+                className="form-control"
+                value={unitNumber}
+                onChange={(e) => handleUnitNumberChange(e.target.value)}
+                onFocus={() => {
+                  if (propertySuggestions.length > 0) setShowSuggestions(true);
+                }}
+                onBlur={handleUnitNumberBlur}
+                autoComplete="off"
+                disabled={isInputDisabled}
+              />
+              {showSuggestions && (
+                <ul className="property-suggestions-list" style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  right: 0,
+                  zIndex: 1000,
+                  background: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-glass)',
+                  borderRadius: '6px',
+                  boxShadow: '0 8px 16px -2px rgba(0, 0, 0, 0.12)',
+                  maxHeight: '200px',
+                  overflowY: 'auto',
+                  padding: '4px 0',
+                  margin: '2px 0 0 0',
+                  listStyle: 'none'
+                }}>
+                  {propertySuggestions.map((prop) => (
+                    <li
+                      key={prop.id}
+                      onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
+                      onMouseEnter={() => setActiveHoverId(prop.id)}
+                      onMouseLeave={() => setActiveHoverId(null)}
+                      style={{
+                        padding: '8px 12px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        borderBottom: '1px solid var(--border-glass)',
+                        fontSize: '0.85rem',
+                        lineHeight: 1.4,
+                        backgroundColor: activeHoverId === prop.id ? 'var(--hover-bg, rgba(99,102,241,0.1))' : 'transparent'
+                      }}
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="suggestion-item"
+                    >
+                      <div style={{ fontWeight: 700 }}>
+                        号機: {prop.unit_number} - {prop.property_name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted, #64748b)', marginTop: '2px' }}>
+                        住所: {prop.address} | 型式: {prop.model_type}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-            {/* 物件名 */}
-            <div className="form-group" style={{ marginBottom: '0.85rem' }}>
+            <div className="form-group sm-field sm-span2">
               <label htmlFor="property_name">物件名 *</label>
               <input
                 type="text"
@@ -826,314 +835,104 @@ ${description || ''}
                 className="form-control"
                 value={propertyName}
                 onChange={(e) => setPropertyName(e.target.value)}
-                placeholder="物件名を入力"
+                placeholder="号機・依頼番号を入れると自動で入ります"
                 disabled={isInputDisabled}
                 required
               />
             </div>
 
-            {/* BOX数・タイプ・エリア・県別（4項目並列） */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.65rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="box" style={{ fontSize: '0.78rem' }}>BOX数</label>
-                <input
-                  type="text"
-                  id="box"
-                  className="form-control"
-                  value={box}
-                  onChange={(e) => setBox(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="type" style={{ fontSize: '0.78rem' }}>タイプ</label>
-                <input
-                  type="text"
-                  id="type"
-                  className="form-control"
-                  value={type}
-                  onChange={(e) => setType(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="area" style={{ fontSize: '0.78rem' }}>エリア</label>
-                <input
-                  type="text"
-                  id="area"
-                  className="form-control"
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="prefecture" style={{ fontSize: '0.78rem' }}>県別</label>
-                <input
-                  type="text"
-                  id="prefecture"
-                  className="form-control"
-                  value={prefecture}
-                  onChange={(e) => setPrefecture(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
+            <div className="form-group sm-field">
+              <label htmlFor="date">対応予定日 *</label>
+              <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
             </div>
-          </div>
-
-          {/* カード 2: 日程・対応者 */}
-          <div className="schedule-modal-card">
-            <div className="schedule-card-header">
-              <h4 className="schedule-card-title">
-                <span className="card-indicator emerald"></span>
-                2. 日程・対応者
-              </h4>
+            <div className="form-group sm-field">
+              <label htmlFor="target_time">時間（指定時間）</label>
+              <TargetTimeRoll value={targetTime} onChange={setTargetTime} disabled={isInputDisabled} />
             </div>
 
-            {/* 対応予定日 & 時間（指定時間） */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="date">対応予定日 *</label>
-                <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="target_time">時間（指定時間）</label>
-                <TargetTimeRoll value={targetTime} onChange={setTargetTime} disabled={isInputDisabled} />
-              </div>
+            <div className="form-group sm-field">
+              <label htmlFor="staff-input">対応者</label>
+              <PeoplePicker
+                id="staff-input"
+                staff={staff}
+                value={staffName}
+                placeholder="名前を打って選ぶ（空＝フリー）"
+                aria-label="対応者"
+                disabled={isInputDisabled}
+                onChange={(val) => {
+                  const name = String(val);
+                  setStaffName(name);
+                  // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
+                  // （空のまま保存すると、保存時に自動で番号が振られる）
+                  const matched = findStaffByName(staff, name);
+                  setCourse(matched?.default_course || '');
+                }}
+              />
+            </div>
+            <div className="form-group sm-field">
+              <label htmlFor="work_type">種別</label>
+              <Select
+                id="work_type"
+                className="form-control"
+                value={isCustomWorkType ? '__custom__' : (fieldWorkTypeList.includes(workType) ? workType : (workType ? '__custom__' : ''))}
+                onChange={(val) => {
+                  if (val === '__custom__') {
+                    setIsCustomWorkType(true);
+                    setWorkType('');
+                  } else {
+                    setIsCustomWorkType(false);
+                    setWorkType(val);
+                  }
+                }}
+                disabled={isInputDisabled}
+                options={[
+                  { value: '', label: '-- 種別を選択 --' },
+                  ...fieldWorkTypeList.map(name => ({ value: name, label: name })),
+                  { value: '__custom__', label: 'その他（自由入力）' },
+                ]}
+              />
+              {isCustomWorkType && (
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ marginTop: '6px' }}
+                  placeholder="任意の種別名を入力"
+                  value={workType}
+                  onChange={(e) => setWorkType(e.target.value)}
+                  autoFocus
+                  disabled={isInputDisabled}
+                />
+              )}
             </div>
 
-            {/* 対応者 & 同行者 */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="staff-input">対応者</label>
-                <Select
-                  id="staff-input"
-                  className="form-control"
-                  value={isCustomStaff ? '__custom__' : staffName}
-                  placeholder={staffName}
-                  onChange={(val) => {
-                    if (val === '__custom__') {
-                      setIsCustomStaff(true);
-                      setStaffName('');
-                    } else {
-                      setIsCustomStaff(false);
-                      setStaffName(val);
-                      // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
-                      // （空のまま保存すると、保存時に自動で番号が振られる）
-                      const matched = findStaffByName(staff, val);
-                      setCourse(matched?.default_course || '');
-                    }
-                  }}
-                  disabled={isInputDisabled}
-                  options={[
-                    { value: '', label: '-- 未設定（フリー） --' },
-                    ...staff
-                      .filter((st) => st.is_active !== 0 || st.name === staffName)
-                      .map((st) => ({
-                        value: st.name,
-                        label: st.name,
-                      })),
-                    { value: '__custom__', label: 'その他（自由入力）' },
-                  ]}
-                />
-                {isCustomStaff && (
-                  <input
-                    type="text"
-                    className="form-control"
-                    style={{ marginTop: '6px' }}
-                    placeholder="担当者名を入力"
-                    value={staffName}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setStaffName(val);
-                      // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
-                      // （空のまま保存すると、保存時に自動で番号が振られる）
-                      const matched = findStaffByName(staff, val);
-                      setCourse(matched?.default_course || '');
-                    }}
-                    autoFocus
-                    disabled={isInputDisabled}
-                  />
-                )}
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
+            <div className="form-group sm-field sm-span2">
+              <div className="sm-label-row">
                 <label htmlFor="co_worker">同行者</label>
-                {/* フリー手入力欄（マスタ未登録者も自由に入力可能） */}
-                <input
-                  type="text"
-                  id="co_worker"
-                  className="form-control"
-                  value={coWorker}
-                  onChange={(e) => setCoWorker(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-                {/* プルダウン選択（複数選択可能・クリックで追加/解除） */}
-                <Select
-                  id="co_worker_select"
-                  className="form-control"
-                  style={{ marginTop: '6px', fontSize: '0.8rem' }}
-                  value=""
-                  placeholder="-- 同行者をプルダウン選択 --"
-                  aria-label="同行者をプルダウン選択"
-                  onChange={(val) => {
-                    if (val) {
-                      handleToggleCoWorker(val);
-                    }
-                  }}
-                  disabled={isInputDisabled}
-                  options={staff
-                    .filter((st) => st.is_active !== 0)
-                    .map((st) => {
-                      const shortName = getShortName(st.name);
-                      const isSelected = splitCoWorkers(coWorker, staff)
-                        .some(val => val === st.name.trim() || val === shortName || getShortName(val) === shortName);
-                      return {
-                        value: st.name,
-                        label: `${isSelected ? '✓ ' : ''}${st.name}`,
-                      };
-                    })}
-                />
-                {/* クイック選択チップ */}
-                <div className="co-worker-quick-select" style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '72px', overflowY: 'auto', padding: '2px' }}>
-                  {staff
-                    .filter((st) => {
-                      const shortName = getShortName(st.name);
-                      const isSelected = splitCoWorkers(coWorker, staff)
-                        .some(val => val === st.name.trim() || val === shortName || getShortName(val) === shortName);
-                      return st.is_active !== 0 || isSelected;
-                    })
-                    .map((st) => {
-                      const shortName = getShortName(st.name);
-                      const isSelected = splitCoWorkers(coWorker, staff)
-                        .some(val => val === st.name.trim() || val === shortName || getShortName(val) === shortName);
-                      
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => handleToggleCoWorker(st.name)}
-                          disabled={isInputDisabled}
-                          style={{
-                            padding: '3px 8px',
-                            fontSize: '0.72rem',
-                            borderRadius: '10px',
-                            border: isSelected ? '1px solid var(--primary, #4f46e5)' : '1px solid transparent',
-                            background: isSelected ? 'rgba(99, 102, 241, 0.15)' : 'var(--bg-empty, #f1f5f9)',
-                            color: isSelected ? 'var(--primary, #4f46e5)' : 'var(--text-secondary, #475569)',
-                            cursor: isInputDisabled ? 'default' : 'pointer',
-                            fontWeight: isSelected ? '600' : 'normal',
-                            transition: 'all 0.12s ease'
-                          }}
-                        >
-                          {isSelected ? '✓ ' : ''}{shortName}
-                        </button>
-                      );
-                    })}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+                <label className="sm-check" title="同行者の予定表にも、同じ予定を自動で入れる">
                   <input
                     type="checkbox"
                     id="sync_co_worker"
                     checked={isSyncCoWorker}
                     onChange={(e) => setIsSyncCoWorker(e.target.checked)}
                     disabled={isInputDisabled}
-                    style={{ width: '15px', height: '15px', cursor: 'pointer', margin: 0 }}
                   />
-                  <label htmlFor="sync_co_worker" style={{ fontSize: '0.78rem', cursor: 'pointer', userSelect: 'none', margin: 0, fontWeight: 'normal', color: 'var(--text-secondary, #475569)' }}>
-                    相手の予定表にも自動登録する（連動登録）
-                  </label>
-                </div>
+                  相手の予定表にも入れる
+                </label>
               </div>
+              <PeoplePicker
+                id="co_worker"
+                multiple
+                staff={staff}
+                value={splitCoWorkers(coWorker, staff)}
+                exclude={staffName ? [staffName] : []}
+                placeholder="名前を打って追加（何人でも）"
+                aria-label="同行者"
+                disabled={isInputDisabled}
+                onChange={(val) => setCoWorker((val as string[]).join(', '))}
+              />
             </div>
 
-            {/* 区分・移動手段（配車情報を集約）。コース番号は画面に出さず、担当者マスタの番号を内部で持つ */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="division" style={{ fontSize: '0.78rem' }}>区分</label>
-                <Select
-                  id="division"
-                  className="form-control"
-                  value={division}
-                  placeholder={division}
-                  onChange={setDivision}
-                  disabled={isInputDisabled}
-                  options={[
-                    { value: 'FTS', label: 'FTS' },
-                    { value: '委託', label: '委託' },
-                    { value: '未定', label: '未定' },
-                  ]}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="transport" style={{ fontSize: '0.78rem' }}>移動手段</label>
-                <input
-                  type="text"
-                  id="transport"
-                  className="form-control"
-                  value={transport}
-                  onChange={(e) => setTransport(e.target.value)}
-                  disabled={isInputDisabled}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* カード 3: 作業内容 */}
-          <div className="schedule-modal-card">
-            <div className="schedule-card-header">
-              <h4 className="schedule-card-title">
-                <span className="card-indicator amber"></span>
-                3. 作業内容
-              </h4>
-            </div>
-
-            {/* 種別 & TIME */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="work_type">種別</label>
-                <Select
-                  id="work_type"
-                  className="form-control"
-                  value={isCustomWorkType ? '__custom__' : (fieldWorkTypeList.includes(workType) ? workType : (workType ? '__custom__' : ''))}
-                  onChange={(val) => {
-                    if (val === '__custom__') {
-                      setIsCustomWorkType(true);
-                      setWorkType('');
-                    } else {
-                      setIsCustomWorkType(false);
-                      setWorkType(val);
-                    }
-                  }}
-                  disabled={isInputDisabled}
-                  options={[
-                    { value: '', label: '-- 種別を選択 --' },
-                    ...fieldWorkTypeList.map(name => ({ value: name, label: name })),
-                    { value: '__custom__', label: 'その他（自由入力）' },
-                  ]}
-                />
-                {isCustomWorkType && (
-                  <input
-                    type="text"
-                    className="form-control"
-                    style={{ marginTop: '6px' }}
-                    placeholder="任意の種別名を入力"
-                    value={workType}
-                    onChange={(e) => setWorkType(e.target.value)}
-                    autoFocus
-                    disabled={isInputDisabled}
-                  />
-                )}
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="time_limit">TIME</label>
-                <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
-              </div>
-            </div>
-
-            {/* 作業内容 */}
-            <div className="form-group" style={{ marginBottom: '0.85rem' }}>
+            <div className="form-group sm-field sm-span2">
               <label htmlFor="description">作業内容</label>
               <textarea
                 id="description"
@@ -1145,8 +944,7 @@ ${description || ''}
               ></textarea>
             </div>
 
-            {/* 備考 */}
-            <div className="form-group" style={{ marginBottom: 0 }}>
+            <div className="form-group sm-field sm-span2">
               <label htmlFor="notes">
                 備考
                 {status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && (
@@ -1166,114 +964,159 @@ ${description || ''}
             </div>
           </div>
 
-          {/* カード 4: 管理情報 */}
-          <div className="schedule-modal-card">
-            <div className="schedule-card-header">
-              <h4 className="schedule-card-title">
-                <span className="card-indicator slate"></span>
-                4. 管理情報
-              </h4>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px 92px', gap: '0.65rem' }}>
-              <div className="form-group" style={{ marginBottom: 0, minWidth: 0 }}>
-                <label htmlFor="disorder_type" style={{ fontSize: '0.78rem' }}>障害区分</label>
-                <Select
-                  id="disorder_type"
-                  className="form-control"
-                  value={disorderType}
-                  placeholder="-- 未設定 --"
-                  maxPanelHeight={320}
-                  onChange={(val) => {
-                    setDisorderType(val);
-                    // level は区分から自動で出す（区分を外したら level も空にする）
-                    setLevel(levelOfDisorder(val) ?? '');
-                  }}
-                  disabled={isInputDisabled}
-                  options={[
-                    { value: '', label: '-- 未設定 --', selectedLabel: '未設定' },
-                    ...DISORDER_CATEGORIES.map((c) => ({
-                      value: c.name,
-                      label: c.name,
-                      icon: <span style={levelTagStyle}>{c.level}</span>,
-                    })),
-                    // 定義表にない古い区分は、消さずに選べるよう残す
-                    ...(disorderType && !findDisorderCategory(disorderType)
-                      ? [{ value: disorderType, label: `${disorderType}（定義表にない区分）` }]
-                      : []),
-                  ]}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="level" style={{ fontSize: '0.78rem' }}>level</label>
-                <input
-                  type="text"
-                  id="level"
-                  className="form-control"
-                  value={level}
-                  placeholder="自動"
-                  readOnly
-                  tabIndex={-1}
-                  title={level3 ? 'level 2 が入っているので、level 2 を正とします' : '障害区分から自動で出します'}
-                  style={{
-                    cursor: 'default',
-                    textAlign: 'center',
-                    background: 'transparent',
-                    textDecoration: level3 && level ? 'line-through' : undefined,
-                    opacity: level3 && level ? 0.55 : 1,
-                  }}
-                  disabled={isInputDisabled}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="level3" style={{ fontSize: '0.78rem' }}>level 2</label>
-                <Select
-                  id="level3"
-                  className="form-control"
-                  value={level3}
-                  placeholder="-- なし --"
-                  title="内容によって level を変えたいときに入れます。入っていれば、こちらを正とします"
-                  onChange={(val) => setLevel3(val)}
-                  disabled={isInputDisabled}
-                  options={[
-                    { value: '', label: '-- なし --', selectedLabel: 'なし' },
-                    ...LEVELS.map((lv) => ({ value: lv, label: lv })),
-                    // A〜E 以外の古い値は、消さずに選べるよう残す
-                    ...(level3 && !(LEVELS as string[]).includes(level3) ? [{ value: level3, label: level3 }] : []),
-                  ]}
-                />
-              </div>
-            </div>
-
-            {isEditMode && (selectedSchedule?.created_by || selectedSchedule?.updated_by) && (
-              <div style={{ 
-                marginTop: '0.85rem', 
-                paddingTop: '0.65rem', 
-                borderTop: '1px dashed var(--border-color, #e2e8f0)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.35rem',
-                fontSize: '0.72rem',
-                color: 'var(--text-secondary, #64748b)'
-              }}>
-                {selectedSchedule.created_by && (
-                  <div>
-                    <span style={{ fontWeight: 600 }}>登録者:</span> {selectedSchedule.created_by} 
-                    {selectedSchedule.created_at && ` (${new Date(selectedSchedule.created_at).toLocaleString('ja-JP')})`}
+          {/* 詳細（自動で入る・たまにしか使わない項目）。閉じていても中身は 1 行で見える */}
+          <div className={`sm-details${detailsOpen ? ' is-open' : ''}`}>
+            <button
+              type="button"
+              className="sm-details-toggle"
+              aria-expanded={detailsOpen}
+              onClick={() => toggleDetails()}
+              title={detailsOpen ? '詳細を畳む' : '詳細を開く（BOX・タイプ・エリア・県別・区分・移動手段・TIME・障害区分）'}
+            >
+              <ChevronRight size={16} className="sm-details-chevron" />
+              <span className="sm-details-title">詳細</span>
+              {!detailsOpen && <span className="sm-details-summary">{detailsSummary || 'BOX・タイプ・エリア・区分・TIME・障害区分 など'}</span>}
+            </button>
+            {detailsOpen && (
+              <div className="sm-details-body">
+                <div className="sm-row4">
+                  <div className="form-group sm-field">
+                    <label htmlFor="box">BOX数</label>
+                    <input type="text" id="box" className="form-control" value={box} onChange={(e) => setBox(e.target.value)} disabled={isInputDisabled} />
                   </div>
-                )}
-                {selectedSchedule.updated_by && (
-                  <div>
-                    <span style={{ fontWeight: 600 }}>最終更新者:</span> {selectedSchedule.updated_by} 
-                    {selectedSchedule.updated_at && ` (${new Date(selectedSchedule.updated_at).toLocaleString('ja-JP')})`}
+                  <div className="form-group sm-field">
+                    <label htmlFor="type">タイプ</label>
+                    <input type="text" id="type" className="form-control" value={type} onChange={(e) => setType(e.target.value)} disabled={isInputDisabled} />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="area">エリア</label>
+                    <input type="text" id="area" className="form-control" value={area} onChange={(e) => setArea(e.target.value)} disabled={isInputDisabled} />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="prefecture">県別</label>
+                    <input type="text" id="prefecture" className="form-control" value={prefecture} onChange={(e) => setPrefecture(e.target.value)} disabled={isInputDisabled} />
+                  </div>
+                </div>
+
+                <div className="sm-row3">
+                  <div className="form-group sm-field">
+                    <label htmlFor="division">区分</label>
+                    <Select
+                      id="division"
+                      className="form-control"
+                      value={division}
+                      placeholder={division}
+                      onChange={setDivision}
+                      disabled={isInputDisabled}
+                      options={[
+                        { value: 'FTS', label: 'FTS' },
+                        { value: '委託', label: '委託' },
+                        { value: '未定', label: '未定' },
+                      ]}
+                    />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="transport">移動手段</label>
+                    <input type="text" id="transport" className="form-control" value={transport} onChange={(e) => setTransport(e.target.value)} disabled={isInputDisabled} />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="time_limit">TIME</label>
+                    <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px 92px', gap: '0.65rem' }}>
+                  <div className="form-group sm-field" style={{ minWidth: 0 }}>
+                    <label htmlFor="disorder_type">障害区分</label>
+                    <Select
+                      id="disorder_type"
+                      className="form-control"
+                      value={disorderType}
+                      placeholder="-- 未設定 --"
+                      maxPanelHeight={320}
+                      onChange={(val) => {
+                        setDisorderType(val);
+                        // level は区分から自動で出す（区分を外したら level も空にする）
+                        setLevel(levelOfDisorder(val) ?? '');
+                      }}
+                      disabled={isInputDisabled}
+                      options={[
+                        { value: '', label: '-- 未設定 --', selectedLabel: '未設定' },
+                        ...DISORDER_CATEGORIES.map((c) => ({
+                          value: c.name,
+                          label: c.name,
+                          icon: <span style={levelTagStyle}>{c.level}</span>,
+                        })),
+                        // 定義表にない古い区分は、消さずに選べるよう残す
+                        ...(disorderType && !findDisorderCategory(disorderType)
+                          ? [{ value: disorderType, label: `${disorderType}（定義表にない区分）` }]
+                          : []),
+                      ]}
+                    />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="level">level</label>
+                    <input
+                      type="text"
+                      id="level"
+                      className="form-control"
+                      value={level}
+                      placeholder="自動"
+                      readOnly
+                      tabIndex={-1}
+                      title={level3 ? 'level 2 が入っているので、level 2 を正とします' : '障害区分から自動で出します'}
+                      style={{
+                        cursor: 'default',
+                        textAlign: 'center',
+                        background: 'transparent',
+                        textDecoration: level3 && level ? 'line-through' : undefined,
+                        opacity: level3 && level ? 0.55 : 1,
+                      }}
+                      disabled={isInputDisabled}
+                    />
+                  </div>
+                  <div className="form-group sm-field">
+                    <label htmlFor="level3">level 2</label>
+                    <Select
+                      id="level3"
+                      className="form-control"
+                      value={level3}
+                      placeholder="-- なし --"
+                      title="内容によって level を変えたいときに入れます。入っていれば、こちらを正とします"
+                      onChange={(val) => setLevel3(val)}
+                      disabled={isInputDisabled}
+                      options={[
+                        { value: '', label: '-- なし --', selectedLabel: 'なし' },
+                        ...LEVELS.map((lv) => ({ value: lv, label: lv })),
+                        // A〜E 以外の古い値は、消さずに選べるよう残す
+                        ...(level3 && !(LEVELS as string[]).includes(level3) ? [{ value: level3, label: level3 }] : []),
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                {isEditMode && (selectedSchedule?.created_by || selectedSchedule?.updated_by) && (
+                  <div className="sm-audit">
+                    {selectedSchedule.created_by && (
+                      <div>
+                        <span style={{ fontWeight: 700 }}>登録者:</span> {selectedSchedule.created_by}
+                        {selectedSchedule.created_at && ` (${new Date(selectedSchedule.created_at).toLocaleString('ja-JP')})`}
+                      </div>
+                    )}
+                    {selectedSchedule.updated_by && (
+                      <div>
+                        <span style={{ fontWeight: 700 }}>最終更新者:</span> {selectedSchedule.updated_by}
+                        {selectedSchedule.updated_at && ` (${new Date(selectedSchedule.updated_at).toLocaleString('ja-JP')})`}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             )}
           </div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border-glass)', paddingTop: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border-glass)', paddingTop: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', minWidth: 0 }}>
               {isEditMode && !readOnly ? (
                 <button
                   type="button"
@@ -1293,25 +1136,30 @@ ${description || ''}
                   className="btn"
                   onClick={handleSendEmailNotification}
                   disabled={isSubmitting}
-                  title={`${targetStaffEmail} 宛てにメールで緊急連絡`}
-                  style={{ 
-                    backgroundColor: 'rgba(59, 130, 246, 0.12)', 
-                    color: 'var(--primary, #3b82f6)', 
-                    border: '1px solid var(--border-glass, rgba(0,0,0,0.1))',
-                    display: 'flex',
+                  title={`担当者へメール連絡（${targetStaffEmail} 宛て）`}
+                  aria-label="担当者へメール連絡"
+                  style={{
+                    backgroundColor: 'transparent',
+                    color: 'var(--primary, #3b82f6)',
+                    border: '1px solid color-mix(in srgb, var(--primary) 35%, transparent)',
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    fontWeight: 600,
-                    padding: '0.5rem 1rem',
+                    justifyContent: 'center',
+                    width: '36px',
+                    height: '36px',
+                    padding: 0,
                     borderRadius: '8px'
                   }}
                 >
-                  <Mail size={15} /> 担当者へメール連絡
+                  <Mail size={16} />
                 </button>
+              )}
+              {savedInRow > 0 && !isEditMode && (
+                <span className="sm-saved-note" role="status">{savedInRow} 件 保存しました</span>
               )}
             </div>
             
-            <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -1320,12 +1168,23 @@ ${description || ''}
               >
                 {readOnly ? '閉じる' : 'キャンセル'}
               </button>
+              {!readOnly && !isEditMode && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isInputDisabled}
+                  onClick={(e) => void handleSubmit(e, true)}
+                  title="保存して、同じ日・同じ対応者のまま次の予定を入れる（Ctrl+Shift+Enter）"
+                >
+                  保存して次を追加
+                </button>
+              )}
               {!readOnly && (
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={isInputDisabled}
-                  title={isEffectiveLocked ? `${lockedBy?.userName} さんが編集中です` : undefined}
+                  title={isEffectiveLocked ? `${lockedBy?.userName} さんが編集中です` : '保存して閉じる（Ctrl+Enter）'}
                 >
                   {isEffectiveLocked ? `🔒 編集中 (${lockedBy?.userName})` : (isSubmitting ? '保存中...' : '予定を保存')}
                 </button>

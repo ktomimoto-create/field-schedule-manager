@@ -1174,7 +1174,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
-  const handleOpenAddModal = (dateStr: string) => {
+  // 新規予定を開く。prefill は表・カードの人の列から開いたときの人と時刻
+  const [addPrefill, setAddPrefill] = useState<{ staffName?: string; targetTime?: string } | null>(null);
+  const handleOpenAddModal = (dateStr: string, prefill?: { staffName?: string; targetTime?: string }) => {
+    setAddPrefill(prefill ?? null);
     setSelectedSchedule(null);
     setSelectedDate(dateStr);
     setModalReadOnly(false);
@@ -2262,6 +2265,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? activeLocks[selectedSchedule.id] : null}
             readOnly={modalReadOnly}
             currentUserRole={currentUserRole}
+            prefill={selectedSchedule ? null : addPrefill}
           />
 
           <LrtDetailModal schedule={lrtDetailSchedule} onClose={() => setLrtDetailSchedule(null)} />

@@ -1372,3 +1372,32 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .day-notices-label { color: #fbbf24; }
 .dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }
+
+/* 表の対応者の横の ＋（同じ人の予定を追加）。行にカーソルを乗せたときだけ出す */
+.grid-add-same {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--primary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.spreadsheet-row:hover .grid-add-same,
+.grid-add-same:focus-visible {
+  opacity: 1;
+}
+.grid-add-same:hover {
+  filter: brightness(1.12);
+}

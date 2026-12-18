@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { BadgeCheck, ClipboardList, HardHat, Lock, PackagePlus, Repeat2, Stethoscope, Tag } from 'lucide-react';
+import { BadgeCheck, ClipboardList, HardHat, Lock, PackagePlus, Plus, Repeat2, Stethoscope, Tag } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime, isLrtSchedule } from '../types';
 import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progress } from '../utils/scheduleDisplay';
@@ -98,6 +98,8 @@ interface Props {
   /** 対応状況を変える（管理側。カードの右クリック） */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
   loadStatusHistory?: (s: Schedule) => Promise<StatusHistoryItem[]>;
+  /** その人の予定を追加する（人の名前の横の ＋。予定管理者だけ） */
+  onAddForStaff?: (staffName: string, targetTime?: string) => void;
 }
 
 interface Lane {
@@ -110,7 +112,7 @@ interface Lane {
 
 const NO_EVENTS: FeEvent[] = [];
 
-export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory }) => {
+export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory, onAddForStaff }) => {
   const [drag, setDrag] = useState<{ lane: string; id: number | string } | null>(null);
   const [overId, setOverId] = useState<number | string | null>(null);
   const placeOf = usePlaceLabel(schedules);
@@ -179,6 +181,17 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                 <span className="lane-name" title={lane.name} style={{ '--len': [...lane.name].length } as React.CSSProperties}>{lane.name}</span>
                 <span className="lane-meta"><b>{live}</b>件・完了 <b>{done}</b></span>
               </span>
+              {onAddForStaff && lane.member && (
+                <button
+                  type="button"
+                  className="lane-add-btn"
+                  title={`${lane.name} さんの予定を追加`}
+                  aria-label={`${lane.name} さんの予定を追加`}
+                  onClick={() => onAddForStaff(lane.member!.name)}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
             </div>
             <div className="lane-cards">
               {lane.items.map((s, idx) => {

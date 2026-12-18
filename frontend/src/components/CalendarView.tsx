@@ -262,7 +262,7 @@ interface CalendarViewProps {
   viewMode?: 'card' | 'table';
   schedules: Schedule[];
   staff: Staff[];
-  onOpenAddModal: (date: string) => void;
+  onOpenAddModal: (date: string, prefill?: { staffName?: string; targetTime?: string }) => void;
   onOpenEditModal: (schedule: Schedule) => void;
   onSave: (scheduleData: Partial<Schedule>) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
@@ -3331,7 +3331,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 {isFreeOpen && (
                                   <span className="day-card-free-names">
                                     {freeStaffSchedules.map(s => (
-                                      <button key={s.id} type="button" className="day-card-free-chip" title={`${s.staff_name} さんの予定を追加`} onClick={() => onOpenAddModal(day.dateStr)}>
+                                      <button key={s.id} type="button" className="day-card-free-chip" title={`${s.staff_name} さんの予定を追加`} onClick={() => onOpenAddModal(day.dateStr, { staffName: s.staff_name || '' })}>
                                         {getShortName(s.staff_name || '')}
                                       </button>
                                     ))}

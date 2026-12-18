@@ -76,7 +76,7 @@ interface GridViewProps {
   schedules: Schedule[];
   staff: Staff[];
   workTypes?: WorkType[];
-  onOpenAddModal: (date: string) => void;
+  onOpenAddModal: (date: string, prefill?: { staffName?: string; targetTime?: string }) => void;
   onOpenEditModal: (schedule: Schedule) => void;
   onSave: (scheduleData: Partial<Schedule>) => Promise<void>;
   onDelete?: (id: number) => Promise<void>;
@@ -534,6 +534,11 @@ export const GridView: React.FC<GridViewProps> = ({
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
+  // 人の列・行から、その人（と時刻）を入れた新規予定を開く
+  const addForStaff = (staffName: string, targetTime?: string) => {
+    onOpenAddModal(selectedDate, { staffName, targetTime });
+  };
+
   const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
     const c = resultChange(schedule, choice, nowHmJst());
     try {
@@ -1298,6 +1303,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
+                onAddForStaff={isAdmin ? addForStaff : undefined}
               />
             </div>
           ) : (
@@ -1314,6 +1320,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
+                onAddForStaff={isAdmin ? addForStaff : undefined}
               />
             </div>
           )}
@@ -1552,8 +1559,8 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-9`}
-                      className={getCellClassName(rowIndex, 9, '')}
-                      style={{ verticalAlign: 'middle' }}
+                      className={getCellClassName(rowIndex, 9, 'staff-add-cell')}
+                      style={{ verticalAlign: 'middle', position: 'relative' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 9)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}
                     >
@@ -1601,6 +1608,23 @@ export const GridView: React.FC<GridViewProps> = ({
                         ) : (
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
+                      )}
+                      {/* 同じ人の予定を追加（行にカーソルを乗せたときだけ出す。予定管理者だけ） */}
+                      {isAdmin && !isLrt && (staffMember || schedule.staff_name) && (
+                        <button
+                          type="button"
+                          className="grid-add-same"
+                          title={`${getShortName(staffMember?.name || schedule.staff_name || '')} さんの予定を追加`}
+                          aria-label={`${getShortName(staffMember?.name || schedule.staff_name || '')} さんの予定を追加`}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addForStaff(staffMember?.name || schedule.staff_name || '');
+                          }}
+                        >
+                          <Plus size={12} />
+                        </button>
                       )}
                       {isBottomRightSelectedCell(rowIndex, 9) && <div className="cell-fill-handle" />}
                     </td>
