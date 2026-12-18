@@ -1,6 +1,9 @@
 /* 動態マップ（左に担当の一覧、右に地図） */
 
 .dm-view {
+  /* 地図のピン・人のカード（z-index 500〜600）や Leaflet の層を、この中だけの重なりに閉じ込める。
+     しないとヘッダー（z-index 100）のアカウントのメニューより上に出てしまう（2026-12-18 上田さん） */
+  isolation: isolate;
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
   gap: 12px;
