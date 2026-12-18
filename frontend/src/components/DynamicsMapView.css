@@ -247,6 +247,67 @@
   background: var(--c);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
+/* 訪問先のしずく形のピン。外側の箱の左上が地点で、ピンの先がそこに来るように置く */
+.dm-site-pin {
+  position: relative;
+  width: 0;
+  height: 0;
+}
+.dm-site-pin-body {
+  position: absolute;
+  left: -8px;
+  top: -22px;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--c);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: rotate(-45deg);
+}
+.dm-site-pin.is-selected .dm-site-pin-body {
+  left: -14px;
+  top: -36px;
+  width: 28px;
+  height: 28px;
+  border-width: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.dm-site-pin-no {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  transform: rotate(45deg); /* 番号はまっすぐに戻す */
+  color: #fff;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+/* 選んだ人のピンの横に出す物件名の札（物件名は省略しない） */
+.dm-site-label {
+  position: absolute;
+  left: 18px;
+  top: -34px;
+  width: max-content;
+  max-width: 220px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 .dm-site {
   display: flex;
   align-items: center;

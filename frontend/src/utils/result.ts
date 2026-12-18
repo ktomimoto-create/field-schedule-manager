@@ -25,6 +25,10 @@ export const appendCancelReason = (notes: string | null | undefined, reason: str
 }
 
 /** 画面に出す結果の文字。空なら「未対応」 */
+/** キャンセルの予定（予定がキャンセル、または結果がキャンセル）。ガント・時間軸には出さない */
+export const isCancelledSchedule = (s: { status?: string | null; result?: string | null }): boolean =>
+  s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル'
+
 export const resultLabel = (result: string | null | undefined): string => (result || '').trim() || '未対応'
 
 /**

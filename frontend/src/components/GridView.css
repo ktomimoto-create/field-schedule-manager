@@ -455,6 +455,27 @@
   background: rgba(245, 158, 11, 0.14) !important;
 }
 
+/* 完了・対応中・キャンセルの行にカーソルを乗せたときは、青紫のホバー色で上書きせず、その行の色を少し濃くする。
+   乗せた行は分かり、完了などの色も消えない（2026-12-18 上田さん「完了に乗せてるとわかるように」） */
+.spreadsheet-row.row-completed:hover {
+  background: rgba(16, 185, 129, 0.2) !important;
+}
+.dark-theme .spreadsheet-row.row-completed:hover {
+  background: rgba(16, 185, 129, 0.26) !important;
+}
+.spreadsheet-row.row-working:hover {
+  background: rgba(245, 158, 11, 0.2) !important;
+}
+.dark-theme .spreadsheet-row.row-working:hover {
+  background: rgba(245, 158, 11, 0.26) !important;
+}
+.spreadsheet-row.row-cancelled:hover {
+  background: rgba(100, 116, 139, 0.26) !important;
+}
+.dark-theme .spreadsheet-row.row-cancelled:hover {
+  background: rgba(148, 163, 184, 0.22) !important;
+}
+
 /* 物件名、作業内容、備考の常時折り返し（最大2〜3行）スタイル */
 .spreadsheet-table td.bold-cell {
   font-weight: 600;
