@@ -280,6 +280,10 @@ function syncMonthly() {
   if (!lock.tryLock(1000)) return; // 前の回がまだ動いている
   try {
     runMonthly_(false);
+    // 休日出勤表（holiday-duty.gs）も一緒に送る。ファイルを貼っていなければ何もしない
+    if (typeof syncHolidayDutySafe_ === 'function') {
+      syncHolidayDutySafe_(PropertiesService.getScriptProperties().getProperty('FSM_SHEET_SYNC_TOKEN'));
+    }
   } finally {
     lock.releaseLock();
   }

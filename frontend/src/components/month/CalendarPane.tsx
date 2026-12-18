@@ -20,6 +20,8 @@ interface Props {
   onTransfer: (date: string, pending: number) => void
   onOpenAdd: (date: string) => void
   onOpenEdit: (s: Schedule) => void
+  /** 見るだけ（閲覧者）。行動予定へ移す・空いた所からの追加を出さない */
+  readOnly?: boolean
 }
 
 interface Hover {
@@ -125,7 +127,7 @@ function DetailPopover({ hover }: { hover: Hover }) {
   )
 }
 
-export function CalendarPane({ days, rows, cells, today, transferring, onTransfer, onOpenAdd, onOpenEdit }: Props) {
+export function CalendarPane({ days, rows, cells, today, transferring, onTransfer, onOpenAdd, onOpenEdit, readOnly = false }: Props) {
   const [hover, setHover] = useState<Hover | null>(null)
   const timer = useRef<number | undefined>(undefined)
 
@@ -174,7 +176,7 @@ export function CalendarPane({ days, rows, cells, today, transferring, onTransfe
             <div key={d} className={`mv-dayhead mv-sticky-row ${wd === 0 || wd === 6 ? 'is-weekend' : ''} ${d === today ? 'is-today' : ''}`}>
               <span className="tl-num">{Number(d.slice(8))}</span>
               <span className="mv-wd">{weekdayJa(d)}</span>
-              {pending > 0 && (
+              {pending > 0 && !readOnly && (
                 <button
                   type="button"
                   className="tl-ghost-btn tl-icon-btn cp-transfer"
@@ -199,9 +201,9 @@ export function CalendarPane({ days, rows, cells, today, transferring, onTransfe
                 <div
                   key={d}
                   className={`cp-cell ${wd === 0 || wd === 6 ? 'is-weekend' : ''}`}
-                  title={list.length === 0 ? 'クリックで予定を追加' : undefined}
+                  title={list.length === 0 && !readOnly ? 'クリックで予定を追加' : undefined}
                   onClick={e => {
-                    if (e.target === e.currentTarget) onOpenAdd(d)
+                    if (!readOnly && e.target === e.currentTarget) onOpenAdd(d)
                   }}
                 >
                   {list.map(s => (

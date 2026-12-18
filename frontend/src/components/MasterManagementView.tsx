@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import type { Staff, WorkType, UserRole, Branch } from '../types';
 import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
 import { AuditLogView } from './AuditLogView';
-import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2 } from 'lucide-react';
+import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2, Eye } from 'lucide-react';
 import { supabase, talkScriptSupabase } from '../supabaseClient';
 
 import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
 import { compareStaffByCode } from '../utils/laneOrder';
+import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -54,6 +55,23 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   const [editTypeName, setEditTypeName] = useState('');
 
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // 最終ログイン（開発者だけ。sql/last_login.sql の fsm_staff_last_logins が無い・呼べないときは null）
+  const [lastLogins, setLastLogins] = useState<Map<string, string | null> | null>(null);
+  useEffect(() => {
+    if (currentUserRole !== 'developer' || activeSubTab !== 'staff') return;
+    let alive = true;
+    supabase.rpc('fsm_staff_last_logins').then(({ data, error }) => {
+      if (!alive) return;
+      if (error || !Array.isArray(data)) {
+        if (error) console.warn('最終ログインを読めませんでした', error.message);
+        setLastLogins(null);
+        return;
+      }
+      setLastLogins(lastLoginMap(data as LastLoginRow[]));
+    });
+    return () => { alive = false; };
+  }, [currentUserRole, activeSubTab]);
 
   if (currentUserRole !== 'developer') {
     return (
@@ -724,6 +742,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     aria-label="権限"
                     options={[
                       { value: 'staff', label: '一般ユーザー' },
+                      { value: 'viewer', label: '閲覧者（見るだけ）' },
                       { value: 'manager', label: '予定管理者' },
                       { value: 'developer', label: '開発者' },
                     ]}
@@ -765,6 +784,12 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th style={{ width: '110px' }}>社員番号</th>
                     <th style={{ width: '140px' }}>デフォルトコース</th>
                     <th style={{ width: '120px' }}>アクセス権限</th>
+                    <th
+                      style={{ width: '120px', textAlign: 'center' }}
+                      title={lastLogins ? 'Waypoint に最後にログインした日時（日本時間）' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
+                    >
+                      最終ログイン
+                    </th>
                     <th style={{ width: '100px' }}>状態</th>
                     <th style={{ width: '110px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '150px', textAlign: 'center' }}>アクション</th>
@@ -869,6 +894,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                               aria-label="権限"
                               options={[
                                 { value: 'staff', label: '一般' },
+                                { value: 'viewer', label: '閲覧者' },
                                 { value: 'manager', label: '予定管理者' },
                                 { value: 'developer', label: '開発者' },
                               ]}
@@ -883,9 +909,31 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                               <Shield size={10} style={{ marginRight: '2px' }} />
                               予定管理者
                             </span>
+                          ) : normalizeRole(st.role) === 'viewer' ? (
+                            <span className="text-muted" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
+                              <Eye size={10} style={{ marginRight: '2px' }} />
+                              閲覧者
+                            </span>
                           ) : (
                             <span className="text-muted">一般</span>
                           )}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          {(() => {
+                            if (!lastLogins) return <span className="text-muted">—</span>;
+                            const at = lastLoginOf(lastLogins, st.email);
+                            const label = formatLastLogin(at);
+                            if (!label) return <span className="text-muted" title={lastLoginTitle(null)}>なし</span>;
+                            return (
+                              <span className="master-last-login" title={lastLoginTitle(at)}>
+                                {label.split(' ').map((part, i) => (
+                                  <span key={i} className={/^[\d/:]+$/.test(part) ? 'master-num' : undefined}>
+                                    {i > 0 ? ' ' : ''}{part}
+                                  </span>
+                                ))}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td>
                           {isEditing ? (

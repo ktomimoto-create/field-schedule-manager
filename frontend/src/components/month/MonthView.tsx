@@ -20,12 +20,14 @@ interface Props {
   onOpenEdit: (s: Schedule) => void
   onTransfer: (date: string) => Promise<void>
   onOpenPasteImport: () => void
+  /** 見るだけ（閲覧者）。追加・貼り付け・行動予定へ移すを出さない */
+  readOnly?: boolean
   onJumpToDay: (date: string, staffId: number | null) => void
   /** 表示（カレンダー / ヒートマップ）。渡したときは画面の中の切替ボタンを出さない */
   mode?: MonthMode
 }
 
-export function MonthView({ schedules, staff, onOpenAdd, onOpenEdit, onTransfer, onOpenPasteImport, onJumpToDay, mode: modeProp }: Props) {
+export function MonthView({ schedules, staff, onOpenAdd, onOpenEdit, onTransfer, onOpenPasteImport, onJumpToDay, mode: modeProp, readOnly = false }: Props) {
   const today = todayJst()
   const [month, setMonth] = useState(() => today.slice(0, 7))
   const [ownMode, setModeState] = useState<MonthMode>(readMode)
@@ -104,6 +106,7 @@ export function MonthView({ schedules, staff, onOpenAdd, onOpenEdit, onTransfer,
         </div>
         )}
 
+        {!readOnly && (
         <div className="mv-actions">
           <button type="button" className="tl-ghost-btn tl-icon-btn" onClick={onOpenPasteImport} title="スプレッドシートから貼り付けて登録" aria-label="貼り付けて登録">
             <ClipboardPaste size={16} />
@@ -118,6 +121,7 @@ export function MonthView({ schedules, staff, onOpenAdd, onOpenEdit, onTransfer,
             <Plus size={16} />
           </button>
         </div>
+        )}
       </div>
 
       {mode === 'calendar' ? (
@@ -130,6 +134,7 @@ export function MonthView({ schedules, staff, onOpenAdd, onOpenEdit, onTransfer,
           onTransfer={transfer}
           onOpenAdd={onOpenAdd}
           onOpenEdit={onOpenEdit}
+          readOnly={readOnly}
         />
       ) : (
         <HeatmapPane days={days} rows={rows} cells={cells} today={today} onJumpToDay={onJumpToDay} />

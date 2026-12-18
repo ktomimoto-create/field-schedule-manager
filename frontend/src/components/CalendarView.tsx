@@ -1,8 +1,10 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import type { Schedule, Staff, WorkType, UserRole } from '../types';
+import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
+import { applyHolidayDuty, fetchHolidayDuty, holidayCompanions, isOffDay, type HolidayDuty } from '../utils/holidayDuty';
+import { getHolidaySet } from '../utils/holidays';
 import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingCount';
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
@@ -279,6 +281,10 @@ interface CalendarViewProps {
   sheetSyncEnabled?: boolean;
   /** コース番号が無くても、在籍中の現地対応者を毎日「フリー」の行で出すか（大阪の画面のときだけ true） */
   showAllStaffRows?: boolean;
+  /** 休日出勤表を読む拠点（今の画面の拠点）。土日・祝日は出勤者だけをフリーの行で出し、同行だけの人を上の欄に出す */
+  holidayDutyBranch?: Branch | null;
+  /** 見るだけ（閲覧者）。セルの編集・貼り付け・削除・追加・右クリックのメニューを出さない */
+  readOnly?: boolean;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -298,12 +304,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   zoomLevel = 100,
   sheetSyncEnabled = false,
   showAllStaffRows = false,
+  holidayDutyBranch = null,
+  readOnly = false,
 }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   // シート取り込みの名残・お知らせ（表示中の月の前後 1 週間）
   const sheetFrom = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1 - 7));
   const sheetTo = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 7));
   const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo, sheetSyncEnabled);
+  // 休日出勤表（今の拠点）。読めない間（表を作る前・未ログインなど）は null のままにし、今までどおり全員を出す
+  const [holidayDuty, setHolidayDuty] = useState<HolidayDuty | null>(null);
+  useEffect(() => {
+    setHolidayDuty(null);
+    if (!holidayDutyBranch) return;
+    let alive = true;
+    const load = () => {
+      fetchHolidayDuty(holidayDutyBranch, sheetFrom, sheetTo)
+        .then(d => { if (alive) setHolidayDuty(d); })
+        .catch(e => { console.warn('休日出勤表を読めませんでした', e); });
+    };
+    load();
+    const t = window.setInterval(load, 5 * 60_000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [holidayDutyBranch, sheetFrom, sheetTo]);
 
   // 全文表示モード状態管理（物件名・作業内容・備考などのテキストを折り返して全表示）
   const [showFullText, setShowFullText] = useState<boolean>(() => {
@@ -368,8 +391,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [editingCell, setEditingCell] = useState<{ id: number | string; field: keyof Schedule } | null>(null);
 
   const startEditingCell = React.useCallback((id: number | string, field: keyof Schedule) => {
-    // LRT の予定はセル編集せず、見るだけの詳細画面を開く
-    if (typeof id === 'string' && id.startsWith('lrt:')) {
+    // LRT の予定と、見るだけ（閲覧者）のときはセル編集せず、詳細画面を開く（空き行は何もしない）
+    if ((typeof id === 'string' && id.startsWith('lrt:')) || (readOnly && typeof id === 'number')) {
       const target = schedules.find(s => s.id === id);
       if (target) onOpenEditModal(target);
       return;
@@ -377,8 +400,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (typeof id === 'number' && onLockSchedule) {
       onLockSchedule(id, 'inline');
     }
+    if (readOnly) return;
     setEditingCell({ id, field });
-  }, [onLockSchedule, schedules, onOpenEditModal]);
+  }, [onLockSchedule, schedules, onOpenEditModal, readOnly]);
 
   const stopEditingCell = React.useCallback(() => {
     if (onUnlockSchedule) {
@@ -530,6 +554,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       .map(t => t.name);
 
     const activeStaffs = getFreeRowStaff(staff, showAllStaffRows);
+    const offDays = calendarDates.length > 0 ? getHolidaySet(calendarDates[0], calendarDates[calendarDates.length - 1]) : new Set<string>();
 
     calendarDates.forEach(targetDate => {
       const actualSchedules = schedules.filter(s => s.date === targetDate);
@@ -578,7 +603,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return s;
       });
 
-      activeStaffs.forEach(stItem => {
+      // 土日・祝日は、休日出勤表の外回りの出勤者だけ
+      const dayStaffs = applyHolidayDuty(activeStaffs, targetDate, holidayDuty, isOffDay(targetDate, offDays));
+      dayStaffs.forEach(stItem => {
         if (holidayStaffIds.has(stItem.id) || holidayStaffNames.has(stItem.name.trim())) {
           return;
         }
@@ -682,7 +709,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows, filterDivision]);
+  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows, holidayDuty, filterDivision]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {
@@ -1490,6 +1517,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
+      // 見るだけ（閲覧者）: 消す・切り取り・元に戻すなど、中身を変えるキーは使わない（コピーと移動はできる）
+      if (readOnly && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && ['x', 'z', 'y', 'd'].includes(e.key.toLowerCase())))) {
+        return;
+      }
+
       // スプレッドシート完全準拠: Escapeキーでコピー破線マーキー枠および選択枠を解除
       if (e.key === 'Escape') {
         if (calendarCopiedRangeRef.current || copiedSchedule) {
@@ -1756,6 +1788,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     };
 
     const handlePasteEvent = async (e: ClipboardEvent) => {
+      if (readOnly) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -2123,7 +2156,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePasteEvent);
     };
-  }, [selectedScheduleId, copiedSchedule, selectedEmptyCell, selectedCell, schedules, staff, workTypes, editingCell]);
+  }, [selectedScheduleId, copiedSchedule, selectedEmptyCell, selectedCell, schedules, staff, workTypes, editingCell, readOnly]);
 
   // コンテキストメニュー非表示用
   React.useEffect(() => {
@@ -2268,7 +2301,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </span>
             )}
           </div>
-          {isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
+          {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
             <div className="cell-fill-handle" />
           )}
         </td>
@@ -2329,19 +2362,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 className="cell-edit-modal-btn"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (isLockedByOther) {
+                  if (isLockedByOther && !readOnly) {
                     alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                     return;
                   }
                   onOpenEditModal(schedule);
                 }}
-                title={isLockedByOther ? `${lockInfo?.userName} さんが編集中` : "予定を編集"}
+                title={readOnly ? '詳細を開く' : isLockedByOther ? `${lockInfo?.userName} さんが編集中` : "予定を編集"}
               >
                 {isLockedByOther ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
               </button>
             )}
           </div>
-          {isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
+          {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
             <div className="cell-fill-handle" />
           )}
         </td>
@@ -2407,7 +2440,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               );
             })}
           </div>
-          {isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
+          {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
             <div className="cell-fill-handle" />
           )}
         </td>
@@ -2446,7 +2479,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         ) : (
           cleanMetadata(value)
         )}
-        {isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
+        {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
           <div className="cell-fill-handle" />
         )}
       </td>
@@ -2688,6 +2721,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             >
               <WrapText size={16} />
             </button>
+            {!readOnly && (<>
             <button
               type="button"
               className="cal-icon-btn"
@@ -2706,6 +2740,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span className="btn-text-full">予定を追加</span>
               <span className="btn-text-short">予定追加</span>
             </button>
+            </>)}
             <Select
               className="form-control calendar-division-select"
               value={filterDivision}
@@ -2952,6 +2987,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   );
                   const freeSpaceContent = (
                               <div className="freespace-content-wrapper">
+                                {holidayCompanions(holidayDuty, day.dateStr).length > 0 && (
+                                  <div className="freespace-badge-container">
+                                    <span className="freespace-badge badge-companion" title="休日出勤表の外回りで、同行で出勤する人">
+                                      同行：{holidayCompanions(holidayDuty, day.dateStr).join('・')}
+                                    </span>
+                                  </div>
+                                )}
                                 {freeSpaceSchedules.map((group: GroupedSchedule) => {
                                   const isHoliday = group.work_type === '休暇';
                                   const badgeClass = isHoliday ? 'badge-holiday' : 'badge-internal';
@@ -2970,8 +3012,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       <button
                                         type="button"
                                         className={`freespace-badge ${badgeClass}`}
-                                        onClick={() => handleBadgeClick(day.dateStr, group)}
-                                        title="クリックして予定を編集・取消"
+                                        onClick={() => { if (!readOnly) handleBadgeClick(day.dateStr, group); }}
+                                        title={readOnly ? undefined : 'クリックして予定を編集・取消'}
                                       >
                                         {displayLabel}
                                       </button>
@@ -3186,7 +3228,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       キャンセル
                                     </button>
                                   </div>
-                                ) : (
+                                ) : readOnly ? null : (
                                   <button
                                     type="button"
                                     className="btn-quick-add-trigger"
@@ -3253,10 +3295,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </span>
                           </div>
                           <div className="matrix-freespace-header day-card-freespace">{freeSpaceContent}</div>
+                          {!readOnly && (
                           <button type="button" className="month-panel-add" onClick={() => onOpenAddModal(day.dateStr)}>
                             <Plus size={16} />
                             この日に予定を追加
                           </button>
+                          )}
                           <div className="month-panel-list">
                             {groups.length === 0 && <div className="day-card-empty">予定なし</div>}
                             {groups.map(g => {
@@ -3322,7 +3366,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             })}
                             {freeStaffSchedules.length > 0 && (
                               <div className={`day-card-free${isFreeOpen ? ' is-open' : ''}`}>
-                                <button type="button" className="day-card-free-toggle" onClick={() => toggleFreeDay(day.dateStr)} aria-expanded={isFreeOpen} title={isFreeOpen ? '空いている人を閉じる' : '空いている人を見る（押すとその人の予定を追加）'}>
+                                <button type="button" className="day-card-free-toggle" onClick={() => toggleFreeDay(day.dateStr)} aria-expanded={isFreeOpen} title={isFreeOpen ? '空いている人を閉じる' : readOnly ? '空いている人を見る' : '空いている人を見る（押すとその人の予定を追加）'}>
                                   <span>空いている人</span>
                                   <b className="day-capacity-num is-free">{freeCount}</b>
                                   <span>人</span>
@@ -3331,7 +3375,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 {isFreeOpen && (
                                   <span className="day-card-free-names">
                                     {freeStaffSchedules.map(s => (
-                                      <button key={s.id} type="button" className="day-card-free-chip" title={`${s.staff_name} さんの予定を追加`} onClick={() => onOpenAddModal(day.dateStr, { staffName: s.staff_name || '' })}>
+                                      <button key={s.id} type="button" className="day-card-free-chip" title={readOnly ? undefined : `${s.staff_name} さんの予定を追加`} onClick={() => { if (!readOnly) onOpenAddModal(day.dateStr, { staffName: s.staff_name || '' }); }}>
                                         {getShortName(s.staff_name || '')}
                                       </button>
                                     ))}
@@ -3720,7 +3764,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {/* 簡易コンテキストメニュー */}
-      {contextMenu && (
+      {contextMenu && !readOnly && (
         <div 
           className="custom-context-menu" 
           style={{ top: contextMenu.y, left: contextMenu.x }}

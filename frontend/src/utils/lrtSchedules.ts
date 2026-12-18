@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { resolveStaffBranch, type Schedule, type Staff } from '../types';
+import { jstHm } from './feEvents';
 
 /**
  * LRT（宅配ロッカー工事進行管理）の予定を読み込み、予定表の Schedule の形にする。
@@ -42,7 +43,46 @@ export interface LrtExternalSchedule {
 export const LRT_DEFAULT_SORT_ORDER = 9999;
 
 /** 予定表のスタッフにひも付けて Schedule の形にする（ひも付かないものは捨てる） */
-export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Schedule[] => {
+/** LRT の完了時刻のキー（sql/lrt_done_times.sql の key と同じ）: 'projectId|日付|メール（小文字）' */
+export const lrtDoneKeyOf = (item: Pick<LrtExternalSchedule, 'projectId' | 'date' | 'email'>): string =>
+  `${item.projectId}|${item.date}|${(item.email || '').toLowerCase().trim()}`;
+
+const isLrtAllDone = (item: LrtExternalSchedule) => item.tasks.length > 0 && item.tasks.every(t => t.status === 'done');
+
+const prevYmd = (ymd: string) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** 完了時刻を見張る LRT の予定（昨日と今日）を「まだ」と「完了」に分ける */
+export const lrtDoneProbe = (items: LrtExternalSchedule[], today: string): { open: string[]; done: string[] } => {
+  const days = new Set([today, prevYmd(today)]);
+  const open: string[] = [];
+  const done: string[] = [];
+  for (const item of items) {
+    if (!days.has(item.date)) continue;
+    (isLrtAllDone(item) ? done : open).push(lrtDoneKeyOf(item));
+  }
+  return { open: [...new Set(open)], done: [...new Set(done)] };
+};
+
+/**
+ * LRT の完了時刻を DB（sql/lrt_done_times.sql）に知らせて、分かっている完了時刻を受け取る。
+ * LRT の API は完了した時刻を返さないので、Waypoint が「まだ」→「完了」を見た時刻を完了時刻にする（5 分ごとの読み直しで見る）。
+ * SQL を流す前・読めないときは空（完了時刻を出さないだけ）。
+ */
+export const syncLrtDoneTimes = async (items: LrtExternalSchedule[], today: string): Promise<Record<string, string>> => {
+  const { open, done } = lrtDoneProbe(items, today);
+  if (open.length === 0 && done.length === 0) return {};
+  const { data, error } = await supabase.rpc('fsm_lrt_done_times', { p_open: open, p_done: done });
+  if (error) throw error;
+  const out: Record<string, string> = {};
+  for (const r of (data || []) as { key: string; done_at: string | null }[]) if (r.done_at) out[r.key] = r.done_at;
+  return out;
+};
+
+export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], doneTimes: Record<string, string> = {}): Schedule[] => {
   const staffByEmail = new Map<string, Staff>();
   for (const st of staff) {
     const email = (st.email || '').toLowerCase().trim();
@@ -91,6 +131,8 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[]): Sc
       time_limit: null,
       course: member.default_course ?? null,
       result: allDone ? '完了' : null,
+      // 完了時刻は Waypoint が「まだ」→「完了」を見た時刻（分からなければ空）
+      completed_at: allDone && doneTimes[lrtDoneKeyOf(item)] ? jstHm(doneTimes[lrtDoneKeyOf(item)]) : null,
       notes: null,
       disorder_type: null,
       is_transferred: 1,

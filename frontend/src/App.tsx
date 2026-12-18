@@ -23,9 +23,10 @@ import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
-import { findStaffByName, canManageSchedules, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
-import { isOsakaDefaultEmail, makeProfileMatcher, staffBranchFromProfiles } from './utils/staffBranch';
-import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
+import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
+import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './utils/staffBranch';
+import { todayJst } from './utils/timeline/dates';
+import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -82,8 +83,10 @@ function App() {
 
   // LRT（工事進行管理）から読み込んだ予定（表示専用。DB・お試しモードの保存には混ぜない）
   const [lrtRaw, setLrtRaw] = useState<LrtExternalSchedule[]>([]);
+  // LRT の完了時刻（key → ISO）。sql/lrt_done_times.sql
+  const [lrtDoneTimes, setLrtDoneTimes] = useState<Record<string, string>>({});
   const [lrtError, setLrtError] = useState<string | null>(null);
-  const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff), [lrtRaw, staff]);
+  const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff, lrtDoneTimes), [lrtRaw, staff, lrtDoneTimes]);
 
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
   // 県別が空の予定は、号機の物件マスタの住所 → エリアの順に県別を入れて表示する（DB は書き換えない）
@@ -122,7 +125,8 @@ function App() {
   }, [displaySchedules, lrtSchedules, currentBranch]);
 
   const branchStaff = useMemo(() => {
-    return staff.filter(st => resolveStaffBranch(st) === currentBranch);
+    // 閲覧者は予定の担当にならないので、予定表の担当者の一覧（フリーの行・候補）には入れない
+    return staff.filter(st => resolveStaffBranch(st) === currentBranch && normalizeRole(st.role) !== 'viewer');
   }, [staff, currentBranch]);
 
   const transferredSchedules = useMemo(() => branchSchedulesWithLrt.filter(s => s.is_transferred === 1), [branchSchedulesWithLrt]);
@@ -291,6 +295,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const [showUserMenu, setShowUserMenu] = useState(false);
   // アカウントのメニューは、外を押すか Esc で閉じる
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastViewerDenyRef = useRef(0);
   useEffect(() => {
     if (!showUserMenu) return;
     const onDown = (e: MouseEvent) => {
@@ -397,8 +402,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
-        // 黒川様などはデフォルトで大阪支店を初期選択（未設定時）
-        if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+        // 名簿の拠点が西の人（黒川様など）は、東京・大阪を選んだことがなければ大阪で開く
+        if (opensInOsaka(matched, loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
@@ -408,11 +413,12 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
       if (matched) {
         setCurrentUserRole(normalizeRole(matched.role));
-        setCurrentStaffId(matched.id);
+        // 閲覧者は自分の予定を持たない（自分の予定として結果を変えられないようにする）
+        setCurrentStaffId(normalizeRole(matched.role) === 'viewer' ? null : matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
         if (!canManageSchedules(normalizeRole(matched.role))) setCurrentBranch(resolveStaffBranch(matched));
-        // 予定管理者でも、既定を大阪にする人は大阪支店を初期選択（未設定時。池尻様など）
-        else if (isOsakaDefaultEmail(loginEmail) && !localStorage.getItem('field_app_current_branch')) {
+        // 予定管理者も、名簿の拠点が西なら（大阪の事務の方・池尻様など）、東京・大阪を選んだことがなければ大阪で開く
+        else if (opensInOsaka(matched, loginEmail) && !localStorage.getItem('field_app_current_branch')) {
           setCurrentBranch('osaka');
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
@@ -428,8 +434,13 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   useEffect(() => {
     // 現地対応者は「行動予定」と FE画面だけ（他のタブは出さない）
-    if (!canManageSchedules(currentUserRole)) {
+    if (!canViewSchedules(currentUserRole)) {
       if (activeTab !== 'action' && activeTab !== 'fe') setActiveTab('action');
+      return;
+    }
+    // 閲覧者は FE画面（記録する画面）を使わない
+    if (currentUserRole === 'viewer' && activeTab === 'fe') {
+      setActiveTab('action');
       return;
     }
     if (currentUserRole !== 'developer' && activeTab === 'master_management') {
@@ -473,6 +484,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           if (cancelled) return;
           setLrtRaw(items);
           setLrtError(null);
+          // 完了時刻（SQL を流す前・失敗しても予定はそのまま出す）
+          syncLrtDoneTimes(items, todayJst())
+            .then(times => { if (!cancelled) setLrtDoneTimes(times); })
+            .catch((e: unknown) => console.warn('[LRT 完了時刻]', e));
         })
         .catch((e: unknown) => {
           if (cancelled) return;
@@ -1698,8 +1713,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 予定管理者の PC はガントを出さず「カード／表」のスイッチ（全員の 1 日はカードの時間軸で見る）。前にガントを開いていた人はカードで開く。
   // 予定管理者の携帯は「自分の予定」（同じ gantt の枠で出す DayScreen のカード）も残す
   const canManageDay = canManageSchedules(currentUserRole);
-  const hideGantt = canManageDay && !isMobile;
-  const shownDayView: DayViewKey = !canManageDay ? 'table' : hideGantt && dayView === 'gantt' ? 'card' : dayView;
+  const canViewAll = canViewSchedules(currentUserRole);
+  const isViewer = currentUserRole === 'viewer';
+  // 「自分の予定」は管理者の PC 幅と閲覧者には出さない（閲覧者は自分の予定を持たない）
+  const hideGantt = (canManageDay && !isMobile) || isViewer;
+  const shownDayView: DayViewKey = !canViewAll ? 'table' : hideGantt && dayView === 'gantt' ? 'card' : dayView;
   const dayViewItems: ViewTabItem<DayViewKey>[] = [
     ...(hideGantt
       ? []
@@ -1724,7 +1742,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       onSelect: () => handleToggleSandboxMode(!isSandboxMode),
       active: isSandboxMode,
     },
-    ...(canManageSchedules(currentUserRole)
+    ...(canViewAll
       ? [
           {
             key: 'analytics',
@@ -1736,6 +1754,35 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         ]
       : []),
   ];
+
+  // 閲覧者は見るだけ。直す操作は画面に渡す入口でまとめて止める（画面側でもボタンを出さない）
+  const viewerGuard = <F extends (...args: never[]) => unknown>(fn: F): F => {
+    if (!isViewer) return fn;
+    return ((() => {
+      const now = Date.now();
+      if (now - lastViewerDenyRef.current > 3000) {
+        lastViewerDenyRef.current = now;
+        alert('閲覧者の権限では予定を変更できません。');
+      }
+      return Promise.resolve();
+    }) as unknown) as F;
+  };
+  const ro = {
+    handleSaveSchedule: viewerGuard(handleSaveSchedule),
+    handleDeleteSchedule: viewerGuard(handleDeleteSchedule),
+    handleUpdateScheduleResult: viewerGuard(handleUpdateScheduleResult),
+    handleAdminCheck: viewerGuard(handleAdminCheck),
+    handleAdminCheckMany: viewerGuard(handleAdminCheckMany),
+    handleReorderSchedules: viewerGuard(handleReorderSchedules),
+    handleSetProgress: viewerGuard(handleSetProgress),
+    handleTransferSchedules: viewerGuard(handleTransferSchedules),
+    handleOpenAddModal: viewerGuard(handleOpenAddModal),
+    handleLockSchedule: viewerGuard(handleLockSchedule),
+    handleSandboxImport: viewerGuard(handleSandboxImport),
+    // 閲覧者が予定を開くと、見るだけの詳細を出す
+    handleOpenEditModal: isViewer ? handleOpenDetailModal : handleOpenEditModal,
+    openPasteImport: viewerGuard(() => setIsImportOpen(true)),
+  };
 
   return (
     <div className="app-container">
@@ -1815,7 +1862,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               <h1 title="Waypoint｜現地対応予定・行動管理システム">Waypoint</h1>
               <span className="app-subtitle">現地対応予定・行動管理</span>
               <span className="badge badge-dev">
-                {currentUserRole === 'developer' ? '開発者環境' : currentUserRole === 'manager' ? '予定管理者環境' : '一般作業者環境'}
+                {`${roleLabel(currentUserRole)}環境`}
               </span>
 
             </div>
@@ -1823,7 +1870,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             {/* 切り替えタブ（広い画面では画面の中央線上に置く）と、その右の FE画面ボタン。
                 作業者は FE画面と行動予定（表）だけなので、2 つをアイコンのスイッチで切り替える */}
             <div className="header-center">
-            {!canManageSchedules(currentUserRole) ? (
+            {!canViewAll ? (
               <div className="header-switch">
                 <ViewTabs
                   ariaLabel="画面の切り替え"
@@ -1847,7 +1894,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               >
                 <ListChecks size={18} />
               </button>
-              {canManageSchedules(currentUserRole) && (
+              {canViewAll && (
                 <button
                   className={`tab-btn tab-icon-only tab-month ${activeTab === 'month' ? 'active' : ''}`}
                   onClick={() => setActiveTab('month')}
@@ -1857,7 +1904,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   <CalendarDays size={18} />
                 </button>
               )}
-              {canManageSchedules(currentUserRole) && (
+              {canViewAll && (
                 <button
                   className={`tab-btn tab-icon-only tab-map ${activeTab === 'map' ? 'active' : ''}`}
                   onClick={() => setActiveTab('map')}
@@ -1869,7 +1916,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               )}
             </div>
 
-            {/* FE のスマホ画面（切り替えタブとは別のアイコンボタン） */}
+            {/* FE のスマホ画面（切り替えタブとは別のアイコンボタン）。閲覧者には出さない */}
+            {!isViewer && (
             <button
               type="button"
               className={`btn-fe-screen ${activeTab === 'fe' ? 'active' : ''}`}
@@ -1880,6 +1928,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             >
               <Smartphone size={18} />
             </button>
+            )}
             </>
             )}
             </div>
@@ -1942,7 +1991,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   onMarkAllRead={notifications.markAllRead}
                 />
               )}
-              {canManageSchedules(currentUserRole) && (
+              {canViewAll && (
                 <button
                   className={`btn header-desktop-only ${activeTab === 'analytics' ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => setActiveTab('analytics')}
@@ -2011,7 +2060,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                           </button>
                         </div>
                         <p className="user-menu-email">{user.email}</p>
-                        <p className="user-menu-role">権限: {currentUserRole === 'developer' ? '開発者' : currentUserRole === 'manager' ? '予定管理者' : '一般作業者'}</p>
+                        <p className="user-menu-role">権限: {roleLabel(currentUserRole)}</p>
                       </div>
                       {/* 東京／大阪の切り替えは予定管理者だけ。作業者は所属拠点に固定 */}
                       {canManageSchedules(currentUserRole) && (
@@ -2128,7 +2177,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     <Spinner size={32} />
                   </div>
                 )}
-                {activeTab === 'action' && canManageDay && (
+                {activeTab === 'action' && canViewAll && (
                   <ViewTabs
                     ariaLabel="行動予定の表示"
                     items={dayViewItems}
@@ -2137,7 +2186,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     iconOnly
                   />
                 )}
-                {activeTab === 'month' && canManageSchedules(currentUserRole) && (
+                {activeTab === 'month' && canViewAll && (
                   <ViewTabs
                     ariaLabel="月間予定の表示"
                     items={monthViewItems}
@@ -2157,21 +2206,22 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                       setDayFocusStaffId(null);
                     }}
                     focusStaffId={dayFocusStaffId}
-                    onOpenEdit={handleOpenEditModal}
+                    onOpenEdit={ro.handleOpenEditModal}
                     onOpenDetail={handleOpenDetailModal}
-                    onUpdateResult={handleUpdateScheduleResult}
+                    onUpdateResult={ro.handleUpdateScheduleResult}
                     feEvents={feEvents}
                   />
                 )}
-                {canManageSchedules(currentUserRole) && activeTab === 'month' && (monthView === 'calendar' || monthView === 'heatmap') && (
+                {canViewAll && activeTab === 'month' && (monthView === 'calendar' || monthView === 'heatmap') && (
                   <MonthView
                     mode={monthView}
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
-                    onOpenAdd={handleOpenAddModal}
-                    onOpenEdit={handleOpenEditModal}
-                    onTransfer={handleTransferSchedules}
-                    onOpenPasteImport={() => setIsImportOpen(true)}
+                    onOpenAdd={ro.handleOpenAddModal}
+                    onOpenEdit={ro.handleOpenEditModal}
+                    onTransfer={ro.handleTransferSchedules}
+                    onOpenPasteImport={ro.openPasteImport}
+                    readOnly={isViewer}
                     onJumpToDay={(d, staffId) => {
                       setViewDate(d);
                       setDayFocusStaffId(staffId);
@@ -2183,33 +2233,33 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 {activeTab === 'action' && shownDayView !== 'gantt' && (
                   <GridView
                     viewMode={shownDayView}
-                    initialMyScheduleOnly={!canManageDay || openedFromFe}
+                    initialMyScheduleOnly={!canViewAll || openedFromFe}
                     feEvents={feEvents}
-                    onUpdateResult={handleUpdateScheduleResult}
-                    onAdminCheck={handleAdminCheck}
-                    onAdminCheckMany={handleAdminCheckMany}
-                    onReorder={handleReorderSchedules}
-                    onSetProgress={handleSetProgress}
+                    onUpdateResult={ro.handleUpdateScheduleResult}
+                    onAdminCheck={ro.handleAdminCheck}
+                    onAdminCheckMany={ro.handleAdminCheckMany}
+                    onReorder={ro.handleReorderSchedules}
+                    onSetProgress={ro.handleSetProgress}
                     loadStatusHistory={loadStatusHistory}
                     viewDate={viewDate}
                     onViewDateChange={setViewDate}
                     schedules={transferredSchedules}
                     staff={branchStaff}
                     workTypes={workTypes}
-                    onOpenAddModal={handleOpenAddModal}
-                    onOpenEditModal={handleOpenEditModal}
-                    onSave={handleSaveSchedule}
-                    onDelete={handleDeleteSchedule}
+                    onOpenAddModal={ro.handleOpenAddModal}
+                    onOpenEditModal={ro.handleOpenEditModal}
+                    onSave={ro.handleSaveSchedule}
+                    onDelete={ro.handleDeleteSchedule}
                     currentUserRole={currentUserRole}
                     currentStaffId={currentStaffId}
                     currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '担当者'}
                     activeLocks={activeLocks}
-                    onLockSchedule={handleLockSchedule}
+                    onLockSchedule={ro.handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
                   />
                 )}
-                {canManageSchedules(currentUserRole) && activeTab === 'map' && (
+                {canViewAll && activeTab === 'map' && (
                   <DynamicsMapView
                     schedules={branchSchedules}
                     staff={branchStaff}
@@ -2220,9 +2270,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onDateChange={setViewDate}
                     currentUserRole={currentUserRole}
                     currentStaffId={currentStaffId}
-                    onOpenEditModal={handleOpenEditModal}
-                    onUpdateResult={handleUpdateScheduleResult}
-                    onReorder={handleReorderSchedules}
+                    onOpenEditModal={ro.handleOpenEditModal}
+                    onUpdateResult={ro.handleUpdateScheduleResult}
+                    onReorder={ro.handleReorderSchedules}
                   />
                 )}
                 {activeTab === 'fe' && (
@@ -2235,8 +2285,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     feEvents={feEvents}
                     feUnavailable={feUnavailable}
                     onRecorded={() => void refreshFeEvents()}
-                    onUpdateResult={(id, result, startedAt, completedAt) => handleUpdateScheduleResult(id, result, startedAt, completedAt)}
-                    onReorder={handleReorderSchedules}
+                    onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
+                    onReorder={ro.handleReorderSchedules}
                     onOpenSchedules={() => {
                       // 今日の予定を表で開く（最初は自分の予定だけ）
                       setOpenedFromFe(true);
@@ -2245,26 +2295,28 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     }}
                   />
                 )}
-                {canManageSchedules(currentUserRole) && activeTab === 'month' && (monthView === 'card' || monthView === 'table') && (
+                {canViewAll && activeTab === 'month' && (monthView === 'card' || monthView === 'table') && (
                   <CalendarView
                     viewMode={monthView}
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
-                    onOpenAddModal={handleOpenAddModal}
-                    onOpenEditModal={handleOpenEditModal}
-                    onSave={handleSaveSchedule}
-                    onDelete={handleDeleteSchedule}
+                    onOpenAddModal={ro.handleOpenAddModal}
+                    onOpenEditModal={ro.handleOpenEditModal}
+                    onSave={ro.handleSaveSchedule}
+                    onDelete={ro.handleDeleteSchedule}
                     workTypes={workTypes}
-                    onTransferSchedules={handleTransferSchedules}
-                    onOpenPasteImportModal={() => setIsImportOpen(true)}
+                    onTransferSchedules={ro.handleTransferSchedules}
+                    onOpenPasteImportModal={ro.openPasteImport}
                     currentUserRole={currentUserRole}
                     currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '担当者'}
                     activeLocks={activeLocks}
-                    onLockSchedule={handleLockSchedule}
+                    onLockSchedule={ro.handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
                     sheetSyncEnabled={currentBranch === 'tokyo'}
                     showAllStaffRows={currentBranch === 'osaka'}
+                    holidayDutyBranch={currentBranch}
+                    readOnly={isViewer}
                   />
                 )}
                 {currentUserRole === 'developer' && activeTab === 'master_management' && (
@@ -2276,7 +2328,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onClearSchedules={handleClearAllSchedules}
                   />
                 )}
-                {canManageSchedules(currentUserRole) && activeTab === 'analytics' && (
+                {canViewAll && activeTab === 'analytics' && (
                   <AnalyticsView
                     schedules={branchSchedules}
                     staff={branchStaff}
@@ -2294,14 +2346,14 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             schedules={branchSchedules}
             selectedDate={selectedDate}
             selectedSchedule={selectedSchedule}
-            onSave={handleSaveSchedule}
-            onDelete={handleDeleteSchedule}
+            onSave={ro.handleSaveSchedule}
+            onDelete={ro.handleDeleteSchedule}
             workTypes={workTypes}
             currentUserEmail={user?.email || 'system'}
             currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.email && s.email.toLowerCase() === (user?.email || '').toLowerCase())?.name || ''}
             defaultTransferred={activeTab === 'month' ? 0 : 1}
             lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? activeLocks[selectedSchedule.id] : null}
-            readOnly={modalReadOnly}
+            readOnly={modalReadOnly || isViewer}
             currentUserRole={currentUserRole}
             prefill={selectedSchedule ? null : addPrefill}
           />
@@ -2316,7 +2368,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             userEmail={user?.email || 'system'}
             isSandboxMode={isSandboxMode}
             existingSchedules={branchSchedules}
-            onSandboxImport={handleSandboxImport}
+            onSandboxImport={ro.handleSandboxImport}
             currentBranch={currentBranch}
           />
 
@@ -2324,7 +2376,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             key={notifications.latest?.id ?? 'none'}
             notice={isModalOpen || isImportOpen || isHelpGuideOpen ? null : notifications.latest}
             onOpen={handleOpenNotice}
-            onCheck={id => void handleAdminCheck(id, true)}
+            onCheck={id => void ro.handleAdminCheck(id, true)}
             onClose={notifications.dismissLatest}
           />
 

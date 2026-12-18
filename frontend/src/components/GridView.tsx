@@ -4,10 +4,11 @@ import { personDayCount } from '../utils/personDay';
 import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
+import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -32,6 +33,7 @@ import { ResultMenu } from './shared/ResultMenu';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -371,6 +373,14 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
+  // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の人だけ自動で出す（2026-12-18 上田さん）
+  const vehicleUses = useVehicleDay(selectedDate, staff);
+  const autoTransportOf = (s: Schedule): DayTransport | null => {
+    if ((s.transport || '').trim()) return null;
+    const st = staff.find(x => x.id === s.staff_id);
+    if (!st || resolveStaffBranch(st) !== 'tokyo') return null;
+    return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
+  };
   // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
   const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
   const [uncheckedFilter, setUncheckedFilter] = useState<'' | '完了' | 'NG'>('');
@@ -534,7 +544,7 @@ export const GridView: React.FC<GridViewProps> = ({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const copyToastTimerRef = useRef<any>(null);
 
-  const sortedSchedules = [...cleansedSchedules].sort((a, b) => {
+  const sortedRaw = [...cleansedSchedules].sort((a, b) => {
     if (sortColumn === 'default') {
       return compareSchedules(a, b);
     }
@@ -556,6 +566,8 @@ export const GridView: React.FC<GridViewProps> = ({
     const cmp = valA.localeCompare(valB, 'ja', { numeric: true });
     return sortOrder === 'asc' ? cmp : -cmp;
   });
+  // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
+  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(sortedRaw) : sortedRaw;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
@@ -707,6 +719,22 @@ export const GridView: React.FC<GridViewProps> = ({
     }
     selectionRangeRef.current = null;
   };
+
+  // 選択の枠とコピーの点線は「何行目か」で覚えている。拠点・日付・絞り込み・並べ替えで
+  // 表に並ぶ行が入れ替わったら、別の予定を囲んでしまうので両方とも消す（2026-12-18 上田さん）。
+  // 同じ行のまま読み直しただけ（数秒ごとの再取得など）なら消さない。
+  // コピーした中身はクリップボードに残るので、別の拠点で貼り付けることはできる。
+  const rowIdsKey = sortedSchedules.map(s => s.id).join('|');
+  const prevRowIdsKeyRef = useRef(rowIdsKey);
+  useEffect(() => {
+    if (prevRowIdsKeyRef.current === rowIdsKey) return;
+    prevRowIdsKeyRef.current = rowIdsKey;
+    copiedRangeRef.current = null;
+    if (copyOverlayRef.current) copyOverlayRef.current.style.display = 'none';
+    clearSelectionOverlay();
+    selectionStartCoordRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowIdsKey]);
 
   // スクロールコンテナ監視および表示倍率変更時の中央位置維持（Center-anchored Zoom）
   useEffect(() => {
@@ -1469,7 +1497,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th style={{ width: '75px' }}>エリア</th>
-              <th style={{ width: '48px' }}>移動</th>
+              <th style={{ width: '72px' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
               <th style={{ width: '80px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
@@ -1500,6 +1528,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
                 const isLrt = isLrtSchedule(schedule);
+                // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
+                const isViewer = currentUserRole === 'viewer';
                 // 同じ人の予定を追加する ＋（名前のすぐ右。行にカーソルを乗せたときだけ見える。予定管理者だけ）
                 const addSameName = isAdmin && !isLrt ? (staffMember?.name || schedule.staff_name || '') : '';
                 const addSameBtn = addSameName ? (
@@ -1526,8 +1556,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 return (
                   <tr 
                     key={schedule.id} 
-                    onDoubleClick={isAdmin || isLrt ? () => {
-                      if (isLocked) {
+                    onDoubleClick={isAdmin || isLrt || isViewer ? () => {
+                      if (isLocked && !isViewer) {
                         alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                         return;
                       }
@@ -1605,13 +1635,13 @@ export const GridView: React.FC<GridViewProps> = ({
                           className="cell-edit-modal-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (isLocked) {
+                            if (isLocked && !isViewer) {
                               alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
                               return;
                             }
-                            if (isAdmin || isLrt) onOpenEditModal(schedule);
+                            if (isAdmin || isLrt || isViewer) onOpenEditModal(schedule);
                           }}
-                          title={isLocked ? `${lockInfo?.userName} さんが編集中` : isLrt ? "詳細を開く" : "予定を編集"}
+                          title={isLocked && !isViewer ? `${lockInfo?.userName} さんが編集中` : isLrt || isViewer ? "詳細を開く" : "予定を編集"}
                         >
                           {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
                         </button>
@@ -1719,7 +1749,17 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 11)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 11)}
                     >
-                      {schedule.transport}
+                      {schedule.transport || (() => {
+                        const t = autoTransportOf(schedule);
+                        if (!t) return null;
+                        const Icon = t.kind === 'car' ? Car : t.kind === 'bike' ? Bike : TrainFront;
+                        return (
+                          <span className={`auto-transport is-${t.kind}`} title={`${t.title}（Fun-navi から自動）`}>
+                            <Icon size={12} aria-hidden />
+                            {t.label}
+                          </span>
+                        );
+                      })()}
                       {isBottomRightSelectedCell(rowIndex, 11) && <div className="cell-fill-handle" />}
                     </td>
                     <td 

@@ -29,3 +29,28 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
   const rest = indexed.filter(x => !isFinishedSchedule(x.s));
   return [...finished, ...rest].map(x => x.s);
 }
+
+/**
+ * 表（行動予定の表）用: 同じ担当者の予定が続いているまとまりごとに、終わった予定を上に・終わった時刻の早い順に並べる。
+ * - 担当者どうしの順、まだの予定どうしの順は渡された順（compareSchedules の順）のまま
+ * - 担当者のいない予定（委託など）とキャンセルは並べ替えない
+ * - 2026-12-18 上田さん「表で上から順に終わった順に並んでない」（カード表示・動態マップと同じ並びにする）
+ */
+export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'>>(list: T[]): T[] {
+  const out: T[] = [];
+  let i = 0;
+  while (i < list.length) {
+    const head = list[i];
+    const sid = head.staff_id;
+    if (sid === null || sid === undefined || head.status === 'cancelled') {
+      out.push(head);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < list.length && list[j].staff_id === sid && list[j].status !== 'cancelled') j++;
+    out.push(...orderFinishedFirst(list.slice(i, j)));
+    i = j;
+  }
+  return out;
+}
