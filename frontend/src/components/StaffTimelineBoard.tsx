@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, Footprints, Info, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
+import { CarFront, Footprints, Info, Lock, Route, TrainFront, UtensilsCrossed } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { compareSchedules, findScheduleStaff, normalizeTargetTime } from '../types';
 import { hmToMin, progressOf, statusMeta } from '../utils/scheduleDisplay';
@@ -7,8 +7,9 @@ import { jstHm, type FeEvent } from '../utils/feEvents';
 import { isCancelledSchedule } from '../utils/result';
 import { isOfficeWork } from '../utils/timeline/workTone';
 import { StaffAvatar } from './ScheduleCards';
-import { UNASSIGNED, VisitCardBody } from './StaffLaneBoard';
-import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { UNASSIGNED } from './StaffLaneBoard';
+import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { placeToneTitle } from '../utils/placeTone';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import type { Progress } from '../utils/scheduleDisplay';
 import { MOVE_BUFFER_MIN, planRoute, totalTravel, WORK_MIN, type LegKind, type TravelMode } from '../utils/route';
@@ -25,22 +26,40 @@ import { compareLanes } from '../utils/laneOrder';
 type LockInfo = { userEmail: string; userName: string; startedAt: number; sessionId?: string; mode?: string };
 
 /** 重ねたカードをずらす量（px）。3 枚目以降は同じ位置 */
-const STACK_SHIFT = 6;
+const STACK_SHIFT = 4;
 const STACK_MAX = 2;
 /** カードの下に、移動・待ちの見込み（点線）と実績（帯）を置く。重なりの有無で線の高さが変わらないように固定の位置 */
-/** 1 時間の幅（px）。訪問 1 件（60 分）のカードが、カード表示と同じ 210px（＋すき間 4px）になる幅。
- *  切り替えてもカードの大きさが変わらず、物件名もカード表示と同じだけ読める。画面に入らなければ横にスクロール */
-const HOUR_W = 214;
+/** 1 時間の幅（px）。ガントチャートのように 1 日を見渡せるよう、カード表示（210px）より狭くする。画面に入らなければ横にスクロール */
+const HOUR_W = 160;
 const PERSON_W = 150;
-const CARD_H = 86;
+/** カードは番号・号機・エリアの 1 行と物件名の 1 行だけの細長い形（2026-12-18 上田さん「ガントは番号、号機、物件名、エリアのみで、1 画面にもっと人が入るように」） */
+const CARD_H = 38;
 // 線はカードの上に置く（カードは重なっても上端がずれないので、どの行も同じ高さに並ぶ）
-const MOVE_Y = 10;
-const BAR_Y = 17;
-const CARD_TOP = 26;
+const MOVE_Y = 2;
+const BAR_Y = 13;
+const CARD_TOP = 19;
 const TRACK_H = CARD_TOP + CARD_H + STACK_SHIFT * STACK_MAX + 6;
 
 const LEG_ICON: Partial<Record<LegKind, typeof CarFront>> = { car: CarFront, train: TrainFront, walk: Footprints };
 const LEG_LABEL: Record<LegKind, string> = { car: '車', train: '電車・バスと徒歩', walk: '徒歩', same: '同じ建物', unknown: '位置が分からないため 15 分' };
+/** ガントのカードの中身: 番号・号機・エリアの 1 行と、物件名の 1 行（物件名の全部はカードの title に出す） */
+const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; place: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, lock, place }) => (
+  <>
+    <div className="stl-card-top">
+      <span className={`lane-no p-${progress}${s.result === 'NG' ? ' is-ng' : ''}`}>{noLabel ?? no}</span>
+      <span className="lane-unit">{s.unit_number || ''}</span>
+      {lock && <Lock size={12} className="lane-lock" />}
+      {place && (
+        <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+          <span className="lane-place-dot" aria-hidden="true" />
+          <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
+        </span>
+      )}
+    </div>
+    <div className="stl-card-name">{s.property_name}</div>
+  </>
+);
+
 const fmtDur = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? `${m % 60}分` : ''}` : `${m}分`);
 
 type Placed = PlannedVisit;
@@ -311,7 +330,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
       {rows.map(r => (
         <div key={r.key} className="lane-row stl-row">
           <div className="lane-person">
-            <StaffAvatar member={r.member} name={r.name} size={30} />
+            <StaffAvatar member={r.member} name={r.name} size={26} />
             <span className="lane-person-text">
               <span className="lane-name" title={r.name} style={{ '--len': [...r.name].length } as React.CSSProperties}>{r.name}</span>
               <span className="lane-meta"><b>{r.live}</b>件・完了 <b>{r.done}</b></span>
@@ -446,14 +465,13 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                   }}
                   title={`${p.no}. ${time || '時間指定なし'}（${p.estimated ? '見込み ' : ''}${fmt(p.start)}〜${fmt(p.end)}）${p.late ? '\n赤い枠: 指定の時刻・締切に間に合わない見込み' : ''}\n${s.unit_number || ''} ${s.property_name}\n${s.work_type || ''} ${s.description || ''}${p.stackSize > 1 ? (isSpread ? '\n広げた中はドラッグで並べ替え' : '\nクリックで重なりを広げる') : ''}${canEdit ? '\nダブルクリックで編集' : ''}${onSetProgress ? '\n右クリックで対応状況を変える' : ''}`}
                 >
-                  <VisitCardBody
+                  <GanttCardBody
                     schedule={s}
                     no={p.no}
                     noLabel={p.stackSize > 1 && !isSpread && k === p.stackSize - 1 ? p.stackLabel : undefined}
                     progress={progress}
                     lock={!!lock}
                     place={placeOf(s)}
-                    grip={isSpread && canEdit && !!onReorder}
                   />
                   {k === p.stackSize - 1 && p.stackSize > 1 && !isSpread && (
                     <span className="stl-stack-count" title={`この時間帯に ${p.stackSize} 件重なっています。クリックで横に広げます`}>{p.stackSize}件</span>
