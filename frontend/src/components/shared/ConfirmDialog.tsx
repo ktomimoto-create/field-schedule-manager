@@ -19,6 +19,10 @@ export interface ConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   input?: ConfirmInput
+  /** false なら外側を押しても閉じない（貼り付けた分をうっかり捨てないように）。既定は true */
+  dismissOnBackdrop?: boolean
+  /** 変更の一覧など、本文が長いときに広くする */
+  wide?: boolean
 }
 
 interface DialogProps extends ConfirmOptions {
@@ -26,7 +30,7 @@ interface DialogProps extends ConfirmOptions {
   onAnswer: (ok: boolean, text?: string) => void
 }
 
-export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', input, onAnswer }: DialogProps) {
+export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', input, dismissOnBackdrop = true, wide = false, onAnswer }: DialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
@@ -49,11 +53,11 @@ export function ConfirmDialog({ title, body, confirmLabel = '変更する', canc
   return createPortal(
     <div
       className="cd-backdrop"
-      onMouseDown={e => { stop(e); if (e.target === e.currentTarget) onAnswer(false) }}
+      onMouseDown={e => { stop(e); if (dismissOnBackdrop && e.target === e.currentTarget) onAnswer(false) }}
       onClick={stop}
       onDoubleClick={stop}
     >
-      <div className="cd-panel" role="alertdialog" aria-modal="true" aria-labelledby="cd-title">
+      <div className={`cd-panel${wide ? ' is-wide' : ''}`} role="alertdialog" aria-modal="true" aria-labelledby="cd-title">
         <div id="cd-title" className="cd-title">{title}</div>
         {body && <div className="cd-body">{body}</div>}
         {input && (
