@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, type LucideIcon } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -8,8 +8,10 @@ import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
 import { isOfficeNotice } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
+import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { TimelineView } from './TimelineView';
+import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
 
 // 動態管理（FE動態 #/map を移したもの）: 左に担当ごとの訪問カード（たためる・状態と完了件数つき）、右に地図。
@@ -50,6 +52,8 @@ interface Person {
   status: Status;
   pos: (LatLng & { at: string }) | null;
   doneCount: number;
+  /** 進みのバーの枠（予定 1 件 = 1 枠） */
+  segments: ProgressSegment[];
 }
 
 interface Props {
@@ -100,7 +104,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const map = new Map<string, Person>();
     const ensure = (member: Staff | undefined, name: string) => {
       const key = member ? `id-${member.id}` : `name-${name}`;
-      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, doneCount: 0 });
+      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, doneCount: 0, segments: [] });
       return map.get(key)!;
     };
     for (const s of todays) {
@@ -120,7 +124,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       // 画面を開いている間に送った位置の方が新しければ、そちらを使う（今日の分だけ）
       const live = p.member ? fePositions.find(fp => fp.staff_id === p.member!.id && jstDate(new Date(fp.recorded_at)) === today) : undefined;
       if (live && (!p.pos || live.recorded_at > p.pos.at)) p.pos = { lat: live.lat, lng: live.lng, at: live.recorded_at };
-      p.doneCount = buildDayState(p.visits, p.events).visits.filter(v => v.stage === 'done').length;
+      const dayVisits = buildDayState(p.visits, p.events).visits;
+      p.doneCount = dayVisits.filter(v => v.stage === 'done').length;
+      p.segments = progressSegments(dayVisits.map(v => ({ stage: v.stage, label: v.schedule.property_name || v.schedule.work_type || '予定' })));
     }
     const courseOf = (p: Person) => {
       const n = Number(p.member?.default_course);
@@ -316,7 +322,24 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
             <ChevronLeft size={16} />
           </button>
-          <span className="dm-date-label dm-num">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}{today === realToday ? '（今日）' : ''}</span>
+          {/* 日付を押すとカレンダーが開き、選んだ日の地図に切り替わる */}
+          <DatePicker
+            value={today}
+            onChange={v => {
+              if (v) onDateChange?.(v);
+            }}
+            noClear
+            disabled={!onDateChange}
+            trigger={
+              <>
+                <Calendar size={16} aria-hidden />
+                <span className="dm-date-label dm-num">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}{today === realToday ? '（今日）' : ''}</span>
+              </>
+            }
+            triggerClassName="dm-date-trigger"
+            title="日付を選ぶ"
+            aria-label="日付を選ぶ"
+          />
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(1)} title="次の日" aria-label="次の日">
             <ChevronRight size={16} />
           </button>
@@ -378,7 +401,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     aria-valuenow={p.doneCount}
                     title={`完了 ${p.doneCount} / ${p.visits.length}件`}
                   >
-                    <span className="dm-progress-fill" style={{ width: p.visits.length ? `${(p.doneCount / p.visits.length) * 100}%` : 0 }} />
+                    {p.segments.map((sg, i) => (
+                      <span
+                        key={i}
+                        className={`dm-seg is-${sg.stage}`}
+                        style={sg.tone != null ? ({ '--tone': `${Math.round(sg.tone * 100)}%` } as React.CSSProperties) : undefined}
+                        title={`${sg.label}：${STAGE_LABEL[sg.stage]}`}
+                      />
+                    ))}
                   </span>
                   <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
                     残り<b className="dm-num">{left}</b>
