@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, LogIn, LogOut, MapPin, Navigation, Play, Search, Table2, Undo2, Wrench, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { getShortName, normalizeTargetTime, compareSchedules } from '../types';
 import {
@@ -19,6 +19,8 @@ import {
   type VisitStage,
 } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
+import { fetchAddressesByUnit } from '../utils/geocode';
+import { navUrl } from '../utils/navUrl';
 import './FeActionView.css';
 
 // FE のスマホ画面: 次に押すボタンを 1 つだけ出す（勤務開始 → 出発 → 到着 → 作業完了 → 勤務終了）。
@@ -83,6 +85,28 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   );
   const myEvents = useMemo(() => feEvents.filter(e => e.staff_id === staffId && e.work_date === today), [feEvents, staffId, today]);
   const day = useMemo(() => buildDayState(visits, myEvents), [visits, myEvents]);
+
+  // 「ナビ」の宛先: 今日の訪問の号機 → 物件マスタの住所（予定の物件名と食い違う号機は使わない）
+  const [addrByUnit, setAddrByUnit] = useState<Record<string, string>>({});
+  const unitNames = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const v of visits) {
+      const u = (v.unit_number || '').trim();
+      if (u) m[u] = v.property_name || '';
+    }
+    return m;
+  }, [visits]);
+  const unitsKey = Object.keys(unitNames).sort().join(',');
+  useEffect(() => {
+    if (!unitsKey) return;
+    let cancelled = false;
+    fetchAddressesByUnit(unitsKey.split(','), unitNames)
+      .then(a => { if (!cancelled) setAddrByUnit(a); })
+      .catch(() => { /* 住所が引けなければ「ナビ」を出さないだけ */ });
+    return () => { cancelled = true; };
+    // unitNames は unitsKey と一緒に変わる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitsKey]);
 
   // 勤務中は、画面を開いている間の位置も送る（50m 以上動いたか 5 分たったときだけ。精度の悪い測位は捨てる）
   const onShift = !!day.shiftStartAt && !day.shiftEndAt;
@@ -203,6 +227,11 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   }
 
   const next = day.next;
+  // 次の訪問（社内の予定・作業中を除く）の住所があれば、Google マップの道案内を開く「ナビ」を出す
+  const nextNav =
+    next?.visit && !next.visit.inOffice && next.visit.stage !== 'working'
+      ? navUrl(addrByUnit[(next.visit.schedule.unit_number || '').trim()])
+      : null;
   const nextButton = next ? (next.visit?.inOffice && IN_OFFICE_BUTTON[next.kind]) || BUTTON[next.kind] : null;
   const NextIcon = nextButton ? nextButton.icon : CheckCircle2;
   const blockedDemo = !isSandbox && isDemoLogin;
@@ -245,7 +274,15 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
       <div className="fe-next">
         {next?.visit ? (
           <div className="fe-next-target">
-            <span className="fe-next-caption">{next.visit.stage === 'todo' ? (next.visit.inOffice ? '次の予定' : '次の訪問') : next.visit.inOffice ? 'いまの予定' : 'いまの訪問'}</span>
+            <div className="fe-next-head">
+              <span className="fe-next-caption">{next.visit.stage === 'todo' ? (next.visit.inOffice ? '次の予定' : '次の訪問') : next.visit.inOffice ? 'いまの予定' : 'いまの訪問'}</span>
+              {nextNav && (
+                <a className="fe-nav" href={nextNav} target="_blank" rel="noreferrer" title="Google マップで、この訪問先までの道案内を開きます">
+                  <SquareArrowOutUpRight size={16} aria-hidden />
+                  ナビ
+                </a>
+              )}
+            </div>
             <VisitSummary schedule={next.visit.schedule} />
           </div>
         ) : (
