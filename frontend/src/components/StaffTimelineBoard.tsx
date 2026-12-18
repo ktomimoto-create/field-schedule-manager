@@ -137,6 +137,8 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
       if (isOfficeWork(s)) continue;
       // 担当の ID が無くても、名前がマスタの人に当たればその人（例: 高田）
       const member = findScheduleStaff(staff, s);
+      // 担当未定（担当も名前も無い予定）の行は出さない（カード表示と同じ。2026-12-18 上田さん）
+      if (!member && !(s.staff_name || '').trim()) continue;
       const name = member ? member.name : s.staff_name || UNASSIGNED;
       const key = member ? `id-${member.id}` : `n-${name}`;
       if (!map.has(key)) {
