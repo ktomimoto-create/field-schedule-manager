@@ -55,6 +55,16 @@ describe('parseTimeSlot', () => {
     expect(parseTimeSlot('23:30')).toMatchObject({ from: 1410, to: 1440 })
   })
 
+  it('おおよその開始（10時頃開始・13時頃・10:30頃・9時半頃）はその時刻から', () => {
+    expect(parseTimeSlot('10時頃開始')).toMatchObject({ from: 600, to: 660, kind: 'at', label: '10時頃開始' })
+    expect(parseTimeSlot('13時頃開始')).toMatchObject({ from: 780, kind: 'at' })
+    expect(parseTimeSlot('13時頃')).toMatchObject({ from: 780, kind: 'at' })
+    expect(parseTimeSlot('10:30頃')).toMatchObject({ from: 630, kind: 'at' })
+    expect(parseTimeSlot('9時半頃')).toMatchObject({ from: 570, kind: 'at' })
+    expect(parseTimeSlot('10時開始')).toMatchObject({ from: 600, kind: 'at' })
+    expect(parseTimeSlot('10時30分頃開始')).toMatchObject({ from: 630, kind: 'at', label: '10:30頃' })
+  })
+
   it('時刻の無いものは null', () => {
     expect(parseTimeSlot('必ず')).toBeNull()
     expect(parseTimeSlot('')).toBeNull()
