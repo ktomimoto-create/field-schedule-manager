@@ -33,8 +33,8 @@ describe('orderFinishedFirstByPerson（表: 人ごとに終わった予定を上
     )
     expect(out.map(x => x.id)).toEqual(['A2', 'A1', 'B3', 'B2', 'B1'])
   })
-  it('離れた同じ人のまとまりはまたがない', () => {
+  it('同じ人の行が離れていても、その人の行の位置の中で入れ替える（ほかの人の行は動かさない。ALSOK奈良の 570028 が下のままだった）', () => {
     const out = orderFinishedFirstByPerson([r('A1', 'A', null), r('B1', 'B', null), r('A2', 'A', '完了', '09:00')], x => x.who)
-    expect(out.map(x => x.id)).toEqual(['A1', 'B1', 'A2'])
+    expect(out.map(x => x.id)).toEqual(['A2', 'B1', 'A1'])
   })
 })

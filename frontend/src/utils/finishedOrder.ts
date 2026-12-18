@@ -31,23 +31,21 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
 }
 
 /**
- * 表の行: 同じ人の行が続くまとまりごとに、終わった予定を上へ（終わった順）。人の順と、離れた行どうしの順は変えない。
+ * 表の行: 人ごとに、終わった予定を上へ（終わった順）。各人の行が今いる位置（行の枠）はそのままにし、
+ * その枠の中で中身を入れ替える。人どうしの順や、ほかの人の行の位置は変えない（委託の会社のように行が離れていても同じ）。
  * 2026-12-18 上田さん「表も人ごとに完了が上に来るように」
  */
 export function orderFinishedFirstByPerson<T extends Pick<Schedule, 'result' | 'completed_at'>>(list: T[], personOf: (s: T) => string): T[] {
-  const out: T[] = [];
-  let run: T[] = [];
-  let key: string | null = null;
-  const flush = () => {
-    out.push(...orderFinishedFirst(run));
-    run = [];
-  };
-  for (const s of list) {
+  const slots = new Map<string, number[]>();
+  list.forEach((s, i) => {
     const k = personOf(s);
-    if (key !== null && k !== key) flush();
-    key = k;
-    run.push(s);
+    if (!slots.has(k)) slots.set(k, []);
+    slots.get(k)!.push(i);
+  });
+  const out = [...list];
+  for (const idx of slots.values()) {
+    const ordered = orderFinishedFirst(idx.map(i => list[i]));
+    idx.forEach((pos, j) => { out[pos] = ordered[j]; });
   }
-  flush();
   return out;
 }
