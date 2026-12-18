@@ -572,9 +572,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                               </span>
                             )}
                             {isCompleted && schedule.completed_at && (
-                              <span className="card-completed-time-badge">
+                              <span className="card-completed-time-badge" title={`${schedule.completed_at} 完了`}>
                                 <Check size={10} style={{ marginRight: '2px' }} />
-                                {schedule.completed_at} 完了
+                                {schedule.completed_at}
+                                <span className="card-completed-word"> 完了</span>
                               </span>
                             )}
                           </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, Clock, Coffee, LocateFixed, LogIn, LogOut, Navigation, Wrench, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -15,13 +15,22 @@ import './DynamicsMapView.css';
 
 type Status = 'off' | 'ready' | 'moving' | 'working' | 'waiting' | 'done';
 
-const STATUS: Record<Status, { label: string; icon: LucideIcon; color: string }> = {
-  off: { label: '勤務前', icon: Circle, color: '#94a3b8' },
-  ready: { label: '準備中', icon: LogIn, color: '#6366f1' },
-  moving: { label: '移動中', icon: Navigation, color: '#2563eb' },
-  working: { label: '作業中', icon: Wrench, color: '#0891b2' },
-  waiting: { label: '待機', icon: Coffee, color: '#d97706' },
-  done: { label: '勤務終了', icon: LogOut, color: '#059669' },
+// 状態は丸 1 つで表す（2026-12-18 上田さん）。○に× ＝ 今は動いていない（勤務前）、○にチェック ＝ 勤務終了、
+// 塗った丸 ＝ 今日オンサイト。色は 緑 ＝ 準備中・待機、青 ＝ 移動中、黄 ＝ 作業中。
+// 絞り込みの札・地図の名札・右上のカードも同じ色にそろえる。
+const STATUS: Record<Status, { label: string; icon: LucideIcon; color: string; filled?: boolean }> = {
+  off: { label: '勤務前', icon: CircleX, color: '#94a3b8' },
+  ready: { label: '準備中', icon: Circle, color: '#10b981', filled: true },
+  moving: { label: '移動中', icon: Circle, color: '#2563eb', filled: true },
+  working: { label: '作業中', icon: Circle, color: '#d97706', filled: true },
+  waiting: { label: '待機', icon: Circle, color: '#10b981', filled: true },
+  done: { label: '勤務終了', icon: CircleCheck, color: '#64748b' },
+};
+
+/** 状態の丸（塗りは今日オンサイトの人だけ） */
+const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => {
+  const st = STATUS[status];
+  return <st.icon size={size} color={st.color} fill={st.filled ? st.color : 'none'} strokeWidth={st.filled ? 0 : 2} aria-hidden />;
 };
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
@@ -227,7 +236,8 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
     return out;
   }, [shown, sitePos, selectedKey]);
 
-  // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ。位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
+  // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
+  // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
     if (!p) return [];
@@ -239,7 +249,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
       if (last && last.lat === ll.lat && last.lng === ll.lng) continue;
       path.push(ll);
     }
-    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#2563eb', weight: 4, arrows: true }] : [];
+    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#2563eb', weight: 4, followRoads: true }] : [];
   }, [shown, sitePos, selectedKey]);
 
   // 日を変えたら、その日の位置に合わせ直す
@@ -298,7 +308,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             const st = STATUS[s];
             return (
               <button key={s} type="button" className={`dm-chip${filter === s ? ' is-active' : ''}${counts[s] === 0 ? ' is-zero' : ''}`} style={{ ['--c' as string]: st.color }} onClick={() => setFilter(filter === s ? 'all' : s)} title={`${st.label}の人だけ表示`}>
-                <i className="dm-dot" />
+                <StatusDot status={s} size={12} />
                 {st.label} <b className="dm-num">{counts[s]}</b>
               </button>
             );
@@ -332,13 +342,25 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
               const p = personById.get(m.id);
               if (!p) return null;
               const st = STATUS[p.status];
+              const left = Math.max(0, p.visits.length - p.doneCount);
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
-                  <span className="dm-status" style={{ ['--c' as string]: st.color }}>
-                    <st.icon size={12} />
-                    {st.label}
+                  <span
+                    className="dm-progress"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={p.visits.length}
+                    aria-valuenow={p.doneCount}
+                    title={`完了 ${p.doneCount} / ${p.visits.length}件`}
+                  >
+                    <span className="dm-progress-fill" style={{ width: p.visits.length ? `${(p.doneCount / p.visits.length) * 100}%` : 0 }} />
                   </span>
-                  <span className="dm-done dm-num" title="完了 / 今日の訪問">{p.doneCount}/{p.visits.length}</span>
+                  <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
+                    残り<b className="dm-num">{left}</b>
+                  </span>
+                  <span className="dm-head-dot" title={st.label}>
+                    <StatusDot status={p.status} />
+                  </span>
                   <span className="dm-pos" title={p.pos ? `${jstHm(p.pos.at)} の位置` : '位置の記録なし'}>
                     {p.pos ? <LocateFixed size={14} /> : <span className="dm-muted">—</span>}
                   </span>
@@ -379,7 +401,7 @@ ${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
                 <StaffAvatar member={cardPerson.member} name={cardPerson.name} size={36} />
                 <span className="dm-card-name">{cardPerson.name}</span>
                 <span className="dm-status">
-                  <st.icon size={12} />
+                  <StatusDot status={cardPerson.status} size={12} />
                   {st.label}
                 </span>
               </div>
