@@ -6,6 +6,7 @@ import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progres
 import type { FeEvent } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
@@ -44,7 +45,7 @@ const WT_ICON: Record<string, React.FC<{ size?: number }>> = {
 /** 訪問カードの中身（カード表示と時間軸で共通）:
  *  1 行目 番号・号機・時間指定 ／ 2 行目 種別のアイコン・物件名 ／ 3 行目 作業内容の要約 ／ 4 行目 場所のバッジ（区・市と、県・方面の色の丸）
  *  番号の丸の色が対応状況（未着手＝紫・対応中＝赤・完了＝緑・結果が NG＝橙）。種別は種類ごとの色のアイコン。「必ず」はオレンジ。仮の予定は点線の枠 */
-export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; lock?: boolean; timeOverride?: string; grip?: boolean; place?: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, lock, timeOverride, grip, place: placeProp }) => {
+export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string; progress: Progress; stage?: Stage; lock?: boolean; timeOverride?: string; grip?: boolean; place?: PlaceLabel }> = ({ schedule: s, no, noLabel, progress, stage, lock, timeOverride, grip, place: placeProp }) => {
   const time = normalizeTargetTime(s.target_time);
   const summary = summarizeDescription(s.description);
   const place = placeProp !== undefined ? placeProp : placeTone(s.prefecture || '', s.area || '');
@@ -54,7 +55,7 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
   return (
     <>
       <div className="lane-card-top">
-        <span className={`lane-no p-${progress}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : PROGRESS_LABEL[progress]}>{noLabel ?? no}</span>
+        <span className={`lane-no p-${progress}${stage ? ` s-${stage}` : ''}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : stage ? STAGE_TEXT[stage] : PROGRESS_LABEL[progress]}>{noLabel ?? no}</span>
         <span className="lane-unit">{s.unit_number || ''}</span>
         {time === '必ず' ? <span className="lane-must">必ず</span> : (time || timeOverride) ? <span className={`lane-time${time ? ' is-set' : ''}`}>{time || timeOverride}</span> : null}
         {lock && <Lock size={12} className="lane-lock" />}
@@ -187,6 +188,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                 const meta = statusMeta(s.status);
                 const time = normalizeTargetTime(s.target_time);
                 const progress = progressOf(s, feEvents);
+                const stage = stageOf(s, feEvents);
                 const isDone = progress === 'done';
                 const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
                 const draggable = canEdit && !!onReorder && !lock;
@@ -194,7 +196,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                   <div
                     key={s.id}
                     data-sid={String(s.id)}
-                    className={`lane-card tone-${meta.tone} p-${progress}${isDone ? ' is-done' : ''}${overId === s.id && drag?.lane === lane.key ? ' is-drop' : ''}`}
+                    className={`lane-card tone-${meta.tone} p-${progress} s-${stage}${isDone ? ' is-done' : ''}${overId === s.id && drag?.lane === lane.key ? ' is-drop' : ''}`}
                     draggable={draggable}
                     onDragStart={e => {
                       setDrag({ lane: lane.key, id: s.id });
@@ -232,7 +234,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
                     }}
                     title={`${idx + 1}. ${time || '時間指定なし'} ${s.unit_number || ''} ${s.property_name}\n${s.work_type || ''} ${s.description || ''}\n${canEdit ? 'ダブルクリックで編集・ドラッグで並べ替え・右クリックで対応状況' : ''}`}
                   >
-                    <VisitCardBody schedule={s} no={idx + 1} progress={progress} lock={!!lock} grip={draggable} place={placeOf(s)} />
+                    <VisitCardBody schedule={s} no={idx + 1} progress={progress} stage={stage} lock={!!lock} grip={draggable} place={placeOf(s)} />
                   </div>
                 );
               })}

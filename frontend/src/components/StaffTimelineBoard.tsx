@@ -16,6 +16,7 @@ import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/
 import './StaffLaneBoard.css';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
+import { stageOf } from '../utils/stage';
 
 // 予定表の時間軸（カード表示を基にした形）: 1 人 1 行、左に担当、右に時間の軸。
 // 訪問カードを時刻の位置に置く。時間の指定が無い訪問は、出動から順番どおりに 1 件 60 分・移動（距離からの見込み＋10 分）で並べた「見込み」の位置（点線の枠）。
@@ -362,6 +363,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
               const meta = statusMeta(s.status);
               const time = normalizeTargetTime(s.target_time);
               const progress = progressOf(s, feEvents);
+              const stage = stageOf(s, feEvents);
               const isDone = progress === 'done';
               const lock = typeof s.id === 'number' ? activeLocks[s.id] : undefined;
               const act = actuals.get(s.id);
@@ -402,7 +404,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                 )}
                 <div
                   data-sid={String(s.id)}
-                  className={`lane-card stl-card tone-${meta.tone} p-${progress}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
+                  className={`lane-card stl-card tone-${meta.tone} p-${progress} s-${stage}${isDone ? ' is-done' : ''}${p.estimated ? ' is-est' : ''}${p.late ? ' is-late' : ''}${k > 0 && !isSpread ? ' is-stacked' : ''}${p.stackSize > 1 ? ' in-stack' : ''}${isSpread ? ' is-spread' : ''}`}
                   style={{ left, width: `calc(${w}% - 4px)`, top, zIndex: isSpread ? 30 + k : 1 + k }}
                   draggable={isSpread && canEdit && !!onReorder}
                   onDragStart={e => {
@@ -451,6 +453,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                     no={p.no}
                     noLabel={p.stackSize > 1 && !isSpread && k === p.stackSize - 1 ? p.stackLabel : undefined}
                     progress={progress}
+                    stage={stage}
                     lock={!!lock}
                     place={placeOf(s)}
                     grip={isSpread && canEdit && !!onReorder}

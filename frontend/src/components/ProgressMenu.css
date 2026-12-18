@@ -33,7 +33,7 @@
   line-height: 1.4;
   cursor: pointer;
 }
-.pm-option.p-working { --c: #dc2626; }
+.pm-option.p-working { --c: #d97706; }
 .pm-option.p-done { --c: #059669; }
 .pm-option:hover:not(:disabled) {
   background: color-mix(in srgb, var(--c) 12%, transparent);
