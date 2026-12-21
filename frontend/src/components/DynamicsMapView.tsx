@@ -25,6 +25,7 @@ import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
+import { isResultClosed } from '../utils/result';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
 
@@ -86,6 +87,8 @@ interface Props {
   onOpenEditModal: (s: Schedule) => void;
   onUpdateResult: (scheduleId: number | string, result: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null) => Promise<void>;
   onReorder: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
+  /** スマホの画面: 地図を上に大きく、一覧は人の行だけ（押した人だけ開く）、開いても終わった便は出さない */
+  compact?: boolean;
 }
 
 const statusOf = (events: FeEvent[]): Status => {
@@ -130,7 +133,7 @@ const readSettings = (): MapSettings => {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder }) => {
+export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder, compact = false }) => {
   const realToday = jstDate();
   const today = date ?? realToday;
   const shiftDay = (days: number) => {
@@ -306,7 +309,31 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       else next.add(id);
       return next;
     });
-  const allCollapsed = shownIds.size > 0 && [...shownIds].every(id => collapsed.has(id));
+  // スマホでは、はじめは全員たたんでおき、押した人だけ開く（地図を一覧で覆わない）
+  const [opened, setOpened] = useState<Set<number>>(() => new Set());
+  const collapsedIds = useMemo(
+    () => (compact ? new Set([...shownIds].filter(id => !opened.has(id))) : collapsed),
+    [compact, shownIds, opened, collapsed],
+  );
+  const toggleFold = (id: number) => {
+    if (!compact) return toggleCollapsed(id);
+    setOpened(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allCollapsed = shownIds.size > 0 && [...shownIds].every(id => collapsedIds.has(id));
+  const setAllFolded = (fold: boolean) => {
+    if (compact) setOpened(fold ? new Set() : new Set(shownIds));
+    else setCollapsed(fold ? new Set(shownIds) : new Set());
+  };
+  // スマホの一覧には、終わった便（完了・NG・キャンセル）を出さない（進み具合のバーと残りの数には入る）
+  const listSchedules = useMemo(
+    () => (compact ? schedules.filter(s => !isResultClosed(s.result) && s.status !== 'cancelled') : schedules),
+    [compact, schedules],
+  );
 
   // カード: カーソルを乗せた人（無ければ選んだ人）の状態・更新時刻・進み具合・現在地
   const cardPerson = people.find(p => p.key === (hoverKey ?? selectedKey)) || null;
@@ -632,7 +659,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
 
   return (
-    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}`}>
+    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}${compact ? ' is-compact' : ''}`}>
       <aside className="dm-side" hidden={!settings.listOpen}>
         <div className="dm-date">
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
@@ -709,7 +736,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           <button
             type="button"
             className="dm-chip dm-fold-all"
-            onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(shownIds))}
+            onClick={() => setAllFolded(!allCollapsed)}
             title={allCollapsed ? 'すべて開く' : 'すべてたたむ'}
             aria-label={allCollapsed ? 'すべて開く' : 'すべてたたむ'}
           >
@@ -722,11 +749,12 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             embedded
             finishedFirst
             collapsible
-            schedules={schedules}
+            schedules={listSchedules}
+            emptyText={compact ? '残りの便はありません（終わった便は「今日」のタブで見られます）' : undefined}
             staff={staff}
             staffFilter={m => shownIds.has(m.id)}
-            collapsedIds={collapsed}
-            onToggleCollapse={toggleCollapsed}
+            collapsedIds={collapsedIds}
+            onToggleCollapse={toggleFold}
             selectedStaffId={selected?.member?.id ?? null}
             onSelectStaff={id => {
               const p = personById.get(id);

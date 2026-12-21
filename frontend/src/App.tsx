@@ -403,6 +403,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // 行動予定タブの日付と、ヒートマップから飛んできたときの担当
   const { isMobile } = useViewport();
+  // スマホの画面（MobileShell）は黒が基本なので、予定の追加・日付の選択などの PC と共通の画面もダーク表示にする
+  useEffect(() => {
+    if (isMobile) document.body.classList.add('dark-theme');
+    else if (theme !== 'dark') document.body.classList.remove('dark-theme');
+  }, [isMobile, theme]);
   const [dayView, setDayView] = useState<DayViewKey>(() => {
     // 「時間軸」はタブから「カード」の中の切り替えへ移した。前に時間軸を開いていた人は、カードを時間軸で開く
     try {
@@ -1373,6 +1378,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       user.email ||
       'system'
     : '';
+  // ログインした人の写真（ヘッダーのアカウントと同じ探し方: Microsoft の写真 → 社員名簿の写真 → スタッフの写真）
+  const selfAvatarUrl: string | undefined = (() => {
+    if (!user) return undefined;
+    const loginEmail = (user.email || '').toLowerCase().trim();
+    const fromProfile = loginEmail
+      ? profileAvatarByEmail[loginEmail] || staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail)?.avatar_url
+      : undefined;
+    return user.user_metadata?.avatar_url || user.user_metadata?.picture || fromProfile || staff.find(s => s.id === currentStaffId)?.avatar_url || undefined;
+  })();
   const notifications = useRealtimeNotifications({
     enabled: Boolean(user) && !isSandboxMode && canManageSchedules(currentUserRole),
     branch: currentBranch,
@@ -1934,6 +1948,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 動態マップと FE画面は、PC の画面とスマホ専用の画面（MobileShell）の両方で使う
   const renderMapView = () => (
     <DynamicsMapView
+      compact={isMobile}
       schedules={branchSchedules}
       staff={branchStaff}
       feEvents={feEvents}
@@ -2041,6 +2056,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               onRefresh={() => fetchData(false)}
               onLogout={handleLogout}
               userName={selfEditorName}
+              userAvatar={selfAvatarUrl}
               sandbox={isSandboxMode}
               onToggleSandbox={() => handleToggleSandboxMode(!isSandboxMode)}
               mapView={renderMapView()}

@@ -15,6 +15,8 @@ import './TimelineView.css';
 
 interface TimelineViewProps {
   schedules: Schedule[];
+  /** 担当に予定が無いときの文言（既定は「予定はありません」） */
+  emptyText?: string;
   staff: Staff[];
   onOpenEditModal: (schedule: Schedule) => void;
   currentUserRole: UserRole;
@@ -56,7 +58,7 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({
-  schedules,
+  schedules, emptyText,
   staff,
   onOpenEditModal,
   currentUserRole,
@@ -516,7 +518,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               {!(collapsible && collapsed.has(member.id)) && (
               <div className="board-cards-list">
                 {memberSchedules.length === 0 ? (
-                  <div className="empty-board-slot">予定はありません</div>
+                  <div className="empty-board-slot">{emptyText ?? '予定はありません'}</div>
                 ) : (
                   memberSchedules.map((schedule, idx) => {
                     const isCompleted = schedule.result === '完了';

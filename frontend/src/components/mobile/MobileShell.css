@@ -1024,3 +1024,144 @@ body.is-m-shell .cd-btn.cd-ok {
   background: rgba(255, 159, 10, 0.16);
   border: 0.5px solid rgba(255, 159, 10, 0.45);
 }
+
+/* ---- 日付を押すと日付の選び方が出る（真ん中の日付） ---- */
+.m-date-row .dp-wrap {
+  display: block;
+  min-width: 0;
+}
+.m-date-row .m-date-mid {
+  width: 100%;
+  color: inherit;
+}
+
+/* ================================================================
+   PC と共通の画面も、スマホの間はガラスにする（body.is-m-shell の間だけ）
+   ================================================================ */
+
+/* 予定の追加・編集: 右から出る白いパネル → 下から出るガラスのシート。
+   高さは見えている画面（dvh）に合わせ、中身は縦に流せる（100vh だと下が Safari の帯に隠れていた） */
+body.is-m-shell .schedule-sidebar-overlay {
+  pointer-events: auto;
+  background: rgba(0, 0, 0, 0.4);
+  align-items: flex-end;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+body.is-m-shell .schedule-sidebar-content {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: 100dvh;
+  padding: 18px 14px 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  border-radius: 38px;
+  background: linear-gradient(180deg, rgba(46, 46, 52, 0.88), rgba(26, 26, 30, 0.94));
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 -10px 40px rgba(0, 0, 0, 0.5);
+  animation: m-sheet-in 0.45s cubic-bezier(0.2, 0.95, 0.25, 1.05);
+  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
+}
+body.is-m-shell .schedule-sidebar-content::before {
+  display: none;
+}
+body.is-m-shell .schedule-sidebar-content form {
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+body.is-m-shell .schedule-sidebar-content form > div:first-child {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+body.is-m-shell .schedule-modal-card {
+  border-radius: 22px;
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+}
+body.is-m-shell .schedule-sidebar-content .btn {
+  border-radius: 22px;
+  min-height: 44px;
+}
+/* 入力欄が 16px 未満だと、iPhone は入力のたびに画面を拡大してしまう */
+body.is-m-shell .schedule-sidebar-content input,
+body.is-m-shell .schedule-sidebar-content textarea {
+  font-size: 16px;
+}
+/* 「通常 (フリー)」「キャンセル」などの切り替えは 1 行に収める */
+body.is-m-shell .status-toggle-btn {
+  white-space: nowrap;
+  padding: 0.5rem 0.25rem;
+  font-size: 13px;
+  min-width: 0;
+}
+
+/* 日付の選び方・プルダウン・時刻のロール: ガラスのパネル */
+body.is-m-shell .dp-popup,
+body.is-m-shell .select-panel,
+body.is-m-shell .time-wheel-panel {
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(60, 60, 68, 0.72), rgba(36, 36, 42, 0.84));
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+body.is-m-shell .dp-popup {
+  /* 押した所ではなく画面の左右の真ん中に出す（スマホは幅が狭いので） */
+  left: 50% !important;
+  transform: translateX(-50%);
+  width: 300px;
+  border-radius: 28px;
+  padding: 16px;
+}
+body.is-m-shell .select-panel,
+body.is-m-shell .time-wheel-panel {
+  border-radius: 24px;
+}
+
+/* ---- 地図（スマホ）: 地図を上に大きく、一覧はその下 ---- */
+.m-shell .dm-view.is-compact {
+  grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+.m-shell .dm-view.is-compact.is-list-closed {
+  grid-template-rows: minmax(0, 1fr);
+}
+.m-shell .dm-view.is-compact .dm-map-wrap {
+  order: -1;
+}
+/* 選んだ人のカードは地図の下の端に、名前と状態の 1 行だけ（地図を覆わない） */
+.m-shell .dm-view.is-compact .dm-card {
+  top: auto;
+  bottom: 8px;
+  left: 8px;
+  right: 56px; /* 右下の拡大・縮小のボタンに重ねない */
+  width: auto;
+  max-width: none;
+  padding: 8px 12px;
+  border-radius: 18px;
+}
+.m-shell .dm-view.is-compact .dm-card > :not(.dm-card-head) {
+  display: none;
+}
+.m-shell .dm-view.is-compact .dm-card-head {
+  margin-bottom: 0;
+}
+/* 下のボタン（キャンセル・保存して次を追加・予定を保存）は 1 行に収める */
+body.is-m-shell .schedule-sidebar-content form > div:last-child .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* 日付の欄も「2026/12/21」が切れないように */
+body.is-m-shell .schedule-sidebar-content .dp-input {
+  font-size: 14px;
+  padding: 0 8px;
+  height: 40px;
+}
