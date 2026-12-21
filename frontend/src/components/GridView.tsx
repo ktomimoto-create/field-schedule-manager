@@ -19,6 +19,9 @@ import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress } from '../utils/scheduleDisplay';
 import { rowToneClass } from '../utils/rowTone';
 import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
+import { progressSegments } from '../utils/progressSegments';
+import { isFinishedSchedule } from '../utils/finishedOrder';
+import { SegmentProgressBar } from './shared/SegmentProgressBar';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
@@ -28,7 +31,7 @@ import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivision
 import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
-import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
+import { dayNoticesOf, isOfficeNotice, splitNoticesByPerson, type PersonNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
@@ -690,6 +693,19 @@ export const GridView: React.FC<GridViewProps> = ({
   const blockMode = personBlockView && viewMode === 'table' && sortColumn === 'default';
   const blocks: PersonBlock[] = blockMode ? personBlocks(viewSchedules) : [];
   const blockAt = new Map(blocks.map(b => [b.start, b]));
+  // 人の付いた全体事項（帰社後面談：浅沼 など）は、その人の枠のバーの下に出す。枠の無い人の用務と全員の行事は上の帯に残す
+  const blockKeyOf = (b: PersonBlock): string | null =>
+    b.kind === 'staff' && b.staffId !== null ? `id:${b.staffId}` : b.kind === 'name' && b.name ? `name:${b.name}` : null;
+  const { band: bandNotices, byPerson: personNotices } = splitNoticesByPerson(
+    dayNotices,
+    new Set(blocks.map(blockKeyOf).filter((k): k is string => !!k)),
+  );
+  // 同じ人の枠が 2 つに分かれたときは、最初の枠にだけ出す
+  const personNoticeBlock = new Map<string, number>();
+  for (const b of blocks) {
+    const k = blockKeyOf(b);
+    if (k && personNotices.has(k) && !personNoticeBlock.has(k)) personNoticeBlock.set(k, b.start);
+  }
   const blockEnds = new Set(blocks.map(b => b.start + b.size - 1));
 
   const flash = (msg: string) => {
@@ -940,9 +956,19 @@ export const GridView: React.FC<GridViewProps> = ({
     const name = member?.name || b.name;
     const short = name ? getShortName(name) : '';
     const left = b.total - b.done;
-    const pct = b.total ? Math.round((b.done / b.total) * 100) : 0;
+    // 動態マップと同じ、予定 1 件 = 1 枠のバー（キャンセルを除く。完了・NG は済み、ほかは移動中・作業中・未着手）
+    const segments = progressSegments(
+      viewSchedules.slice(b.start, b.start + b.size)
+        .filter(s => s.status !== 'cancelled' && (s.result || '').trim() !== 'キャンセル')
+        .map(s => {
+          const st = stageOf(s, feEvents);
+          return { stage: isFinishedSchedule(s) ? 'done' as const : st === 'done' ? 'todo' as const : st, label: s.property_name || s.work_type || '予定' };
+        }),
+    );
     const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
+    const noticeKey = blockKeyOf(b);
+    const notices: PersonNotice[] = noticeKey && personNoticeBlock.get(noticeKey) === b.start ? personNotices.get(noticeKey) ?? [] : [];
     return (
       <td rowSpan={b.size} className={`person-block-cell is-${b.kind}`}>
         <div className="person-block-inner">
@@ -980,14 +1006,24 @@ export const GridView: React.FC<GridViewProps> = ({
             )}
           </div>
           {b.kind !== 'cancel' && b.total > 0 && (
-            <div className="person-block-progress" title={`${b.total} 件中 ${b.done} 件が終わった（完了・NG）`}>
-              <div className="person-block-bar"><i style={{ width: `${pct}%` }} /></div>
-              <span className={`person-block-left${left === 0 ? ' is-done' : ''}`}>
-                {left === 0 ? '終了' : <>残り<span className="person-block-num">{left}</span></>}
+            <div className="person-block-progress">
+              <SegmentProgressBar segments={segments} done={b.done} />
+              <span className={`person-block-left${left === 0 ? ' is-done' : ''}`} title={`${b.total} 件中 ${b.done} 件が終わった（完了・NG）`}>
+                {left === 0 ? '終了' : <>残り<b className="person-block-num">{left}</b></>}
               </span>
             </div>
           )}
           {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
+          {notices.length > 0 && (
+            <ul className="person-block-notices" aria-label={`${short} さんの全体事項`}>
+              {notices.map(n => (
+                <li key={n.key} className="person-block-notice" title={`全体事項：${n.title}${n.extra}`}>
+                  <Megaphone size={12} className="person-block-notice-icon" aria-hidden />
+                  <span className="person-block-notice-text">{n.title}{n.extra}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </td>
     );
@@ -1868,7 +1904,7 @@ export const GridView: React.FC<GridViewProps> = ({
         </div>
       </div>
 
-      {(holidayStaff.length > 0 || dayNotices.length > 0) && (
+      {(holidayStaff.length > 0 || bandNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
@@ -1880,10 +1916,10 @@ export const GridView: React.FC<GridViewProps> = ({
               </span>
             </PersonHover>
           ))}
-          {dayNotices.length > 0 && (
+          {bandNotices.length > 0 && (
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
-              {dayNotices.map(n => (
+              {bandNotices.map(n => (
                 <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
                   {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
                   <span className="day-notice-title">{n.title}</span>
