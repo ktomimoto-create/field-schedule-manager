@@ -2313,7 +2313,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 5)) e.stopPropagation(); }}
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
-                        <div className="cell-clamp-2" style={{ flex: 1 }}>
+                        <div className="cell-clamp-2" style={{ flex: 1, minWidth: 0 }}>
                           {isLrt && <span className="lrt-badge">LRT</span>}
                           {(() => {
                             // 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん）
@@ -2334,14 +2334,15 @@ export const GridView: React.FC<GridViewProps> = ({
                               schedule.property_name
                             );
                           })()}
-                          <AddedBadge schedule={schedule} />
-                          {isLocked && (
-                            <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
-                              <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
-                              {getShortName(lockInfo?.userName || '')}編集中
-                            </span>
-                          )}
                         </div>
+                        {/* 追加・編集中のバッジは、2 行で切る物件名の枠の外（右）に置く。長い物件名でも 3 行目に押し出されて切れない（2026-12-21 上田さん） */}
+                        <AddedBadge schedule={schedule} />
+                        {isLocked && (
+                          <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ flexShrink: 0 }}>
+                            <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
+                            {getShortName(lockInfo?.userName || '')}編集中
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="cell-edit-modal-btn"
