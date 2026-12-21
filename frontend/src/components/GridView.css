@@ -353,7 +353,10 @@
 
 .spreadsheet-table th {
   position: sticky;
-  top: 0;
+  /* 1px 上に上げて、表の枠線（拡大率 150% で 0.67px）のすき間から下の行の色が透けないようにする（2026-12-21 上田さん「ヘッダーの上が少し空いてる？」） */
+  top: -1px;
+  /* 線を重ねる表（border-collapse）では、固定した見出しの下線はスクロールについてこず、そこから行が透ける。見出しの中に線を描く */
+  box-shadow: inset 0 -2px 0 #64748b;
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-weight: 600;
