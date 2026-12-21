@@ -156,7 +156,19 @@ describe('getShortName / splitKnownSurname（原と原口）', () => {
     expect(splitKnownSurname('原口幸士')).toBe('原口 幸士')
     expect(splitKnownSurname('原悠介')).toBe('原 悠介')
     expect(splitKnownSurname('原 悠介')).toBe('原 悠介')
-    expect(splitKnownSurname('片山章太')).toBe('片山章太')
+    expect(splitKnownSurname('山田太郎')).toBe('山田太郎')
     expect(splitKnownSurname('原')).toBe('原')
+  })
+})
+
+describe('getShortName（名簿で空白の無い人も苗字だけ）', () => {
+  it('2026-12-21 上田さん「川上さんがなぜ川上だけ？他フルネームなのに」: 渡部・農山なども苗字だけにする', () => {
+    expect(getShortName('川上秀一郎')).toBe('川上')
+    expect(getShortName('渡部凌平')).toBe('渡部')
+    expect(getShortName('農山剛司')).toBe('農山')
+    expect(getShortName('佐々部恵理')).toBe('佐々部')
+    expect(getShortName('森久典')).toBe('森')
+    expect(getShortName('米田岳人')).toBe('米田')
+    expect(splitKnownSurname('片山章太')).toBe('片山 章太')
   })
 })

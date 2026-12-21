@@ -4,6 +4,7 @@ import { GridView } from './components/GridView';
 import { CalendarView } from './components/CalendarView';
 import { FeActionView } from './components/FeActionView';
 import { DynamicsMapView } from './components/DynamicsMapView';
+import { AlcoholView } from './components/AlcoholView';
 import { MobileShell } from './components/mobile/MobileShell';
 import { TokyoIcon, OsakaIcon } from './components/BranchIcons';
 import { loadSandboxDay, sandboxImportEnabled } from './utils/sandboxImport';
@@ -18,7 +19,7 @@ import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { WhatsNewModal } from './components/shared/WhatsNewModal';
 import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
-import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
+import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -51,7 +52,7 @@ import './styles/timeline.css';
 
 
 // 上のアイコン: action=行動予定 / month=月間予定 / map=動態マップ（＋ fe=FE画面）
-type AppTab = 'action' | 'month' | 'map' | 'fe' | 'master_management' | 'analytics';
+type AppTab = 'action' | 'month' | 'map' | 'fe' | 'alcohol' | 'master_management' | 'analytics';
 // 行動予定・月間予定の中の表示は、アイコンの下のタブで切り替える
 // gantt=DayScreen（PC はガント・携帯はカード）、card / timeline / table=予定表（GridView）
 type DayViewKey = 'gantt' | 'card' | 'table';
@@ -507,6 +508,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       return;
     }
     if (currentUserRole !== 'developer' && activeTab === 'master_management') {
+      setActiveTab('action');
+      return;
+    }
+    // アルコールチェックは予定管理者・開発者だけ（個人の記録のため。閲覧者にも出さない）
+    if (!canManageSchedules(currentUserRole) && activeTab === 'alcohol') {
       setActiveTab('action');
     }
   }, [currentUserRole, activeTab]);
@@ -2125,6 +2131,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   <MapPinned size={18} />
                 </button>
               )}
+              {canManageDay && (
+                <button
+                  className={`tab-btn tab-icon-only tab-alcohol ${activeTab === 'alcohol' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('alcohol')}
+                  title="アルコールチェック"
+                  aria-label="アルコールチェック"
+                >
+                  <Wine size={18} />
+                </button>
+              )}
             </div>
 
             {/* FE のスマホ画面（切り替えタブとは別のアイコンボタン）。閲覧者には出さない */}
@@ -2481,6 +2497,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 {canViewAll && activeTab === 'map' && (
                   renderMapView()
                 )}
+                {canManageDay && activeTab === 'alcohol' && <AlcoholView isSandbox={isSandboxMode} />}
                 {activeTab === 'fe' && (
                   renderFeView()
                 )}
