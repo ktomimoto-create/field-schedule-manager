@@ -594,6 +594,13 @@ export const compareSchedules = (a: Schedule, b: Schedule): number => {
     return aTemp ? 1 : -1;
   }
 
+  // 2b. 区分が委託の予定は、FTS などの予定のあとにまとめる（コースのある委託の人の予定も含む）。
+  //     担当の決まっていない FTS の予定（コース空欄）が、委託の行のあいだに並ばず、FTS の一番下に来るように
+  //     （2026-12-21 上田さん「FTSの対応者未設定が委託と委託に挟まれてるけど、FTSの一番下では？」）
+  const aDivItaku = (a.division || '').trim() === '委託';
+  const bDivItaku = (b.division || '').trim() === '委託';
+  if (aDivItaku !== bDivItaku) return aDivItaku ? 1 : -1;
+
   // 3. 第1キー: コース（course）昇順（空欄は末尾）
   const courseCmp = compareValuesWithEmptyLast(a.course, b.course, true);
   if (courseCmp !== 0) return courseCmp;
@@ -607,11 +614,6 @@ export const compareSchedules = (a: Schedule, b: Schedule): number => {
 
   // 3c. 担当者のいない予定（委託の会社名だけの行など）は、種別が「委託」の予定を「設置」などのあとにまとめる（2026-12-15 富本さん）
   if (!aHasStaff && !bHasStaff) {
-    // 区分が委託の予定は、FTS などの予定のあとにまとめる。担当の決まっていない FTS の予定が、委託の行のあいだにエリア順で混ざらないように
-    // （FTS の一番下に並べる。2026-12-21 上田さん「委託と委託に挟まれてる」）
-    const aDivItaku = (a.division || '').trim() === '委託';
-    const bDivItaku = (b.division || '').trim() === '委託';
-    if (aDivItaku !== bDivItaku) return aDivItaku ? 1 : -1;
     // 委託でない予定の中では、名前だけ入っている予定（名簿に当たらない人）を先にし、担当未設定を一番下に
     if (!aDivItaku) {
       const aNamed = (a.staff_name || '').trim() !== '';
