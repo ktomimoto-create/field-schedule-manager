@@ -582,13 +582,17 @@
 .dm-head-extra {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  /* 位置・遅れ・注意・目の列が見出しの幅に収まるよう、すき間は詰める（2026-12-21 遅れの列を足したとき） */
+  gap: 4px;
   margin-left: auto;
   /* 名前の右の残りの幅をバーに使う */
   flex: 1 1 auto;
   min-width: 0;
 }
 /* 名前の幅をそろえて、バーの始まりを全員で同じ位置にする */
+.dm-board .board-column-header {
+  gap: 8px;
+}
 .dm-board .board-staff-name {
   flex: 0 0 3.5em;
   overflow-wrap: anywhere;
@@ -602,7 +606,7 @@
   align-items: stretch;
   gap: 2px;
   flex: 1 1 auto;
-  min-width: 40px;
+  min-width: 28px;
   height: 8px;
 }
 .dark-theme .dm-progress {
@@ -672,7 +676,7 @@
 /* 位置の最終更新（アイコン＋「◯分」）。数字の桁が全員で縦にそろうよう固定の幅にする */
 .dm-board .dm-pos {
   /* 「12時間」まで入る固定の幅（中身で幅が変わると、全員の列の位置がずれる） */
-  flex: 0 0 4.8em;
+  flex: 0 0 4.1em;
   align-items: center;
   justify-content: flex-start;
   gap: 2px;
@@ -688,6 +692,28 @@
 .dm-pos.is-stale,
 .dm-pos.is-stale .dm-pos-ago {
   color: #d97706;
+}
+/* いまの遅れ「+15分」（無い人も同じ幅を取る）。1〜9 分は黄、10 分以上は赤 */
+.dm-board .dm-delay {
+  /* 「+360分」まで入る固定の幅 */
+  flex: 0 0 3.3em;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: right;
+  white-space: nowrap;
+}
+.dm-delay.is-warning,
+.dm-card-delay.is-warning {
+  color: #d97706;
+}
+.dm-delay.is-danger,
+.dm-card-delay.is-danger {
+  color: #dc2626;
+}
+.dm-card-delay {
+  font-weight: 700;
 }
 /* 注意（無い人も同じ幅を取る） */
 .dm-alert {
