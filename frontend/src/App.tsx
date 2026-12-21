@@ -41,6 +41,8 @@ import { DayCloseMonth } from './components/month/DayCloseMonth';
 import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
+import { OnlinePeople } from './components/shared/OnlinePeople';
+import { groupOnline, type OnlinePresence } from './utils/onlinePeople';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import './styles/timeline.css';
 
@@ -1106,6 +1108,32 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       presenceChannelRef.current = null;
     };
   }, [user, isSandboxMode, staff]);
+
+  // いま Waypoint を開いている人（東・西に分けて顔を出す。2026-12-21 上田さん）。
+  // 編集ロック（schedules-presence）とは別のチャンネルで、開いている間ずっと自分を送る。お試しモードでも本物の人なので同じチャンネル
+  const [onlinePresences, setOnlinePresences] = useState<OnlinePresence[]>([]);
+  const myOnlineName = user ? (staff.find(s => s.email && s.email.toLowerCase() === (user.email || '').toLowerCase())?.name || user.user_metadata?.full_name || user.email || '') : '';
+  useEffect(() => {
+    if (!user?.email) return;
+    const channel = supabase.channel('waypoint-online', { config: { presence: { key: tabSessionIdRef.current } } });
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        const list: OnlinePresence[] = [];
+        Object.values(channel.presenceState<OnlinePresence>()).forEach((ps) => {
+          ps.forEach((p) => list.push({ email: p.email, name: p.name }));
+        });
+        setOnlinePresences(list);
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          channel.track({ email: user.email, name: myOnlineName, at: Date.now() })
+            .catch((err: unknown) => console.warn('Online presence track error:', err));
+        }
+      });
+    return () => { channel.unsubscribe(); };
+  }, [user?.email, myOnlineName]);
+  // ログアウトしたあとは前の一覧を出さない
+  const onlineGroups = useMemo(() => groupOnline(user?.email ? onlinePresences : [], staff, user?.email), [onlinePresences, staff, user?.email]);
 
   // モーダル開閉に合わせて編集ロックをブロードキャスト / 解除
   useEffect(() => {
@@ -2268,13 +2296,17 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   </div>
                 )}
                 {activeTab === 'action' && canViewAll && (
-                  <ViewTabs
-                    ariaLabel="行動予定の表示"
-                    items={dayViewItems}
-                    value={shownDayView}
-                    onChange={setDayView}
-                    iconOnly
-                  />
+                  // 表示の切り替えの右（本日の残件数の上）に、いまオンラインの人を東・西に分けて出す
+                  <div className="day-view-bar">
+                    <ViewTabs
+                      ariaLabel="行動予定の表示"
+                      items={dayViewItems}
+                      value={shownDayView}
+                      onChange={setDayView}
+                      iconOnly
+                    />
+                    <OnlinePeople groups={onlineGroups} />
+                  </div>
                 )}
                 {activeTab === 'month' && canViewAll && (
                   <ViewTabs

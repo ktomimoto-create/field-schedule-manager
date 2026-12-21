@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21k',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: 'いまオンラインの人',
+        items: [
+          '行動予定の表示の切り替えの右（本日の残件数の上）に、いま Waypoint を開いている人の顔を、東（東京）と西（大阪）に分けて出します。',
+          '顔にカーソルを乗せると、その人の情報カードが出ます。自分の顔は緑のふちで、9 人目からは「+3」のようにまとめます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21j',
     date: '2026-12-21',
     sections: [
