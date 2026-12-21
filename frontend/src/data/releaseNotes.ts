@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21t',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: '動態マップの全体事項（社内用務）',
+        items: [
+          '動態マップの左の一覧で、社内用務（帰社後面談など）を予定のカードにせず、その人の見出しの下に出すようにしました。一覧に見出しの無い人の用務と全員の行事は、一覧の上に出します。押すと予定の画面が開きます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21s',
     date: '2026-12-21',
     sections: [
