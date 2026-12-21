@@ -83,4 +83,9 @@
     width: 44px;
     height: 40px;
   }
+  /* 作業者のヘッダーの FE画面／行動予定（40×32px だった） */
+  .header-switch .view-tabs.is-switch .view-tab {
+    width: 48px;
+    height: 40px;
+  }
 }
