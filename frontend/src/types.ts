@@ -134,6 +134,7 @@ export interface LrtScheduleDetail {
   email: string; // LRT 側のメール（小文字。並び順の保存に使う）
   role: 'assignee' | 'companion'; // 担当 / 同行
   address: string | null;
+  prefecture?: string | null; // LRT から来た都道府県名のまま（予定の prefecture は関東だと「23」などの県別になるので、詳細の住所にはこちらを使う）
   tasks: { label: string; status: 'pending' | 'scheduling' | 'confirmed' | 'done' }[];
   coWorkers: string[];
 }
@@ -161,6 +162,35 @@ export interface WorkType {
 
 declare module 'xlsx-js-style';
 
+/**
+ * 既知の苗字（空白の無い本名から姓を切り出すため）。長い姓から先に合わせる（「原口幸士」を「原」で切らない。2026-12-21 上田さん「原口なのに、原で出てる」）。
+ * 名前を縮める getShortName と、名簿の名前に空白を入れる splitKnownSurname（マスタ管理）で同じ一覧を使う。
+ */
+export const KNOWN_SURNAMES: readonly string[] = [
+  '平本', '築地', '藤井', '神崎', '原', '原口', '土橋', '藤田', '佐藤', '吉沼', '小山',
+  '高橋', '畦崎', '松下', '淺沼', '山内', '中川', '阿部', '藤崎', '本間', '丸山',
+  '清水', '塙', '伊比', '石山', '平井', '豊見本', '富本', '池宮', '高倉',
+  // スペース未挿入スタッフの苗字
+  '高田', '村木', '熊切', '杉山', '芳野', '下田', '上田', '黒川', '川上',
+  '武田', '土屋', '宮本', '金谷', '岡崎',
+  // 名簿から選んだ人の苗字（マスタ管理）
+  '万野', '突丁', '秋山', '大川', '諸川', '石﨑', '石崎', '岡﨑',
+];
+const SURNAMES_LONGEST_FIRST = [...KNOWN_SURNAMES].sort((a, b) => b.length - a.length);
+
+/** 名前の先頭に合う既知の苗字（長いほうが先）。無ければ空 */
+export const matchKnownSurname = (name: string): string =>
+  SURNAMES_LONGEST_FIRST.find(s => name.startsWith(s)) || '';
+
+/** 空白の無い名前に、既知の苗字のあとで空白を入れる（「原口幸士」→「原口 幸士」）。空白入り・苗字だけ・知らない苗字はそのまま */
+export const splitKnownSurname = (rawName: string): string => {
+  const name = (rawName || '').trim();
+  if (/[\s\u3000]/.test(name)) return name;
+  const surname = matchKnownSurname(name);
+  if (!surname || surname === name) return name;
+  return `${surname} ${name.slice(surname.length)}`;
+};
+
 export const getShortName = (name: string | null | undefined): string => {
   if (!name) return '';
   const trimmed = name.trim();
@@ -181,16 +211,8 @@ export const getShortName = (name: string | null | undefined): string => {
   const prefixMatch = trimmed.match(/^(?:FE|SF|FR|FTS)[\s　]*([^\s　]+)/i);
   const targetName = prefixMatch ? prefixMatch[1] : trimmed;
 
-  // 既知の苗字リストから前方一致で切り出す（スペースがない本名にも対応）
-  const SURNAMES = [
-    '平本', '築地', '藤井', '神崎', '原', '土橋', '藤田', '佐藤', '吉沼', '小山', 
-    '高橋', '畦崎', '松下', '淺沼', '山内', '中川', '阿部', '藤崎', '本間', '丸山', 
-    '清水', '塙', '伊比', '石山', '平井', '豊見本', '富本', '池宮', '高倉',
-    // スペース未挿入スタッフの苗字
-    '高田', '村木', '熊切', '杉山', '芳野', '下田', '上田', '黒川', '川上',
-    '武田', '土屋', '宮本', '金谷', '岡崎'
-  ];
-  const matchedSurname = SURNAMES.find(s => targetName.startsWith(s));
+  // 既知の苗字リストから前方一致で切り出す（スペースがない本名にも対応。長い姓から先）
+  const matchedSurname = matchKnownSurname(targetName);
   if (matchedSurname) {
     return matchedSurname;
   }

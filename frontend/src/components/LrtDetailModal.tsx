@@ -35,7 +35,7 @@ export const LrtDetailModal: React.FC<LrtDetailModalProps> = ({ schedule, onClos
   const detail = schedule.lrt_detail;
   // 住所に都道府県が入っていればそのまま、無ければ前に付ける
   const address = detail?.address?.trim() || '';
-  const pref = schedule.prefecture || '';
+  const pref = detail?.prefecture || '';
   const place = address && pref && !address.startsWith(pref) ? `${pref} ${address}` : address || pref;
 
   const rows: { label: string; value: React.ReactNode }[] = [
