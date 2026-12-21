@@ -352,12 +352,19 @@
   background: none;
   border: none;
 }
-.dm-map-note {
+/* 地図の左下（地理院地図に切り替えた注記・気象防災情報）。右下の拡大縮小ボタンは空けておく */
+.dm-map-bl {
   position: absolute;
   left: 10px;
   bottom: 10px;
   z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   max-width: calc(100% - 80px);
+}
+.dm-map-note {
   padding: 4px 10px;
   border-radius: 6px;
   background: var(--bg-secondary);
@@ -1076,4 +1083,161 @@
 }
 .dm-office.is-selected .dm-office-arrow {
   border-top-color: var(--primary);
+}
+
+/* 気象防災情報（地図の左下。FE動態の WeatherPanel を移したもの） */
+.dm-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dm-weather-head,
+.dm-weather-typhoons,
+.dm-weather-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.dm-weather-title {
+  font-weight: 700;
+}
+.dm-weather-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.dm-weather-kind {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  line-height: 1;
+}
+.dm-weather-kind.is-analysis,
+.dm-weather-kind.is-observed {
+  color: var(--text-secondary);
+}
+.dm-weather-kind.is-nowcast,
+.dm-weather-kind.is-forecast {
+  color: var(--primary);
+}
+.dm-weather-rel {
+  color: var(--text-secondary);
+}
+.dm-weather-note {
+  color: var(--text-secondary);
+}
+.dm-weather-controls {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+}
+.dm-weather-now {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.dm-weather-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.dm-weather-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.dm-weather-scale {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  column-gap: 2px;
+}
+.dm-weather-swatch {
+  height: 8px;
+  border-radius: 2px;
+}
+.dm-weather-num {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.dm-weather-typhoon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dm-weather-typhoon:hover {
+  filter: brightness(1.12);
+}
+.dm-weather-foot {
+  justify-content: space-between;
+}
+.dm-weather-foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* 地図の上の台風の中心（名札＋点。点が中心） */
+.dm-typhoon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  transform: translate(-50%, calc(-100% + 6px));
+  pointer-events: auto;
+}
+.dm-typhoon-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  border: 2px solid #ef4444;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dm-typhoon-dot {
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #ef4444;
+  box-sizing: border-box;
 }
