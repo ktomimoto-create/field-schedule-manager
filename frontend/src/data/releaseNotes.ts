@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21p',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: 'アルコールチェック（予定管理者・開発者だけ）',
+        items: [
+          '上のタブにアルコールチェックを足しました。FE動態と同じ判定で、日ごとの対象・運転前・運転後・前日の未測定を見られます（読むだけ）。区分の修正・名前の紐付け・月ごとの表は、いまは FE動態で行います。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21o',
     date: '2026-12-21',
     sections: [
