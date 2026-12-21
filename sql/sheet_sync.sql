@@ -320,6 +320,7 @@ declare
   v_remnants jsonb := '[]';
   v_label text;
   v_note text;
+  v_head_time text;
   v_swap bigint;
   v_keep boolean;
   v_wt text;
@@ -360,7 +361,17 @@ begin
     -- 1 行目の読み方（上田さんの PR #11 のまま）
     v_label := coalesce(r->>'label', '');
     v_note := nullif(trim(coalesce(r->>'note', '')), '');
-    if v_kind = 'header' and v_staff_id is null then
+    -- 1 行目の「忘年会：18:00」: 名前の所が時刻だけなら担当にせず時刻にする
+    -- （Apps Script は 2026-12-15 に直したが、貼り替え前の版は時刻を staff_name で送ってくる。2026-12-21 上田さん）
+    v_head_time := null;
+    if v_kind = 'header' and v_raw_staff is not null
+       and translate(v_raw_staff, '０１２３４５６７８９：　', '0123456789: ')
+           ~ '^\d{1,2}(\s*:\s*\d{2}|時(\d{1,2}分)?)\s*([～〜~\-－]\s*(\d{1,2}(\s*:\s*\d{2}|時))?)?$' then
+      v_head_time := regexp_replace(regexp_replace(translate(v_raw_staff, '０１２３４５６７８９：　～〜－', '0123456789: ~~-'), '\s+', '', 'g'), '-', '~', 'g');
+      v_raw_staff := null;
+      v_staff_id := null;
+    end if;
+    if v_kind = 'header' and v_staff_id is null and v_head_time is null then
       v_swap := fsm_resolve_staff(v_label);
       if v_swap is not null then
         -- 「吉沼：営業」（人：用務 の順）: ラベルが名簿の人なら入れ替える
@@ -397,7 +408,7 @@ begin
         'property_name', case when v_wt = '休暇' then '（休暇）' else '（社内用務）' end,
         'work_type', v_wt,
         'description', case when v_wt = '休暇' then null else v_label end,
-        'target_time', coalesce(nullif(r->>'target_time', ''), case when v_wt = '休暇' then '終日' else '指定なし' end),
+        'target_time', coalesce(nullif(r->>'target_time', ''), v_head_time, case when v_wt = '休暇' then '終日' else '指定なし' end),
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
         'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
