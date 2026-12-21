@@ -66,7 +66,8 @@ test('findNamesInText: 同じ姓が 2 人なら未解決に出す', () => {
 
 test('findNamesInText: 運転者が見つからない文（他部署の予約など）は未解決に出さない', () => {
   const r = findNamesInText('コーポレート本部 唐沢', 'purpose', drivers, [])
-  assert.deepEqual(r, { driverIds: [], unresolved: [] })
+  // 当たらなかった語は others に返す（予約を基本利用者に付けず「スリーゼロに居ない人の予約」に出すため）
+  assert.deepEqual(r, { driverIds: [], unresolved: [], others: ['唐沢'] })
 })
 
 test('findNamesInText: Fun-navi の利用目的の実際の書き方（部署名・「使用」付き）から拾う', () => {
@@ -82,6 +83,11 @@ test('findNamesInText: Fun-navi の利用目的の実際の書き方（部署名
   assert.deepEqual(pick('エンジニアリング事業部 丸山使用'), ['maruyama'])
   assert.deepEqual(pick('片山使用'), ['katayama'])
   assert.deepEqual(pick('フレッシュルーム 山本 荷物運び'), [])
+})
+
+test('findNamesInText: 「予約：杉本龍」のように見出しと名の頭だけでも拾う', () => {
+  const ds: AcDriver[] = [d('sugimoto', '杉本', '龍哉'), d('sugiyama', '杉山', '竜星')]
+  assert.deepEqual(findNamesInText('予約：杉本龍', 'purpose', ds, []).driverIds, ['sugimoto'])
 })
 
 test('findNamesInText: 空なら何も返さない', () => {

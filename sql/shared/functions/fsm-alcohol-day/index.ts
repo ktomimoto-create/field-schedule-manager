@@ -9,7 +9,8 @@
 //   1. x-waypoint-token（Waypoint のログインの access token）を Waypoint の Supabase の /auth/v1/user に渡し、メールを得る
 //      （x-waypoint-apikey は Waypoint の公開キー。sb_publishable_… か、ref が Waypoint の anon の JWT だけを受ける）
 //   2. そのメールが開発者の一覧にあるか、Waypoint の staff の role が manager / developer / admin なら通す（Waypoint の App.tsx と同じ決め方）
-// 返すもの: 指定の日と前の日の材料（FE動態の repo.ts の fetchAcDay と同じ列）。判定は画面で行う（FE動態の judgeDay を移したもの）。
+// 返すもの: 指定の日（cur）と前の日（prev）を、FE動態の repo.ts の fetchAcDay と同じ材料・同じ範囲で 1 日ずつ。
+//   （FE動態の画面も前の日をもう 1 回 fetchAcDay して「前日に測っていない人」を出す。判定は画面で行う＝FE動態の judgeDay を移したもの）
 // 読むだけ。書き込み（区分の修正・名前の紐付けなど）はしない。
 //
 // 置き方: verify_jwt は false（Waypoint のトークンは共有 Supabase では検証できないため、上の 1・2 で確かめる）。
@@ -77,7 +78,54 @@ const checkWaypointUser = async (token: string, apikey: string): Promise<{ ok: t
 
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00+09:00`));
 
-const prevDate = (date: string): string => new Date(Date.parse(`${date}T00:00:00+09:00`) - 24 * 3600_000 + 9 * 3600_000).toISOString().slice(0, 10);
+/** 日本時間の日付をずらす */
+const shiftDate = (date: string, diff: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + diff * 24 * 3600_000).toISOString().slice(0, 10);
+/** 日本時間のその日 0:00 と翌日 0:00（FE動態の dayRange と同じ。FE動態は端末の時刻＝日本時間で作る） */
+const dayRange = (date: string) => ({ from: new Date(`${date}T00:00:00+09:00`).toISOString(), to: new Date(`${shiftDate(date, 1)}T00:00:00+09:00`).toISOString() });
+
+type Db = ReturnType<typeof createClient>;
+type Res = { data: unknown; error: { message: string } | null };
+const ok = (r: Res, what: string): unknown[] => {
+  if (r.error) throw new Error(`${what}: ${r.error.message}`);
+  return (r.data ?? []) as unknown[];
+};
+
+/** 日付で変わらない材料（FE動態の getShared と同じ） */
+const fetchShared = async (db: Db) => {
+  // 予約の紐付けは日付で絞らず全件。1 回 1000 行までなので 1000 行ずつ最後まで読む（FE動態の rawRestGetAll と同じ）
+  const rsvLinks: unknown[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = ok(await db.from('fd_ac_rsv_links').select('rsv_no,driver_id').order('rsv_no', { ascending: true }).range(offset, offset + 999), 'rsv_links');
+    rsvLinks.push(...page);
+    if (page.length < 1000) break;
+  }
+  const [drivers, vehicles, nameLinks, sync, changes] = await Promise.all([
+    db.from('fd_ac_drivers').select('id,last_name,first_name,email,notice_email,status,excluded').then(r => ok(r, 'drivers')),
+    db.from('fd_ac_vehicles').select('reg_no,model,base_user,funnavi_facility,daily_exempt').then(r => ok(r, 'vehicles')),
+    db.from('fd_ac_name_links').select('id,source,raw_name,driver_id,active').eq('active', true).then(r => ok(r, 'name_links')),
+    db.from('fd_ac_sync_status').select('*').then(r => ok(r, 'sync_status')),
+    db.from('fd_ac_driver_changes').select('*').is('acknowledged_at', null).order('detected_at', { ascending: false }).limit(200).then(r => ok(r, 'driver_changes')),
+  ]);
+  return { drivers, vehicles, nameLinks, sync, changes, rsvLinks };
+};
+
+/** 1 日分の材料（FE動態の fetchAcDay と同じ範囲） */
+const fetchDay = async (db: Db, date: string) => {
+  const { from, to } = dayRange(date);
+  // 夜勤の運転後のため、翌日 12:00 までの測定も取る
+  const to12 = new Date(Date.parse(to) + 12 * 3600_000).toISOString();
+  const [checks, reservations, leaves, duties, overrides, overrideLogs, notices, outages] = await Promise.all([
+    db.from('fd_ac_checks').select('*').gte('measured_at', from).lt('measured_at', to12).then(r => ok(r, 'checks')),
+    db.from('fd_ac_reservations').select('*').lt('starts_at', to).gt('ends_at', from).then(r => ok(r, 'reservations')),
+    db.from('fd_ac_leaves').select('id,work_date,raw_name,driver_id,kind,source,evidence,active').eq('work_date', date).eq('active', true).then(r => ok(r, 'leaves')),
+    db.from('fd_ac_duties').select('work_date,raw_name,kind,evidence,active').gte('work_date', shiftDate(date, -1)).lte('work_date', date).eq('active', true).then(r => ok(r, 'duties')),
+    db.from('fd_ac_overrides').select('work_date,driver_id,category,reason').eq('work_date', date).then(r => ok(r, 'overrides')),
+    db.from('fd_ac_override_log').select('*').eq('work_date', date).order('changed_at', { ascending: true }).then(r => ok(r, 'override_log')),
+    db.from('fd_ac_notices').select('work_date,driver_id,timing,recipient,status,sent_at,decided_by_name').eq('work_date', date).then(r => ok(r, 'notices')),
+    db.from('fd_ac_outages').select('work_date,reason').eq('work_date', date).then(r => ok(r, 'outages')),
+  ]);
+  return { date, checks, reservations, leaves, duties, overrides, overrideLogs, notices, outages };
+};
 
 Deno.serve(async req => {
   const origin = req.headers.get('origin');
@@ -91,31 +139,11 @@ Deno.serve(async req => {
     const body = (await req.json().catch(() => ({}))) as { date?: unknown };
     if (!isDate(body.date)) return json({ error: '日付（YYYY-MM-DD）を指定してください' }, 400, origin);
     const date = body.date;
-    const prev = prevDate(date);
+    const prev = shiftDate(date, -1);
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-    const ok = <T>(r: { data: T | null; error: { message: string } | null }, what: string): T => {
-      if (r.error) throw new Error(`${what}: ${r.error.message}`);
-      return (r.data ?? []) as T;
-    };
-    // 日本時間の前の日の 0 時から、指定の日の翌日 0 時まで（前の日の分もまとめて読む）
-    const from = new Date(`${prev}T00:00:00+09:00`).toISOString();
-    const to = new Date(Date.parse(`${date}T00:00:00+09:00`) + 24 * 3600_000).toISOString();
-
-    const [drivers, checks, reservations, leaves, duties, vehicles, nameLinks, overrides, sync, changes] = await Promise.all([
-      db.from('fd_ac_drivers').select('id,last_name,first_name,email,status,excluded').then(r => ok(r, 'drivers')),
-      db.from('fd_ac_checks').select('*').gte('measured_at', from).lt('measured_at', to).then(r => ok(r, 'checks')),
-      db.from('fd_ac_reservations').select('*').lt('starts_at', to).gt('ends_at', from).then(r => ok(r, 'reservations')),
-      db.from('fd_ac_leaves').select('id,work_date,raw_name,driver_id,kind,source,evidence,active').in('work_date', [prev, date]).eq('active', true).then(r => ok(r, 'leaves')),
-      db.from('fd_ac_duties').select('work_date,raw_name,evidence,active').in('work_date', [prev, date]).eq('active', true).then(r => ok(r, 'duties')),
-      db.from('fd_ac_vehicles').select('reg_no,model,base_user,funnavi_facility,daily_exempt').then(r => ok(r, 'vehicles')),
-      db.from('fd_ac_name_links').select('id,source,raw_name,driver_id,active').eq('active', true).then(r => ok(r, 'name_links')),
-      db.from('fd_ac_overrides').select('work_date,driver_id,category,reason').in('work_date', [prev, date]).then(r => ok(r, 'overrides')),
-      db.from('fd_ac_sync_status').select('*').then(r => ok(r, 'sync_status')),
-      db.from('fd_ac_driver_changes').select('*').is('acknowledged_at', null).order('detected_at', { ascending: false }).limit(200).then(r => ok(r, 'driver_changes')),
-    ]);
-
-    return json({ date, prev, drivers, checks, reservations, leaves, duties, vehicles, nameLinks, overrides, sync, changes }, 200, origin);
+    const [shared, cur, prevDay] = await Promise.all([fetchShared(db), fetchDay(db, date), fetchDay(db, prev)]);
+    return json({ shared, cur, prev: prevDay }, 200, origin);
   } catch (e) {
     console.error('[fsm-alcohol-day]', e);
     return json({ error: '読み込めませんでした' }, 500, origin);

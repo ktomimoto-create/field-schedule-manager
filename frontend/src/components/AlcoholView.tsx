@@ -1,15 +1,16 @@
 // アルコールチェック（日ごとの一覧・読むだけ）。FE動態（fe-dotai）の src/pages/AlcoholPage.tsx の日ごとの一覧を移したもの。
 // 判定は FE動態の judgeDay をそのまま使う（utils/alcohol/judge.ts）ので、同じ日の結果は FE動態と同じになる。
 // 材料は共有 Supabase の中継（fsm-alcohol-day）から読む。予定管理者・開発者だけが見られる。
-// 区分の修正・名前の紐付け・名簿の変更の確認・月ごとの表は、まだ FE動態で行う（読むだけの第 1 段）。
+// 区分の修正・名前の紐付け・予約の紐付け・メールの承認と送信・名簿の変更の確認・月ごとの表は、まだ FE動態で行う（読むだけの第 1 段）。
+// FE動態 origin/main 35bc392 の画面に合わせた（夜勤・スリーゼロ停止日・メールの状態・運転者に当たらない予約・手直しの履歴）。
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
+import { AlertTriangle, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Mail, MailCheck, MailWarning, MailX, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
 import DatePicker from './shared/DatePicker';
 import { Spinner } from './shared/Spinner';
 import { judgeDay } from '../utils/alcohol/judge';
 import { AC_CATEGORY_META, AC_DATA_SINCE, AC_FLAG_META, AC_SYNC_META, AC_SYNC_ORDER, isStale } from '../utils/alcohol/meta';
-import { fetchAcDay, type AcDayData } from '../utils/alcohol/fetchDay';
-import type { AcCell, AcRow } from '../utils/alcohol/types';
+import { fetchAcDays, prevDateOf, type AcDayData } from '../utils/alcohol/fetchDay';
+import type { AcCell, AcNoticeRecord, AcRow } from '../utils/alcohol/types';
 import './AlcoholView.css';
 
 const POLL_MS = 60_000;
@@ -45,10 +46,37 @@ function CellView({ cell, needs, late }: { cell: AcCell; needs: boolean; late: b
   if (cell.done && cell.confirmed) return <span className="alc-cell alc-cell-done" title="測定済み・確認済み"><Check size={16} aria-hidden />{hm(cell.at)}</span>;
   if (cell.done) return <span className="alc-cell alc-cell-unconfirmed" title="測定済み・スリーゼロで未確認"><span className="alc-cell-gap" aria-hidden />{hm(cell.at)}</span>;
   if (cell.warn) return <span className="alc-cell alc-cell-warn" title="時刻を過ぎても未測定"><AlertTriangle size={16} aria-hidden />未</span>;
-  // 対象の人の「未」は 19:00 を過ぎたら期限前でも赤。対象外の人は測らなくてよいので灰色のまま
+  // 対象の人の「未」は 20:00 を過ぎたら期限前でも赤。対象外の人は測らなくてよいので灰色のまま（FE動態と同じ）
   const red = needs && late;
-  return <span className={`alc-cell ${red ? 'alc-cell-warn' : 'alc-cell-todo'}`} title={red ? '19:00 を過ぎても未測定' : undefined}><span className="alc-cell-gap" aria-hidden />未</span>;
+  return <span className={`alc-cell ${red ? 'alc-cell-warn' : 'alc-cell-todo'}`} title={red ? '20:00 を過ぎても未測定' : undefined}><span className="alc-cell-gap" aria-hidden />未</span>;
 }
+
+/** 運転前・運転後の欄の横の、未測定のメール通知の状態（FE動態と同じ。送る・承認は FE動態で行う） */
+function NoticeMark({ notice }: { notice?: AcNoticeRecord }) {
+  if (!notice) return null;
+  const at = notice.sent_at ? hm(notice.sent_at) : '';
+  if (notice.status === 'sent') return <span className="alc-notice-mark alc-notice-sent" title={`未測定のメールを送りました（${at}）`}><MailCheck size={12} aria-label="メール送信済み" /></span>;
+  if (notice.status === 'skipped') return <span className="alc-notice-mark alc-notice-skipped" title={`メールは送らないことにしました${notice.decided_by_name ? `（${notice.decided_by_name}）` : ''}`}><MailX size={12} aria-label="メールは送らない" /></span>;
+  return <span className="alc-notice-mark alc-notice-pending" title={notice.status === 'pending' ? 'メールの送信待ち（FE動態の画面で送るか決めてください）' : 'メールを送っているところです'}><MailWarning size={12} aria-label="メール送信待ち" /></span>;
+}
+
+/** 一覧の予約の欄。日をまたぐ予約は日付付きで 2 行にする（FE動態と同じ） */
+function RsvTime({ from, to }: { from: string; to: string }) {
+  const a = new Date(from);
+  const b = new Date(to);
+  if (a.toDateString() === new Date(b.getTime() - 1).toDateString()) return <>{hm(from)}〜{hm(to)}</>;
+  const md = (t: Date) => `${t.getMonth() + 1}/${t.getDate()}`;
+  return <>{md(a)} {hm(from)}〜<br />{md(b)} {hm(to)}</>;
+}
+
+/** 予約の時間。日をまたぐ予約は日付も付ける（FE動態と同じ） */
+const span = (from: string, to: string) => {
+  const a = new Date(from);
+  const b = new Date(to);
+  const md = (t: Date) => `${t.getMonth() + 1}/${t.getDate()} `;
+  const crosses = a.toDateString() !== new Date(b.getTime() - 1).toDateString();
+  return crosses ? `${md(a)}${hm(from)}〜${md(b)}${hm(to)}` : `${hm(from)}〜${hm(to)}`;
+};
 
 interface Props {
   isSandbox: boolean;
@@ -56,7 +84,7 @@ interface Props {
 
 export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
   const [date, setDate] = useState(todayStr());
-  const [data, setData] = useState<AcDayData | null>(null);
+  const [data, setData] = useState<{ date: string; cur: AcDayData; prev: AcDayData } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -68,10 +96,10 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
   useEffect(() => {
     let cancelled = false;
     const run = () =>
-      fetchAcDay(date, isSandbox).then(
+      fetchAcDays(date, isSandbox).then(
         d => {
           if (cancelled) return;
-          setData(d);
+          setData({ date, ...d });
           setError(null);
           setNow(new Date());
           setLoading(false);
@@ -94,17 +122,26 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
     setReloadKey(k => k + 1);
   };
 
-  const shown = data && data.date === date ? data : null;
+  const shown = data && data.date === date ? data.cur : null;
+  const prevData = data && data.date === date ? data.prev : null;
   const result = useMemo(() => (shown ? judgeDay(shown, now) : null), [shown, now]);
-  // 前の日に測っていない人を、次の日の画面にも出す（FE動態と同じ）。中継は前の日の材料もまとめて返す
+  // 前の日に測っていない人を、次の日の画面にも出す（FE動態と同じ。前の日がスリーゼロ停止日なら出さない）
   const prevMissed = useMemo(() => {
-    if (!shown || shown.prevDate < AC_DATA_SINCE) return [];
-    return judgeDay({ ...shown, date: shown.prevDate }, now)
-      .rows.filter(r => (r.category === 'target' || r.category === 'half') && (!r.before.done || !r.after.done))
+    if (!prevData || prevData.date < AC_DATA_SINCE) return [];
+    const prev = judgeDay(prevData, now);
+    if (prev.outage) return [];
+    return prev.rows
+      .filter(r => (r.category === 'target' || r.category === 'half') && (!r.before.done || !r.after.done))
       .map(r => ({ id: r.driver.id, name: r.name, what: [!r.before.done && '運転前', !r.after.done && '運転後'].filter(Boolean).join('・') }));
-  }, [shown, now]);
+  }, [prevData, now]);
+  // 承認待ちのメール。承認までに測った人や、区分を直して対象外になった人は出さない（FE動態と同じ）
+  const pendingNotices = (shown?.notices ?? [])
+    .filter(n => n.status === 'pending')
+    .map(n => ({ n, row: result?.rows.find(r => r.driver.id === n.driver_id) }))
+    .filter(x => x.row && (x.row.category === 'target' || x.row.category === 'half') && !x.row[x.n.timing].done);
+  const noticeOf = (driverId: string, timing: 'before' | 'after') => shown?.notices?.find(n => n.driver_id === driverId && n.timing === timing);
   const today = todayStr();
-  const late = date < today || (date === today && now.getHours() >= 19);
+  const late = !result?.outage && (date < today || (date === today && now.getHours() >= 20));
   const active = result?.rows.filter(r => r.category === 'target' || r.category === 'half') ?? [];
   const excludedAll = result?.rows.filter(r => r.category === 'leave' || r.category === 'novehicle') ?? [];
   // 対象外なのにスリーゼロで測った人は、たたんだ欄に埋もれないよう一覧の先頭に出す
@@ -153,9 +190,9 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
             <span className={`alc-badge tone-${meta.tone}`} title={r.overridden ? '人が修正した区分' : undefined}>{meta.label}{r.overridden ? '＊' : ''}</span>
           </span>
           <span className="alc-vehicle" title={r.vehicles.join('、')}><WithNums text={r.vehicles.join('、')} /></span>
-          <span className="alc-num alc-center">{r.startsAt ? `${hm(r.startsAt)}〜${hm(r.endsAt)}` : ''}</span>
-          <span className="alc-center"><CellView cell={r.before} needs={needs} late={late} /></span>
-          <span className="alc-center"><CellView cell={r.after} needs={needs} late={late} /></span>
+          <span className="alc-num alc-center alc-rsv-time">{r.startsAt && r.endsAt ? <RsvTime from={r.startsAt} to={r.endsAt} /> : ''}</span>
+          <span className="alc-center alc-cell-wrap"><CellView cell={r.before} needs={needs} late={late} /><NoticeMark notice={noticeOf(r.driver.id, 'before')} /></span>
+          <span className="alc-center alc-cell-wrap"><CellView cell={r.after} needs={needs} late={late} /><NoticeMark notice={noticeOf(r.driver.id, 'after')} /></span>
           <span className="alc-flags">
             {r.flags.map(f => <span key={f} className={`alc-badge tone-${AC_FLAG_META[f].tone}`}>{AC_FLAG_META[f].label}</span>)}
           </span>
@@ -163,6 +200,14 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
         {expanded && (
           <ul className="alc-evidence">
             {r.evidence.length === 0 ? <li className="alc-muted">根拠になるデータはありません（予約・休暇・測定なし）</li> : r.evidence.map((e, i) => <li key={i}><WithNums text={e.text} /></li>)}
+            {(shown?.overrideLogs ?? []).filter(l => l.driver_id === r.driver.id).map(l => (
+              <li key={`log-${l.id}`} className="alc-log">
+                変更履歴 <span className="alc-num">{hm(l.changed_at)}</span> {l.changed_by_name || '不明'}:
+                {l.action === 'clear'
+                  ? ` 手直しを取り消し（${l.prev_category ? AC_CATEGORY_META[l.prev_category].label : ''} → 自動の判定）`
+                  : ` 区分を「${l.category ? AC_CATEGORY_META[l.category].label : ''}」に${l.prev_category ? `（前は「${AC_CATEGORY_META[l.prev_category].label}」）` : ''}\u3000理由: ${l.reason}`}
+              </li>
+            ))}
           </ul>
         )}
       </li>
@@ -183,7 +228,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
         </div>
       </div>
       <p className="alc-note">
-        区分の修正・名前の紐付け・月ごとの表は、いまは FE動態で行います（ここは読むだけ）。{isSandbox && 'お試しモードでは見本のデータを出しています。'}
+        区分の修正・名前や予約の紐付け・メールの送信・月ごとの表は、いまは FE動態で行います（ここは読むだけ）。{isSandbox && 'お試しモードでは見本のデータを出しています。'}
       </p>
 
       {error && (
@@ -216,14 +261,42 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
             })}
           </div>
 
-          {(prevMissed.length > 0 || result.unresolved.length > 0 || shown.changes.length > 0) && (
+          {result.outage && (
             <div className="alc-notices">
+              <div className="alc-notice">
+                <AlertTriangle size={16} aria-hidden />
+                <span>この日はスリーゼロが止まっていたため、判定していません（{result.outage.reason}）。期限切れの赤やメールも出しません。</span>
+              </div>
+            </div>
+          )}
+          {(prevMissed.length > 0 || result.unresolved.length > 0 || shown.changes.length > 0 || (result.orphans?.length ?? 0) > 0 || pendingNotices.length > 0) && (
+            <div className="alc-notices">
+              {pendingNotices.length > 0 && (
+                <div className="alc-notice alc-notice-bad">
+                  <Mail size={16} aria-hidden />
+                  <span>送信待ちのメールが <span className="alc-num">{pendingNotices.length}</span> 件あります（運転前も記録が無いので、送る前に確かめてください。送るかは FE動態で決めます）。</span>
+                  {pendingNotices.map(({ n, row }) => (
+                    <span key={`${n.driver_id}-${n.timing}`} className="alc-chip alc-chip-bad">{row?.name.split(' ')[0]}（{n.timing === 'before' ? '運転前' : '運転後'}）</span>
+                  ))}
+                </div>
+              )}
+              {(result.orphans?.length ?? 0) > 0 && (
+                <div className="alc-notice alc-notice-warn">
+                  <Car size={16} aria-hidden />
+                  <span>Fun-navi で予約しているが、スリーゼロの運転者に当たらない人の予約が <span className="alc-num">{result.orphans?.length}</span> 件あります（スリーゼロで測れていません。紐付けは FE動態で行います）。</span>
+                  {result.orphans?.map(o => (
+                    <span key={o.rsv_no} className="alc-chip" title={`${o.facility} ${span(o.starts_at, o.ends_at)}`}>
+                      「{o.purpose}」<span className="alc-num">{span(o.starts_at, o.ends_at)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
               {prevMissed.length > 0 && (
                 <div className="alc-notice alc-notice-bad">
                   <AlertTriangle size={16} aria-hidden />
-                  <span>前日（<span className="alc-num">{shown.prevDate.slice(5).replace('-', '/')}</span>）に測っていない人が <span className="alc-num">{prevMissed.length}</span> 人います。</span>
+                  <span>前日（<span className="alc-num">{prevDateOf(date).slice(5).replace('-', '/')}</span>）に測っていない人が <span className="alc-num">{prevMissed.length}</span> 人います。</span>
                   {prevMissed.map(p => (
-                    <button key={p.id} type="button" className="alc-chip alc-chip-bad" onClick={() => setDate(shown.prevDate)} title={`${p.what}が未測定。前日の一覧を開く`}>
+                    <button key={p.id} type="button" className="alc-chip alc-chip-bad" onClick={() => setDate(prevDateOf(date))} title={`${p.what}が未測定。前日の一覧を開く`}>
                       {p.name.split(' ')[0]}（{p.what}）
                     </button>
                   ))}

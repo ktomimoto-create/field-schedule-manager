@@ -1,4 +1,4 @@
-// FE動態（fe-dotai）の src/lib/alcohol/types.ts をそのまま移したもの（判定を FE動態と同じにするため、中身は変えない）。
+// FE動態（fe-dotai）の src/lib/alcohol/types.ts をそのまま移したもの（判定を FE動態と同じにするため、中身は変えない。origin/main 01d946b の版）。
 // アルコールチェック判定の型。取り込みテーブル（fd_ac_*）の行と、判定の結果。
 // node --test から読むので、ここは型だけにする（実行されるコードを置かない）。
 
@@ -10,6 +10,8 @@ export interface AcDriver {
   last_name: string
   first_name: string
   email: string
+  /** 通知メールの宛先。スリーゼロの綴りが違う人だけ入れる（空ならスリーゼロの email） */
+  notice_email?: string
   /** 'active' 以外は対象外。'missing' はスリーゼロの一覧から消えた */
   status: string
   /** true ならアルコールチェックの一覧に出さない（共通運転者アカウントなど） */
@@ -60,8 +62,46 @@ export interface AcLeave {
 export interface AcDuty {
   work_date: string
   raw_name: string
+  /** duty = 土日・祝日の対応者、night = 夜勤（「佐藤：夜間作業」）。無ければ duty */
+  kind?: 'duty' | 'night'
   evidence: string
   active: boolean
+}
+
+/** まだ測っていない人へのメール通知の記録（pending = 画面の承認待ち） */
+export interface AcNoticeRecord {
+  work_date: string
+  driver_id: string
+  timing: 'before' | 'after'
+  recipient: string
+  status: 'pending' | 'approved' | 'sending' | 'sent' | 'skipped'
+  sent_at: string
+  decided_by_name: string
+}
+
+/** 区分の手直しの変更履歴（2026-10-16） */
+export interface AcOverrideLog {
+  id: number
+  work_date: string
+  driver_id: string
+  action: 'set' | 'clear'
+  category: AcCategory | null
+  prev_category: AcCategory | null
+  reason: string
+  changed_by_name: string
+  changed_at: string
+}
+
+/** スリーゼロが止まっていて測定できなかった日。この日は判定しない（2026-10-23） */
+export interface AcOutage {
+  work_date: string
+  reason: string
+}
+
+/** 人が予約 1 件に紐付けた運転者（誰の予約か分からない予約用） */
+export interface AcRsvLink {
+  rsv_no: string
+  driver_id: string
 }
 
 export interface AcVehicle {
@@ -124,6 +164,8 @@ export interface AcCell {
   warn: boolean
   /** 表示している測定を、スリーゼロの管理側で確認済み */
   confirmed: boolean
+  /** 済んでいるべき時刻（ISO）。期限の無い人は null */
+  due?: string | null
 }
 
 export interface AcEvidence {
@@ -143,6 +185,8 @@ export interface AcRow {
   after: AcCell
   flags: AcFlag[]
   evidence: AcEvidence[]
+  /** 夜勤の日（運転後は翌朝 9:00 まで） */
+  night?: boolean
 }
 
 /** 運転者に割り当てられなかった表記。candidates は候補の運転者 id（同じ姓が複数いるとき） */
@@ -160,6 +204,8 @@ export interface AcDayInput {
   leaves: AcLeave[]
   /** 無い・空なら土日も平日と同じ決め方（予約・専用車）にする */
   duties?: AcDuty[]
+  rsvLinks?: AcRsvLink[]
+  outages?: AcOutage[]
   vehicles: AcVehicle[]
   nameLinks: AcNameLink[]
   overrides: AcOverride[]
@@ -168,4 +214,8 @@ export interface AcDayInput {
 export interface AcDayResult {
   rows: AcRow[]
   unresolved: AcUnresolved[]
+  /** Fun-navi の予約だが、利用目的の名前がスリーゼロの運転者に当たらないもの（スリーゼロで測れない人が運転している） */
+  orphans?: AcReservation[]
+  /** スリーゼロ停止日なら、その理由（判定しない） */
+  outage?: AcOutage | null
 }

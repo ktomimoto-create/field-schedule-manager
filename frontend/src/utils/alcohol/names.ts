@@ -1,4 +1,4 @@
-// FE動態（fe-dotai）の src/lib/alcohol/names.ts をそのまま移したもの（判定を FE動態と同じにするため、中身は変えない）。
+// FE動態（fe-dotai）の src/lib/alcohol/names.ts をそのまま移したもの（判定を FE動態と同じにするため、中身は変えない。origin/main 01d946b の版）。
 /* eslint-disable no-irregular-whitespace -- 文面と正規表現で全角スペースを使う（FE動態と同じ中身） */
 // 元データの名前の表記（姓だけ・氏名・異体字まじり）を、スリーゼロの運転者に割り当てる。副作用なし。
 // 同じ姓が 2 人以上いるときは自動で決めない（行動予定表の「伊藤」で別人を数えた前例があるため）。
@@ -36,6 +36,14 @@ export function resolveName(raw: string, source: AcSource, drivers: AcDriver[], 
   if (byFull.length === 1 && byFull[0]) return { kind: 'ok', driverId: byFull[0].id }
   const bySurname = alive.filter(d => normalizeName(d.last_name) === key)
   if (byFull.length === 0 && bySurname.length === 1 && bySurname[0]) return { kind: 'ok', driverId: bySurname[0].id }
+  // 姓と名の頭だけ（「杉本龍」= 杉本 龍哉）。1 人に決まるときだけ
+  if (byFull.length === 0 && bySurname.length === 0) {
+    const byPrefix = alive.filter(d => {
+      const last = normalizeName(d.last_name)
+      return last && key.startsWith(last) && key.length > last.length && normalizeName(d.first_name).startsWith(key.slice(last.length))
+    })
+    if (byPrefix.length === 1 && byPrefix[0]) return { kind: 'ok', driverId: byPrefix[0].id }
+  }
   const candidates = [...new Set([...byFull, ...bySurname].map(d => d.id))]
   return candidates.length > 1 ? { kind: 'ambiguous', candidates } : { kind: 'unknown' }
 }
@@ -46,26 +54,32 @@ export function findNamesInText(
   source: AcSource,
   drivers: AcDriver[],
   links: AcNameLink[],
-): { driverIds: string[]; unresolved: AcUnresolved[] } {
+): { driverIds: string[]; unresolved: AcUnresolved[]; others?: string[] } {
   const trimmed = text.trim()
   if (!trimmed) return { driverIds: [], unresolved: [] }
   // Fun-navi の利用目的は「E事業部施工班 佐藤使用」のように部署名と「使用」が付くので外してから分ける
   const tokens = trimmed
     .normalize('NFKC')
     .replace(/エンジニアリング事業部|コーポレート本部|E\s*事業部|事業部|施工班|障害班|班/g, ' ')
-    .split(/[\s　、,，・/／()（）［］[\]＋+&＆]+/)
+    .split(/[\s　、,，・/／()（）［］[\]＋+&＆：:]+/)
     .map(t => t.replace(/(使用|利用|さん|様|君|氏)$/, ''))
+    // 「予約：杉本龍」の「予約」のような見出しの語は外す
+    .filter(t => !/^(予約|使用者|利用者|運転者)$/.test(t))
     .filter(Boolean)
   const driverIds: string[] = []
   const unresolved: AcUnresolved[] = []
+  // 運転者に当たらなかった語（他部署の人の名前など）。予約を基本利用者に付けるかどうかの判断に使う
+  const others: string[] = []
   for (const t of tokens) {
     const r = resolveName(t, source, drivers, links)
     if (r.kind === 'ok') {
       if (!driverIds.includes(r.driverId)) driverIds.push(r.driverId)
     } else if (r.kind === 'ambiguous') {
       unresolved.push({ source, raw: t, candidates: r.candidates })
+    } else {
+      others.push(t)
     }
   }
   // 運転者が誰も見つからない文（他部署の予約・荷物運びなど）は未解決に出さない。画面のお知らせが増えすぎるため
-  return { driverIds, unresolved }
+  return others.length ? { driverIds, unresolved, others } : { driverIds, unresolved }
 }

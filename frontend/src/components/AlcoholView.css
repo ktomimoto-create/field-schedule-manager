@@ -163,8 +163,21 @@
   font-size: 0.85rem;
   color: var(--text-primary);
 }
+/* アイコンは左に固定し、文と名前の札はアイコンの右にそろえて並べる（狭い幅でアイコンだけが 1 行目に残らないように） */
+.alc-notice {
+  position: relative;
+  padding-left: 36px;
+}
 .alc-notice > svg {
-  flex-shrink: 0;
+  position: absolute;
+  left: 12px;
+  /* 1 行目の文の高さ（0.85rem × 1.5）の真ん中にそろえる */
+  top: calc(8px + (0.85rem * 1.5 - 16px) / 2);
+}
+/* 文は 1 行をまるごと使い、名前の札は次の行から並べる */
+.alc-notice > span:first-of-type {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 .alc-notice-warn {
   border-color: color-mix(in srgb, var(--warning) 50%, transparent);
@@ -386,4 +399,31 @@ button.alc-chip:hover {
   .alc-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* 予約の欄（日をまたぐ予約は 2 行） */
+.alc-rsv-time {
+  line-height: 1.3;
+  text-align: center;
+}
+/* 運転前・運転後の欄の横の、メール通知の状態アイコン */
+.alc-cell-wrap {
+  gap: 4px;
+}
+.alc-notice-mark {
+  display: inline-flex;
+  align-items: center;
+}
+.alc-notice-sent {
+  color: var(--accent);
+}
+.alc-notice-pending {
+  color: var(--warning);
+}
+.alc-notice-skipped {
+  color: var(--text-muted);
+}
+/* 手直しの変更履歴（開いたときだけ） */
+.alc-log {
+  color: var(--text-muted);
 }

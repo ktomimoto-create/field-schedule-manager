@@ -105,16 +105,102 @@ test('運転前: 予約が 12:00 より後に始まるなら、その開始時�
   assert.equal(row(judgeDay(input, new Date(at('14:05'))), 'fujii').before.warn, true)
 })
 
-test('運転後: 予約の終了を過ぎて未測定なら警告。翌日まで続く予約は 19:00 を夜の期限にする', () => {
+test('運転後: 予約の終了を過ぎて未測定なら警告。翌日まで続く予約は 20:00 を夜の期限にする', () => {
   const input = base({ reservations: [rsv('1', 'NV100100コンクリ', '08:00', '20:00', '藤井')] })
   input.reservations.push({ rsv_no: '2', facility: 'プレオプラス150タワーパーキング', starts_at: at('08:00'), ends_at: at('08:00', '2026-10-08'), purpose: '阿部', status: '先着確定' })
   const r1 = judgeDay(input, new Date(at('18:30')))
   assert.equal(row(r1, 'abe').after.warn, false)
   const r2 = judgeDay(input, new Date(at('19:30')))
-  assert.equal(row(r2, 'abe').after.warn, true)
+  assert.equal(row(r2, 'abe').after.warn, false)
   assert.equal(row(r2, 'fujii').after.warn, false)
-  const r3 = judgeDay(input, new Date(at('20:10')))
+  assert.equal(row(judgeDay(input, new Date(at('20:05'))), 'abe').after.warn, true)
+  // その日のうちに終わる予約（20:00 終わり）は 2 時間後の 22:00 まで
+  assert.equal(row(judgeDay(input, new Date(at('21:50'))), 'fujii').after.warn, false)
+  const r3 = judgeDay(input, new Date(at('22:10')))
   assert.equal(row(r3, 'fujii').after.warn, true)
+})
+
+test('夕方から翌朝までの予約（通勤）: 夕方は開始までに運転前、20:00 か開始の 2 時間後の遅い方までに運転後。翌朝は 12:00 までに運転前、予約の終わりの 2 時間後までに運転後', () => {
+  const evening = base({ reservations: [{ rsv_no: '1', facility: 'NV100100コンクリ', starts_at: at('18:30'), ends_at: at('07:30', '2026-10-08'), purpose: '藤井', status: '先着確定' }] })
+  assert.equal(row(judgeDay(evening, new Date(at('18:20'))), 'fujii').before.warn, false)
+  assert.equal(row(judgeDay(evening, new Date(at('18:40'))), 'fujii').before.warn, true)
+  assert.equal(row(judgeDay(evening, new Date(at('20:20'))), 'fujii').after.warn, false)
+  assert.equal(row(judgeDay(evening, new Date(at('20:40'))), 'fujii').after.warn, true)
+  const morning = { ...evening, date: '2026-10-08' }
+  // 翌朝 7:30 に終わるので、運転後はその 2 時間後の 9:30 まで
+  assert.equal(row(judgeDay(morning, new Date(at('09:20', '2026-10-08'))), 'fujii').after.warn, false)
+  assert.equal(row(judgeDay(morning, new Date(at('09:40', '2026-10-08'))), 'fujii').after.warn, true)
+  assert.equal(row(judgeDay(morning, new Date(at('11:50', '2026-10-08'))), 'fujii').before.warn, false)
+  assert.equal(row(judgeDay(morning, new Date(at('12:10', '2026-10-08'))), 'fujii').before.warn, true)
+})
+
+test('夜勤（行動予定表「藤井：夜間作業」）: 予約があっても運転前は 20:00、運転後は翌朝 9:00 まで。翌朝の測定は夜勤の日に数え、翌日には数えない', () => {
+  const NEXT = '2026-10-08'
+  const input = base({
+    reservations: [rsv('1', 'NV100100コンクリ', '07:30', '19:00', '藤井')],
+    duties: [{ work_date: DATE, raw_name: '藤井', kind: 'night', evidence: '行動予定表: 藤井：夜間作業', active: true }],
+    checks: [chk('c1', 'fujii', '19:10', 'before'), { ...chk('c2', 'fujii', '09:27', 'after'), measured_at: at('09:27', NEXT) }],
+  })
+  const noon = row(judgeDay({ ...input, checks: [] }, new Date(at('12:30'))), 'fujii')
+  assert.equal(noon.category, 'target')
+  assert.equal(noon.before.warn, false)
+  assert.equal(row(judgeDay({ ...input, checks: [] }, new Date(at('20:10'))), 'fujii').before.warn, true)
+  // 期限の 9:00 を過ぎても、12:00 までの運転後は夜勤の分として数える
+  const night = row(judgeDay(input, new Date(at('10:00', NEXT))), 'fujii')
+  assert.equal(night.before.done, true)
+  assert.equal(night.after.done, true)
+  assert.equal(night.night, true)
+  assert.equal(row(judgeDay({ ...input, checks: [input.checks[0]!] }, new Date(at('09:10', NEXT))), 'fujii').after.warn, true)
+  // 翌日の判定では、朝の運転後は前夜の夜勤の分なので数えない。翌日は明け休み（予約があっても休暇）
+  const next = row(judgeDay({ ...input, date: NEXT, reservations: [{ ...input.reservations[0]!, starts_at: at('07:30', NEXT), ends_at: at('19:00', NEXT) }] }, new Date(at('10:00', NEXT))), 'fujii')
+  assert.equal(next.after.done, false)
+  assert.deepEqual(next.flags, [])
+  assert.equal(next.category, 'leave')
+  assert.ok(next.evidence.some(e => e.text.includes('夜勤明け')))
+})
+
+test('利用目的の名前がスリーゼロに居ない人なら、基本利用者に付けず「当たらない予約」に出す。部署名だけなら基本利用者', () => {
+  const r = judgeDay(base({ reservations: [
+    rsv('1', 'プレオプラス150タワーパーキング', '09:30', '16:30', '管理部鎌田'),
+    rsv('2', 'NV100100コンクリ', '09:00', '17:00', 'E事業部障害班'),
+  ] }), new Date(at('10:00')))
+  assert.equal(row(r, 'sato').category, 'novehicle')
+  assert.deepEqual(r.orphans?.map(o => o.rsv_no), ['1'])
+  assert.equal(row(r, 'fujii').category, 'target')
+})
+
+test('人が予約に紐付けた運転者は、その予約の持ち主になり「当たらない予約」から外れる', () => {
+  const input = base({
+    reservations: [rsv('9', 'ハイエース1999', '16:00', '18:00', '協力会社表敬訪問 ロッカー輸送のため')],
+    rsvLinks: [{ rsv_no: '9', driver_id: 'hara' }],
+  })
+  const r = judgeDay(input, new Date(at('10:00')))
+  assert.equal(row(r, 'hara').category, 'target')
+  assert.deepEqual(r.orphans, [])
+  assert.deepEqual(judgeDay({ ...input, rsvLinks: [] }, new Date(at('10:00'))).orphans?.map(o => o.rsv_no), ['9'])
+})
+
+test('運転前が 2 回で運転後が無いとき、2 時間以上あとの 2 回目を運転後として数える', () => {
+  const input = base({
+    reservations: [rsv('1', 'NV100100コンクリ', '08:00', '17:00', '藤井')],
+    checks: [chk('c1', 'fujii', '08:10', 'before'), chk('c2', 'fujii', '18:52', 'before')],
+  })
+  const r = row(judgeDay(input, new Date(at('20:00'))), 'fujii')
+  assert.equal(r.before.at, at('08:10'))
+  assert.equal(r.after.done, true)
+  assert.equal(r.after.at, at('18:52'))
+  assert.ok(r.evidence.some(e => e.text.includes('運転後として数える')))
+  // 続けて 2 回測っただけ（2 時間未満）なら運転後にしない
+  const r2 = row(judgeDay({ ...input, checks: [chk('c1', 'fujii', '08:10', 'before'), chk('c2', 'fujii', '08:20', 'before')] }, new Date(at('20:00'))), 'fujii')
+  assert.equal(r2.after.done, false)
+})
+
+test('スリーゼロ停止日は、期限を過ぎても未測定（warn）にしない', () => {
+  const input = base({ reservations: [rsv('1', 'NV100100コンクリ', '08:00', '17:00', '藤井')], outages: [{ work_date: DATE, reason: 'スリーゼロ停止' }] })
+  const r = judgeDay(input, new Date(at('20:00')))
+  assert.equal(row(r, 'fujii').before.warn, false)
+  assert.equal(row(r, 'fujii').after.warn, false)
+  assert.equal(r.outage?.reason, 'スリーゼロ停止')
 })
 
 test('前日から続く予約でも、その日の運転前（12:00 まで）を求め、前日の測定は数えない', () => {
@@ -131,7 +217,7 @@ const dedicated = [
   { reg_no: '9495', model: 'EVERY', base_user: '阿部', funnavi_facility: '' },
 ]
 
-test('Fun-navi に無い車（専用車・自家用車）の基本利用者は、予約が無くても毎日の対象（12:00・19:00 が期限）', () => {
+test('Fun-navi に無い車（専用車・自家用車）の基本利用者は、予約が無くても毎日の対象（12:00・20:00 が期限）', () => {
   const r1 = judgeDay(base({ vehicles: dedicated }), new Date(at('11:30')))
   assert.equal(row(r1, 'abe').category, 'target')
   assert.deepEqual(row(r1, 'abe').vehicles, ['EVERY 9495'])
@@ -139,7 +225,7 @@ test('Fun-navi に無い車（専用車・自家用車）の基本利用者は�
   const r2 = judgeDay(base({ vehicles: dedicated }), new Date(at('12:05')))
   assert.equal(row(r2, 'abe').before.warn, true)
   assert.equal(row(r2, 'abe').after.warn, false)
-  const r3 = judgeDay(base({ vehicles: dedicated }), new Date(at('19:05')))
+  const r3 = judgeDay(base({ vehicles: dedicated }), new Date(at('20:05')))
   assert.equal(row(r3, 'abe').after.warn, true)
   // Fun-navi の車（150）の基本利用者は、予約が無ければ車なしのまま
   assert.equal(row(r2, 'sato').category, 'novehicle')
@@ -150,7 +236,7 @@ test('専用車でも休暇なら休暇', () => {
   assert.equal(row(r, 'abe').category, 'leave')
 })
 
-test('土日は行動予定表の対応者だけが対象。予約・専用車があっても対応者でなければ車なし', () => {
+test('土日は対応者か Fun-navi の予約がある人だけが対象。専用車だけの人や何も無い人は休暇', () => {
   const SAT = '2026-10-10'
   const input = base({
     date: SAT,
@@ -171,11 +257,19 @@ test('土日は行動予定表の対応者だけが対象。予約・専用車�
   assert.ok(row(r, 'hara').evidence.some(e => e.kind === 'duty' && e.text.includes('対応者')))
   // 対応者でも休暇なら休暇
   assert.equal(row(r, 'fujii').category, 'leave')
-  // 対応者でない人は予約・専用車があっても車なし
-  assert.equal(row(r, 'sato').category, 'novehicle')
-  assert.equal(row(r, 'abe').category, 'novehicle')
+  // 対応者でなくても Fun-navi の予約があれば対象（別の業務で使う）
+  assert.equal(row(r, 'sato').category, 'target')
+  // 専用車だけの人は休み（休暇）
+  assert.equal(row(r, 'abe').category, 'leave')
   // 運転者に当たらない語（ビル）は「誰か決められない名前」に出さない
   assert.deepEqual(r.unresolved, [])
+})
+
+test('祝日（2026-10-12 スポーツの日）も土日と同じく対応者だけが対象', () => {
+  const HOL = '2026-10-12'
+  const r = judgeDay(base({ date: HOL, vehicles: dedicated, duties: [{ work_date: HOL, raw_name: '原', evidence: '行動予定表: 原', active: true }] }), new Date(at('09:00', HOL)))
+  assert.equal(row(r, 'hara').category, 'target')
+  assert.equal(row(r, 'abe').category, 'leave')
 })
 
 test('土日でも対応者が取り込めていない日・平日は、予約・専用車で決める', () => {
@@ -287,4 +381,14 @@ test('並び順: 警告・印 → 未 → 済 → 対象外', () => {
     checks: [chk('c1', 'sato', '07:50', 'before'), chk('c2', 'sato', '19:10', 'after')],
   }), new Date(at('19:30')))
   assert.deepEqual(r.rows.map(x => x.driver.id), ['abe', 'fujii', 'sato', 'hara'])
+})
+
+test('予約の無い車でも、スリーゼロの測定で登録した車を車両の欄に出す（予約の車とは重ねない）', () => {
+  const r = judgeDay(base({
+    reservations: [rsv('1', 'プレオプラス150タワーパーキング', '08:00', '19:00', '佐藤')],
+    checks: [chk('c1', 'abe', '08:00', 'before', { vehicle_no: '品川483と100' }), chk('c2', 'sato', '08:10', 'before', { vehicle_no: '品川583す150' }), chk('c3', 'hara', '08:20', 'before', { vehicle_no: '品川999あ777' })],
+  }), new Date(at('09:00')))
+  assert.deepEqual(row(r, 'abe').vehicles, ['NV100100コンクリ'])
+  assert.deepEqual(row(r, 'sato').vehicles, ['プレオプラス150タワーパーキング'])
+  assert.deepEqual(row(r, 'hara').vehicles, ['品川999あ777'])
 })
