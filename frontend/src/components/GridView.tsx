@@ -2164,8 +2164,8 @@ export const GridView: React.FC<GridViewProps> = ({
               {blockMode && <th className="person-block-th" style={{ width: '132px' }}>対応者</th>}
               <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '42px', textAlign: 'center' }}>区分</th>
               <th style={{ width: '100px' }}>依頼番号</th>
-              <th style={{ width: '72px', textAlign: 'center' }}>タイプ</th>
-              <th style={{ width: '42px', textAlign: 'center' }}>BOX</th>
+              <th style={{ width: '80px', textAlign: 'center' }}>タイプ</th>
+              <th style={{ width: '56px', textAlign: 'center' }}>BOX</th>
               <th 
                 style={{ width: '65px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('unit_number')}
@@ -2186,9 +2186,9 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'property_name' ? 1 : 0.35, color: sortColumn === 'property_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '96px', textAlign: 'center' }}>種別</th>
+              <th style={{ width: '104px', textAlign: 'center' }}>種別</th>
               {/* 作業内容は広め（2026-12-21 上田さん「作業内容はワイド広くてもいい」） */}
-              <th style={{ width: '420px' }}>作業内容</th>
+              <th style={{ width: '404px' }}>作業内容</th>
               <th 
                 style={{ width: '68px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('target_time')}
