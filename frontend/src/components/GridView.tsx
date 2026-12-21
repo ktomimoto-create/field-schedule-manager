@@ -19,7 +19,8 @@ import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
-import { placeTone, placeToneTitle } from '../utils/placeTone';
+import { placeToneTitle } from '../utils/placeTone';
+import { usePlaceLabel } from '../utils/usePlaceLabel';
 import { orderPlaces } from '../utils/areaOrder';
 import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
 import { distanceM } from '../utils/feEvents';
@@ -433,8 +434,11 @@ export const GridView: React.FC<GridViewProps> = ({
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
   };
   // エリアのバッジ（カードと同じ、県ごとの色の丸・枠・薄い地。utils/placeTone.ts）。2026-12-21 上田さん「エリアはカードの時の色と合わせて」
-  const placeChipOf = (s: Pick<Schedule, 'prefecture' | 'area'>): React.ReactNode => {
-    const place = placeTone(s.prefecture || '', s.area || '');
+  // 県別・エリアが空の予定（大阪などの委託。住所からエリアを読むのが関東だけのため保存されていない）は、カードと同じく
+  // 物件マスタ・LRT の住所から出す（読むだけ。2026-12-21 上田さん「ALSOKの予定って依頼番号で引いてるのにエリア出てこないの？」）
+  const placeOf = usePlaceLabel(schedules);
+  const placeChipOf = (s: Schedule): React.ReactNode => {
+    const place = placeOf(s);
     if (!place) return null;
     return (
       <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
@@ -1036,7 +1040,7 @@ export const GridView: React.FC<GridViewProps> = ({
         const t = transportBadgeOf(s);
         if (t && !transports.has(t.key)) transports.set(t.key, t.node);
         // 札は画面に出る「県＋エリア」でまとめる（県別が空・「23」・読めない値でも、同じ港区なら 1 つ）
-        const tone = placeTone(s.prefecture || '', s.area || '');
+        const tone = placeOf(s);
         if (!tone) continue;
         const pk = `${tone.prefLabel}|${tone.areaLabel}`;
         const at = areaPos[areaKeyOf(s)] ?? null;

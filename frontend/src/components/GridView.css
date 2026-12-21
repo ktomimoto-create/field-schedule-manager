@@ -2225,11 +2225,16 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .grid-chip.wt-install { --chip: #818cf8; }
 .dark-theme .grid-chip.wt-periodic { --chip: #22d3ee; }
 .dark-theme .grid-chip.wt-survey { --chip: #facc15; }
-/* 区分（人の枠の名前の右）。FTS は藍、委託は灰 */
-.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
-.dark-theme .grid-chip.division-chip { --chip: #818cf8; }
+/* 区分（人の枠の名前の右）。FTS はターコイズのネオングリーン、委託は灰
+   （2026-12-21 上田さん「FTSはターコイズのネオングリーンがいいなあ」「紫ではなく」）。ダークでは淡く光らせる */
+.grid-chip.division-chip { --chip: #0d9f8c; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
+.dark-theme .grid-chip.division-chip {
+  --chip: #2ff5c8;
+  color: #2ff5c8;
+  box-shadow: 0 0 6px color-mix(in srgb, #2ff5c8 45%, transparent);
+}
 .grid-chip.division-chip.is-consign { --chip: #64748b; }
-.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; }
+.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; color: color-mix(in srgb, var(--chip) 70%, var(--text-primary)); box-shadow: none; }
 /* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
 .grid-place-chip {
   --place-color: var(--text-secondary);
