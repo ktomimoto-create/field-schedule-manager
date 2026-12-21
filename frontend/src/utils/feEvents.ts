@@ -260,6 +260,7 @@ export interface FePosition {
 }
 
 const SANDBOX_POS_KEY = 'field_app_sandbox_fe_positions';
+const SANDBOX_TRAIL_KEY = 'field_app_sandbox_fe_position_trail';
 /** 費用を抑える決まり（FE動態の TRACKING と同じ）: 50m 以上動いたか 5 分たったときだけ送る。精度 100m より悪い測位は捨てる */
 export const TRACKING = { minMoveM: 50, heartbeatMs: 5 * 60_000, maxAccuracyM: 100 } as const;
 
@@ -293,12 +294,45 @@ export const reportPosition = async (staffId: number, fix: PositionFix, sandbox:
   if (sandbox) {
     try {
       const all = JSON.parse(localStorage.getItem(SANDBOX_POS_KEY) || '{}') as Record<string, FePosition>;
-      all[String(staffId)] = { staff_id: staffId, lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m, recorded_at: new Date().toISOString() };
+      const row: FePosition = { staff_id: staffId, lat: fix.lat, lng: fix.lng, accuracy_m: fix.accuracy_m, recorded_at: new Date().toISOString() };
+      all[String(staffId)] = row;
       localStorage.setItem(SANDBOX_POS_KEY, JSON.stringify(all));
+      // 通った道用の履歴（本番の fe_positions の代わり）。1 人 500 点まで
+      const trail = JSON.parse(localStorage.getItem(SANDBOX_TRAIL_KEY) || '[]') as FePosition[];
+      const mine = trail.filter(r => r.staff_id === staffId);
+      const others = trail.filter(r => r.staff_id !== staffId);
+      localStorage.setItem(SANDBOX_TRAIL_KEY, JSON.stringify([...others, ...[...mine, row].slice(-500)]));
     } catch { /* noop */ }
     return;
   }
   if (positionRpcMissing) return;
   const { error } = await withTimeout(supabase.rpc('fe_report_position', { p_lat: fix.lat, p_lng: fix.lng, p_accuracy_m: fix.accuracy_m }), '位置の送信');
   if (error && (error.code === 'PGRST202' || error.code === '42883')) positionRpcMissing = true;
+};
+
+/**
+ * 1 人の 1 日の位置の履歴（fe_positions。通った道に使う）。古い順。
+ * 表がまだ無い・読めないときは空（通った道はボタンを押した地点だけで描く）。お試しモードは端末内の履歴
+ */
+export const listPositionTrail = async (staffId: number, date: string, sandbox: boolean): Promise<FePosition[]> => {
+  const from = new Date(`${date}T00:00:00+09:00`).toISOString();
+  const to = new Date(Date.parse(`${date}T00:00:00+09:00`) + 24 * 3600_000).toISOString();
+  if (sandbox) {
+    try {
+      const all = JSON.parse(localStorage.getItem(SANDBOX_TRAIL_KEY) || '[]') as FePosition[];
+      return all.filter(r => r.staff_id === staffId && r.recorded_at >= from && r.recorded_at < to).sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
+    } catch {
+      return [];
+    }
+  }
+  const { data, error } = await supabase
+    .from('fe_positions')
+    .select('staff_id, lat, lng, accuracy_m, recorded_at')
+    .eq('staff_id', staffId)
+    .gte('recorded_at', from)
+    .lt('recorded_at', to)
+    .order('recorded_at', { ascending: true })
+    .limit(2000);
+  if (error) return [];
+  return (data || []) as FePosition[];
 };
