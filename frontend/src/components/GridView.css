@@ -353,10 +353,7 @@
 
 .spreadsheet-table th {
   position: sticky;
-  /* 1px 上に上げて、表の枠線（拡大率 150% で 0.67px）のすき間から下の行の色が透けないようにする（2026-12-21 上田さん「ヘッダーの上が少し空いてる？」） */
-  top: -1px;
-  /* 線を重ねる表（border-collapse）では、固定した見出しの下線はスクロールについてこず、そこから行が透ける。見出しの中に線を描く */
-  box-shadow: inset 0 -2px 0 #64748b;
+  top: 0;
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-weight: 600;
@@ -391,6 +388,20 @@
 .dark-theme .spreadsheet-table td {
   border-right: 1px solid #334155;
   border-bottom: 1px solid #334155;
+}
+
+/* 表の線はセルごとに持たせる（隣と線を共有する border-collapse をやめる）。
+   線を共有する作りでは、固定した見出しの下線・縦線がスクロールについてこず、そのすき間から行の色が透けていた。
+   また見出しの位置がスクロールの前後で端数ずれる。各セルは右と下の線だけを持ち、上と左は持たない
+   （2026-12-21 上田さん「スクロールしたときにヘッダーがずれる」「縦の隙間もあるね」） */
+.grid-table-wrapper .spreadsheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.grid-table-wrapper .spreadsheet-table th,
+.grid-table-wrapper .spreadsheet-table td {
+  border-top: 0;
+  border-left: 0;
 }
 
 .spreadsheet-row {

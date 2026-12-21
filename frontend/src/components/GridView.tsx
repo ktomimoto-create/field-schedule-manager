@@ -20,6 +20,9 @@ import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
+import { orderPlaces } from '../utils/areaOrder';
+import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
+import { distanceM } from '../utils/feEvents';
 import { rowToneClass } from '../utils/rowTone';
 import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
 import { progressSegments } from '../utils/progressSegments';
@@ -646,6 +649,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
   const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  // エリアの区役所・市役所あたりの位置（人の枠の「回るエリア」を拠点から近い順に並べる）
+  const areaPos = useAreaPositions(sortedSchedules);
   // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
   const resultAudits = useResultAudits(sortedSchedules);
 
@@ -1023,8 +1028,11 @@ export const GridView: React.FC<GridViewProps> = ({
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
     // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
     const transports = new Map<string, React.ReactNode>();
-    // 回るエリア（予定の順に、同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
-    const places = new Map<string, React.ReactNode>();
+    // 回るエリア（同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
+    // 並びは拠点（東は本社・西は大阪支店）から近い順（utils/areaOrder.ts）
+    const placeItems = new Map<string, { key: string; node: React.ReactNode; prefLabel: string; dist: number | null }>();
+    const blockBranch = member ? resolveStaffBranch(member) : (viewSchedules[b.start]?.branch === 'osaka' ? 'osaka' : 'tokyo');
+    const basePos = planCtx.branchPos?.(blockBranch === 'osaka' ? 'osaka' : 'honsha') ?? null;
     // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
     const divisions = [...new Set(viewSchedules.slice(b.start, b.start + b.size).map(s => (s.division || '').trim()).filter(Boolean))];
     if (b.kind !== 'cancel') {
@@ -1032,11 +1040,12 @@ export const GridView: React.FC<GridViewProps> = ({
         if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
         const t = transportBadgeOf(s);
         if (t && !transports.has(t.key)) transports.set(t.key, t.node);
-        const pk = `${(s.prefecture || '').trim()}|${(s.area || '').trim()}`;
-        if (pk !== '|' && !places.has(pk)) {
-          const chip = placeChipOf(s);
-          if (chip) places.set(pk, chip);
-        }
+        const pk = areaKeyOf(s);
+        if (pk === '|' || placeItems.has(pk)) continue;
+        const at = areaPos[pk] ?? null;
+        const dist = basePos && at ? distanceM(basePos, at) : null;
+        const chip = placeChipOf(s);
+        if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: placeTone(s.prefecture || '', s.area || '')?.prefLabel || '', dist });
       }
     }
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
@@ -1098,9 +1107,9 @@ export const GridView: React.FC<GridViewProps> = ({
               {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
             </div>
           )}
-          {places.size > 0 && (
+          {placeItems.size > 0 && (
             <div className="person-block-places" aria-label="回るエリア">
-              {[...places.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+              {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
             </div>
           )}
           {overdue.length > 0 && (
