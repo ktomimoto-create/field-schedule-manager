@@ -11,8 +11,6 @@ interface Props {
   frame: RainFrame | null;
   onChangeAt: (at: number) => void;
   onFocusTyphoon: (id: string) => void;
-  /** 拡大しすぎると雨雲が消える地図（Google）か */
-  zoomNote: boolean;
 }
 
 const RANGE_MIN = RAIN_RANGE_MS / 60_000;
@@ -20,7 +18,7 @@ const PLAY_MS = 700;
 
 const hm = (ms: number) => new Date(ms).toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' });
 
-export const DmWeatherPanel: React.FC<Props> = ({ weather, frame, onChangeAt, onFocusTyphoon, zoomNote }) => {
+export const DmWeatherPanel: React.FC<Props> = ({ weather, frame, onChangeAt, onFocusTyphoon }) => {
   const [playing, setPlaying] = useState(false);
   const { frames, now, typhoons, error } = weather;
 
@@ -137,7 +135,7 @@ export const DmWeatherPanel: React.FC<Props> = ({ weather, frame, onChangeAt, on
 
       <div className="dm-weather-foot">
         <span className="dm-weather-note">
-          出典：気象庁ホームページ（雨雲・台風を地図に重ねて表示）{zoomNote && '。拡大しすぎると雨雲は消えます'}
+          出典：気象庁ホームページ（雨雲・台風を地図に重ねて表示）
         </span>
         <a href="https://www.jma.go.jp/bosai/warning/" target="_blank" rel="noopener noreferrer" title="気象庁の警報・注意報を開く">
           警報・注意報
