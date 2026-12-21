@@ -2070,7 +2070,8 @@ export const GridView: React.FC<GridViewProps> = ({
               <th style={{ width: '75px' }}>エリア</th>
               <th style={{ width: '92px', textAlign: 'center' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              <th style={{ width: '96px', textAlign: 'center' }}>結果</th>
+              {/* 「✓完了 10:33 シート」が 1 行に入る幅（ボタンだけで約 121px。名前が漢字 3 文字でも入るように 144px。2026-12-21 上田さん） */}
+              <th style={{ width: '144px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
