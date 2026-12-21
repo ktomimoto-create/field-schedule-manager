@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
-import { getShortName, canManageSchedules, isLrtSchedule } from '../types';
+import { getShortName, canManageSchedules, isLrtSchedule, cleanMetadata } from '../types';
 
 import { Calendar, Clock, MapPin, ChevronLeft, ChevronRight, GripVertical, ChevronUp, ChevronDown, Check, Columns3, ChartGantt } from 'lucide-react';
 import { ReportModal } from './ReportModal';
@@ -622,10 +622,11 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                             <p className="card-desc-text">{schedule.description || '※作業内容の記載なし'}</p>
                           </div>
 
-                          {(schedule.co_worker || schedule.notes) && (
+                          {/* 備考の拠点の印（[__branch:tokyo__] など）は出さない（2026-12-21 上田さん「[__branch:tokyo__] これって何？」） */}
+                          {(schedule.co_worker || cleanMetadata(schedule.notes)) && (
                             <div className="card-extra-row">
                               {schedule.co_worker && <span className="card-co-worker">同行: {schedule.co_worker}</span>}
-                              {schedule.notes && <span className="card-notes" title={schedule.notes}>備考: {schedule.notes}</span>}
+                              {cleanMetadata(schedule.notes) && <span className="card-notes" title={cleanMetadata(schedule.notes)}>備考: {cleanMetadata(schedule.notes)}</span>}
                             </div>
                           )}
                         </div>

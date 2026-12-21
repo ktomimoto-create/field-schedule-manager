@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { resolveStaffBranch, type Schedule, type Staff } from '../types';
+import { resolvePlace } from './addressResolver';
 import { jstHm } from './feEvents';
 
 /**
@@ -82,6 +83,21 @@ export const syncLrtDoneTimes = async (items: LrtExternalSchedule[], today: stri
   return out;
 };
 
+/**
+ * LRT の住所から県別・エリアを決める（表・カードのエリアに県ではなく市区町村を出すため。2026-12-21 上田さん「県、府じゃないでしょ（市区町村でしょ）」）。
+ * 政令市は区だけ（大阪市城東区 → 城東区）、関東は手入力の予定と同じ値（23・中央区T など）。県が抜けた住所は県を前に足して読む。
+ * 読めないときは今までどおり県だけ。
+ */
+const lrtPlaceOf = (item: Pick<LrtExternalSchedule, 'prefecture' | 'address'>): { prefecture: string | null; area: string | null } => {
+  const pref = (item.prefecture || '').trim();
+  const address = (item.address || '').trim();
+  if (!address) return { prefecture: item.prefecture, area: null };
+  const full = pref && !address.startsWith(pref) ? `${pref}${address}` : address;
+  const r = resolvePlace(full);
+  if (!r.area) return { prefecture: item.prefecture, area: null };
+  return { prefecture: r.prefecture || item.prefecture, area: r.area };
+};
+
 export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], doneTimes: Record<string, string> = {}): Schedule[] => {
   const staffByEmail = new Map<string, Staff>();
   for (const st of staff) {
@@ -98,6 +114,7 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], don
     const allDone = statuses.length > 0 && statuses.every(s => s === 'done');
     const allFixed = statuses.length > 0 && statuses.every(s => s === 'confirmed' || s === 'done');
     const taskLabel = item.tasks.map(t => t.label).join('・');
+    const place = lrtPlaceOf(item);
 
     result.push({
       id: `lrt:${item.projectId}:${item.date}:${member.id}`,
@@ -108,6 +125,7 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], don
         email: (item.email || '').toLowerCase().trim(),
         role: item.role,
         address: item.address,
+        prefecture: item.prefecture,
         tasks: item.tasks,
         coWorkers: item.coWorkers,
       },
@@ -123,8 +141,8 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], don
       target_time: null,
       date: item.date,
       staff_id: member.id,
-      area: null,
-      prefecture: item.prefecture,
+      area: place.area,
+      prefecture: place.prefecture,
       transport: null,
       co_worker: item.coWorkers.length > 0 ? item.coWorkers.join('、') : null,
       request_number: null,
