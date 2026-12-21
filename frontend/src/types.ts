@@ -579,9 +579,10 @@ export const compareValuesWithEmptyLast = (
  *   8. タイブレーク: ID昇順
  */
 export const compareSchedules = (a: Schedule, b: Schedule): number => {
-  // 1. キャンセルは最下部
-  const aCancelled = a.status === 'cancelled';
-  const bCancelled = b.status === 'cancelled';
+  // 1. キャンセルは最下部（予定がキャンセル、または結果がキャンセル。貼り付けなどで結果だけキャンセルになった行も下へ）
+  const isCancelled = (s: Schedule) => s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル';
+  const aCancelled = isCancelled(a);
+  const bCancelled = isCancelled(b);
   if (aCancelled !== bCancelled) {
     return aCancelled ? 1 : -1;
   }

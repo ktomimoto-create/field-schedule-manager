@@ -110,6 +110,16 @@ describe('予定の並び（compareSchedules）', () => {
     const rows = [row(1, { staff_id: 9, course: '3' }), row(2, { staff_id: 1, course: '10' }), row(3, { staff_id: 5, course: '1' })]
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([3, 1, 2])
   })
+
+  it('結果だけキャンセルの予定も、予定がキャンセルの予定と同じく一番下へ（2026-12-21 上田さん「キャンセルにしたら下に自動で行くのでは？」）', () => {
+    const rows = [
+      row(1, { staff_id: 9, course: '1' }),
+      row(2, { course: '1', result: 'キャンセル' }),
+      row(3, { staff_id: 5, course: '2' }),
+      row(4, { status: 'cancelled' }),
+    ]
+    expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([1, 3, 2, 4])
+  })
 })
 
 describe('getShortName（佐藤が 2 人）', () => {

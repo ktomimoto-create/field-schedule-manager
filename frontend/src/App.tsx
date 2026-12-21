@@ -38,7 +38,7 @@ import { NotificationToast } from './components/shared/NotificationToast';
 import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
 import { DayCloseMonth } from './components/month/DayCloseMonth';
-import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, type DayClose } from './utils/dayClose';
+import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
@@ -318,7 +318,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   }, [showUserMenu]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff');
 
-  // 予定完了確定（sql/day_close.sql）。確定した日・拠点の予定は、管理者以外は変更できない（DB のトリガーでも止める）。
+  // 予定完了確定（sql/day_close.sql）。確定した日・拠点の予定は、確定を取り消すまで誰も変更できない（管理者も同じ。DB のトリガーでも止める）。
   // 表がまだ無い（SQL を流す前）あいだは unavailable で、確定のボタンを出さない
   const [dayCloses, setDayCloses] = useState<DayClose[]>([]);
   const [dayCloseUnavailable, setDayCloseUnavailable] = useState(true);
@@ -342,14 +342,14 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       supabase.removeChannel(channel);
     };
   }, [refreshDayCloses, isSandboxMode, user]);
-  // 管理者以外が、確定した日・拠点の予定を変えようとしたら止める（知らせは 3 秒に 1 回まで。時刻はモジュールの変数に持つ）
+  // 確定した日・拠点の予定を変えようとしたら止める。管理者も、確定を取り消してからでないと変えられない
+  // （知らせは 3 秒に 1 回まで。時刻はモジュールの変数に持つ）
   const blockedByDayClose = (...items: (Pick<Schedule, 'date' | 'branch' | 'notes'> | null | undefined)[]): boolean => {
-    if (canManageSchedules(currentUserRole)) return false;
     if (!items.some(s => scheduleDayClose(dayCloses, s))) return false;
     const now = Date.now();
     if (now - dayCloseDeny.lastAt > 3000) {
       dayCloseDeny.lastAt = now;
-      alert(DAY_CLOSED_MESSAGE);
+      alert(canManageSchedules(currentUserRole) ? DAY_CLOSED_MESSAGE_ADMIN : DAY_CLOSED_MESSAGE);
     }
     return true;
   };
@@ -740,6 +740,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const handleAdminCheck = async (scheduleId: number | string, checked: boolean) => {
     if (String(scheduleId).startsWith('lrt:')) return; // LRT の予定は予定表の DB に無い
     const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
+    if (blockedByDayClose(schedules.find(s => s.id === idVal))) return;
     const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
     const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
     const by = metaName || matched?.name || user?.email || '管理者';
@@ -781,6 +782,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       .map(id => (typeof id === 'string' ? Number(id) : id))
       .filter(id => Number.isFinite(id));
     if (ids.length === 0) return;
+    if (blockedByDayClose(...ids.map(id => schedules.find(s => s.id === id)))) return;
     const metaName = user?.user_metadata?.full_name || user?.user_metadata?.name;
     const matched = staff.find(st => st.email?.toLowerCase().trim() === user?.email?.toLowerCase().trim());
     const by = metaName || matched?.name || user?.email || '管理者';
@@ -915,6 +917,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleTransferSchedules = async (dateStr: string) => {
+    if (blockedByDayClose({ date: dateStr, branch: currentBranch, notes: '' } as Pick<Schedule, 'date' | 'branch' | 'notes'>)) return;
     try {
       // 対象日付かつ現在の拠点に属する未移行予定を抽出
       const targetBranchSchedules = schedules.filter(
@@ -1864,10 +1867,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     handleOpenAddModal: viewerGuard(handleOpenAddModal),
     handleLockSchedule: viewerGuard(handleLockSchedule),
     handleSandboxImport: viewerGuard(handleSandboxImport),
-    // 閲覧者が予定を開くと、見るだけの詳細を出す。完了確定した日の予定も、管理者以外は見るだけ
+    // 閲覧者が予定を開くと、見るだけの詳細を出す。完了確定した日の予定も、確定を取り消すまでは誰でも見るだけ
     handleOpenEditModal: isViewer
       ? handleOpenDetailModal
-      : (s: Schedule) => (!canManageSchedules(currentUserRole) && scheduleDayClose(dayCloses, s) ? handleOpenDetailModal(s) : handleOpenEditModal(s)),
+      : (s: Schedule) => (scheduleDayClose(dayCloses, s) ? handleOpenDetailModal(s) : handleOpenEditModal(s)),
     openPasteImport: viewerGuard(() => setIsImportOpen(true)),
   };
 
@@ -2378,7 +2381,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onRecorded={() => void refreshFeEvents()}
                     onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
                     onReorder={ro.handleReorderSchedules}
-                    closedFor={canManageDay ? undefined : (s: Schedule) => !!scheduleDayClose(dayCloses, s)}
+                    closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
                     onOpenSchedules={() => {
                       // 今日の予定を表で開く（最初は自分の予定だけ）
                       setOpenedFromFe(true);
