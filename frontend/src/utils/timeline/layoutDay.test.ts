@@ -77,6 +77,29 @@ describe('完了した訪問は前に寄せる', () => {
     const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
     expect(order).toEqual([3, 2, 1])
   })
+  it('完了の時刻が入っている訪問は、カードをその時刻までにする（見込みの 60 分ではなく）', () => {
+    // 9:00 の出動から移動して 9:00+M に着き、10:10 に完了
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '10:10' }), visit(2)])
+    expect(placed.find(p => p.schedule.id === 1)).toMatchObject({ start: 540 + M, end: 610 })
+    // 次の訪問は、完了した時刻のあとに移動してから
+    expect(placed.find(p => p.schedule.id === 2)!.start).toBe(610 + M)
+  })
+
+  it('見込みより早く終わったときも、カードは完了の時刻まで（短くなる）', () => {
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '9:45' })])
+    expect(placed[0]).toMatchObject({ start: 540 + M, end: 585 })
+  })
+
+  it('時刻指定の訪問も、完了の時刻が入っていればその時刻まで', () => {
+    const { placed } = plan([visit(1, { result: '完了', target_time: '10:00', completed_at: '11:20' })])
+    expect(placed[0]).toMatchObject({ start: 600, end: 680 })
+  })
+
+  it('完了の時刻が置いた位置より前（記録の食い違い）なら、今までどおり見込みの長さ', () => {
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '9:00' })])
+    expect(placed[0]).toMatchObject({ start: 540 + M, end: 600 + M })
+  })
+
   it('時刻指定の訪問は完了していてもその時刻のまま', () => {
     const { placed } = plan([visit(1, { result: '完了', target_time: '14:00' }), visit(2)])
     expect(placed.find(p => p.schedule.id === 1)!.start).toBe(840)

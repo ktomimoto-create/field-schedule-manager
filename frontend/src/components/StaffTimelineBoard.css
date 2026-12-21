@@ -431,6 +431,16 @@
 .lane-card.stl-card {
   min-width: 136px;
 }
+/* 完了の時刻が入ったカードは、その時刻までの長さで見せる（最低の幅で伸ばさない。文字は「…」で切る。2026-12-21 上田さん） */
+.lane-card.stl-card.is-done {
+  min-width: 48px;
+  container-type: inline-size;
+}
+/* 細くなった完了のカードは、エリアの札を隠して号機を全部見せる（号機は省略しない） */
+@container (max-width: 124px) {
+  .stl-card.is-done .stl-card-top .lane-place-chip { display: none; }
+  .stl-card.is-done .stl-card-top .lane-unit { flex: 0 0 auto; }
+}
 .lane-card.stl-card .lane-time.is-set {
   padding: 0 3px;
 }

@@ -141,14 +141,21 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     return t;
   };
   const startOf = new Map<Schedule, number>();
+  // カードの長さ（分）。完了の時刻が入っている訪問は、置いた所から完了の時刻まで（2026-12-21 上田さん）
+  const durMin = new Map<Schedule, number>();
+  const durOf = (x: Schedule) => durMin.get(x) ?? workMinOf(x);
   const put = (x: Schedule, t: number) => {
     startOf.set(x, t);
-    blocks.push({ s: x, from: t, to: t + workMinOf(x), pos: posOf(x) });
+    blocks.push({ s: x, from: t, to: t + durOf(x), pos: posOf(x) });
   };
   const withSlot = g.items.map((x, idx) => ({ x, idx, slot: parseTimeSlot(x.target_time) }));
   const isAm = (sl: ReturnType<typeof parseTimeSlot>) => sl?.kind === 'band' && sl.from < LUNCH_FROM;
   // ① 時刻指定
-  withSlot.filter(w => w.slot?.kind === 'at').sort((a, b) => a.slot!.from - b.slot!.from).forEach(w => put(w.x, w.slot!.from));
+  withSlot.filter(w => w.slot?.kind === 'at').sort((a, b) => a.slot!.from - b.slot!.from).forEach(w => {
+    const doneAt = isDone(w.x) ? hmToMin(w.x.completed_at) : null;
+    if (doneAt != null && doneAt > w.slot!.from) durMin.set(w.x, doneAt - w.slot!.from);
+    put(w.x, w.slot!.from);
+  });
   // 昼休憩は 12:00〜13:00 を先に押さえる（その間に時刻指定の訪問が無いとき）。ほかの訪問は 12:00 をまたがず、昼の前か後に置く
   const fixedLunch: [number, number] | null =
     depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
@@ -158,7 +165,13 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
   const doneVisits = withSlot
     .filter(w => isDone(w.x) && w.slot?.kind !== 'at')
     .sort((a, b) => (hmToMin(a.x.completed_at) ?? -1) - (hmToMin(b.x.completed_at) ?? -1) || a.idx - b.idx);
-  for (const w of doneVisits) put(w.x, findSlot(w.x, posOf(w.x), Math.max(depart, w.slot?.kind === 'band' ? w.slot.from : -Infinity)));
+  for (const w of doneVisits) {
+    const t = findSlot(w.x, posOf(w.x), Math.max(depart, w.slot?.kind === 'band' ? w.slot.from : -Infinity));
+    const doneAt = hmToMin(w.x.completed_at);
+    // 置いた所より前の完了（記録の食い違い）は、今までどおり見込みの長さ
+    if (doneAt != null && doneAt > t) durMin.set(w.x, doneAt - t);
+    put(w.x, t);
+  }
   const notDone = (w: (typeof withSlot)[number]) => !isDone(w.x);
   // ② AM
   withSlot.filter(w => notDone(w) && isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
@@ -218,19 +231,19 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     for (let j = i; j < chrono.length; j++) {
       const c = chrono[j];
       if (c.slot?.kind === 'at') {
-        cursor = Math.max(cursor, c.start + workMinOf(c.x));
+        cursor = Math.max(cursor, c.start + durOf(c.x));
         pv = c;
         continue;
       }
       const lg = legBetween(pv, c.x);
       let cand = lg.kind === 'same' && pv ? pv.start : Math.max(cursor + lg.min, c.slot?.kind === 'band' ? c.slot.from : -Infinity);
       for (let guard = 0; guard < 10; guard++) {
-        const hit = fixedAt.find(f => f !== c && legBetween(f, c.x).kind !== 'same' && cand < f.start + workMinOf(f.x) && cand + workMinOf(c.x) + legBetween(c, f.x).min > f.start);
+        const hit = fixedAt.find(f => f !== c && legBetween(f, c.x).kind !== 'same' && cand < f.start + durOf(f.x) && cand + durOf(c.x) + legBetween(c, f.x).min > f.start);
         if (!hit) break;
-        cand = hit.start + workMinOf(hit.x) + legBetween(hit, c.x).min;
+        cand = hit.start + durOf(hit.x) + legBetween(hit, c.x).min;
       }
       c.start = cand;
-      cursor = Math.max(cursor, cand + workMinOf(c.x));
+      cursor = Math.max(cursor, cand + durOf(c.x));
       pv = c;
     }
     chrono.sort((x1, x2) => x1.start - x2.start || x1.idx - x2.idx);
@@ -257,8 +270,8 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
           compactFrom(i, prev, lunch[1] - mv);
         }
       }
-      if (w.start + workMinOf(w.x) > prevEnd) {
-        prevEnd = w.start + workMinOf(w.x);
+      if (w.start + durOf(w.x) > prevEnd) {
+        prevEnd = w.start + durOf(w.x);
         prev = w;
       }
     }
@@ -275,7 +288,9 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     const lg = legBetween(prevW, w.x);
     const sameAsPrev = lg.kind === 'same' && !!prevW;
     const start = w.start;
-    const end = start + workMinOf(w.x);
+    // 完了の時刻が入っている訪問は、昼休憩のあとへ寄せ直した場合も完了の時刻で終える
+    const doneAt = isDone(w.x) ? hmToMin(w.x.completed_at) : null;
+    const end = doneAt != null && doneAt > start ? doneAt : start + durOf(w.x);
     // 昼休憩をはさむ訪問: 前の訪問のあと移動 → 昼 → （余れば）待ち
     const lunchBetween = !!lunch && lunch[0] - lg.min >= prevEnd && lunch[1] <= start;
     // 12:00〜13:00 の昼の前に移動し終えられないとき: 昼のあとに移動（時刻指定の訪問へは昼の中で動いて間に合わせる）

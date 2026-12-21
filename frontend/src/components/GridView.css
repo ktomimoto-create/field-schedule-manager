@@ -688,9 +688,14 @@
   gap: 4px;
   max-width: 100%;
   font-size: 0.65rem;
+  line-height: 1.4;
   opacity: 0.8;
   white-space: nowrap;
 }
+/* 時刻（数字は等幅の BIZ UDゴシック）と、完了・NG にした人を同じ高さの中央で横に並べる */
+.btn-result-hm,
+.btn-result-by { display: inline-block; line-height: 1.4; }
+.btn-result-hm { font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif; font-variant-numeric: tabular-nums; }
 /* 完了・NG にした人（時刻の右）。名前は省かない */
 .btn-result-by { font-weight: 700; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }

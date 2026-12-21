@@ -2330,7 +2330,7 @@ export const GridView: React.FC<GridViewProps> = ({
                                 {liveStage === 'moving' ? <Navigation size={12} /> : <Wrench size={12} />}
                                 {STAGE_TEXT[liveStage]}
                               </span>
-                              {liveSince && <span className="btn-result-time">{liveSince}〜</span>}
+                              {liveSince && <span className="btn-result-time"><span className="btn-result-hm">{liveSince}</span>〜</span>}
                             </>
                           ) : (
                             <>
@@ -2341,7 +2341,7 @@ export const GridView: React.FC<GridViewProps> = ({
                               </span>
                               {isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
                                 <span className="btn-result-time" title={doneByTitle || undefined}>
-                                  {schedule.completed_at}
+                                  {schedule.completed_at && <span className="btn-result-hm">{schedule.completed_at}</span>}
                                   {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
                                 </span>
                               )}
@@ -2357,8 +2357,8 @@ export const GridView: React.FC<GridViewProps> = ({
                             liveSince && <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{liveSince}〜</span>
                           ) : (
                             isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
-                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }} title={doneByTitle || undefined}>
-                                {schedule.completed_at}
+                              <span className="btn-result-time" style={{ color: 'var(--text-muted)' }} title={doneByTitle || undefined}>
+                                {schedule.completed_at && <span className="btn-result-hm">{schedule.completed_at}</span>}
                                 {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
                               </span>
                             )
