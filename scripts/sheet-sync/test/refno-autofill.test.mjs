@@ -119,3 +119,12 @@ test('同じ同期で候補が 2 件届いたら入れない（画面の「要�
   await db.query(`insert into fc_requests (refno, unit_number, request_date) values ('12699990021','63418',$1), ('12699990022','63418',$1)`, [today])
   assert.equal((await refnoOf(db, id)).request_number, null)
 })
+
+test('引取りの予定は補わない（引取りの依頼番号は 2 始まりで、何か月も前の依頼のことが多く、同じ号機の障害の依頼番号が入ってしまうため。2026-12-21）', async () => {
+  const db = await dbWithAutofill()
+  await pauseTrigger(db)
+  const pickup = await addSched(db, { date: jst(-1), unit: '470001', work_type: '引取り' })
+  await addFc(db, '12699990901', '470001', jst(-10))
+  assert.equal(await fill(db, jst(-7), jst(3)), 0)
+  assert.equal((await refnoOf(db, pickup)).request_number, null)
+})
