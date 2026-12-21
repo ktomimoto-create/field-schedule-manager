@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
+import { formatDistance, nearestPeople } from '../utils/nearestPeople';
+import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
+import { useBranchBase } from '../utils/route';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
@@ -330,6 +333,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   }, [kindMenuOpen]);
   // 追従（今日だけ）: 位置が届くたびに、選んだ人（選んでいなければ一覧に出ている全員）が入るよう地図を動かす
   const [follow, setFollow] = useState(false);
+  // 拠点から近い FE（FE動態のピン留め一覧）。ピン留めの場所は会社の拠点（branchArea の 9 か所。DB は使わない）
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const [officeId, setOfficeId] = useState<BranchId | null>(null);
+  const [officePick, setOfficePick] = useState<{ id: BranchId; n: number } | null>(null);
+  const branchPos = useBranchBase();
 
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
@@ -390,8 +398,27 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         });
       }
     }
+    // 拠点のピン（拠点から近い FE を開いている間だけ）
+    if (placesOpen) {
+      for (const b of BRANCH_OFFICES) {
+        const ll = branchPos(b.id);
+        if (!ll) continue;
+        out.push({
+          id: `office-${b.id}`,
+          lat: ll.lat,
+          lng: ll.lng,
+          zIndex: b.id === officeId ? 950 : 900,
+          html: `<div class="dm-office${b.id === officeId ? ' is-selected' : ''}"><span class="dm-office-tag">${escapeHtml(b.name)}</span><span class="dm-office-arrow"></span></div>`,
+          tooltip: b.address,
+          onClick: () => {
+            setOfficeId(b.id);
+            setOfficePick(prev => ({ id: b.id, n: (prev?.n ?? 0) + 1 }));
+          },
+        });
+      }
+    }
     return out;
-  }, [shown, sitePos, selectedKey]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -482,6 +509,27 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     // followTargets は followKey と同じ中身なので、位置が変わったときだけ動かす
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [followKey]);
+
+  // 拠点を選ぶ: その拠点と、近い勤務中の 3 人が入るように地図を合わせる
+  const officeNearest = useMemo(() => {
+    const ll = officeId ? branchPos(officeId) : null;
+    return ll ? nearestPeople(ll, shown) : [];
+  }, [officeId, branchPos, shown]);
+  const selectOffice = (id: BranchId) => {
+    setOfficeId(id);
+    setPlacesOpen(true);
+    setOfficePick(prev => ({ id, n: (prev?.n ?? 0) + 1 }));
+  };
+  // 拠点を選んだとき（一覧からも地図のピンからも）に 1 回だけ地図を合わせる
+  useEffect(() => {
+    if (!officePick) return;
+    const ll = branchPos(officePick.id);
+    if (!ll) return;
+    const near = nearestPeople(ll, shown, 3).map(x => x.person.pos as LatLng);
+    mapRef.current?.fit([ll, ...near], 14);
+    // 選んだときだけ動かす（位置が届くたびには動かさない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officePick]);
 
   const focus = (p: Person) => {
     setSelectedKey(p.key);
@@ -743,6 +791,18 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             <button
               type="button"
               className="dm-tool"
+              aria-pressed={placesOpen}
+              onClick={() => setPlacesOpen(o => !o)}
+              title={placesOpen ? '拠点から近い FE を閉じる' : '拠点から近い FE（拠点を選ぶと、勤務中の人を近い順に出す）'}
+              aria-label="拠点から近い FE"
+            >
+              <Pin size={16} />
+            </button>
+          </span>
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
               aria-pressed={follow}
               disabled={today !== realToday}
               onClick={() => setFollow(f => !f)}
@@ -756,6 +816,49 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             </button>
           </span>
         </div>
+        {placesOpen && (
+          <section className="dm-places" aria-label="拠点から近い FE">
+            <div className="dm-places-head">
+              <Pin size={16} aria-hidden />
+              <span className="dm-places-title">拠点から近い FE</span>
+              <button type="button" className="dm-tool" onClick={() => setPlacesOpen(false)} title="閉じる" aria-label="閉じる">
+                <X size={16} />
+              </button>
+            </div>
+            <ul className="dm-places-list">
+              {BRANCH_OFFICES.map(b => {
+                const active = b.id === officeId;
+                const known = !!branchPos(b.id);
+                return (
+                  <li key={b.id} className={`dm-place${active ? ' is-active' : ''}`}>
+                    <button type="button" className="dm-place-main" onClick={() => selectOffice(b.id)} disabled={!known} aria-pressed={active} title={known ? `${b.address}\n地図でこの拠点を見る` : '拠点の位置を調べています'}>
+                      <Crosshair size={16} aria-hidden />
+                      <span className="dm-place-name">{b.name}</span>
+                    </button>
+                    {active && (
+                      <div className="dm-place-near">
+                        <div className="dm-place-near-title">近い順（直線距離・勤務中の人）</div>
+                        {officeNearest.length === 0 ? (
+                          <div className="dm-place-empty">勤務中で位置が分かる人がいません</div>
+                        ) : (
+                          officeNearest.map(({ person, m }) => {
+                            return (
+                              <button key={person.key} type="button" className="dm-place-fe" onClick={() => focus(person)} title={`${STATUS[person.status].label}・この人を地図で選ぶ`}>
+                                <StatusDot status={person.status} size={8} />
+                                <span className="dm-place-fe-name">{person.name}</span>
+                                <span className="dm-place-fe-dist">{formatDistance(m)}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {cardPerson && cardDay && (() => {
           const st = STATUS[cardPerson.status];
           const last = cardDay.lastEvent;
