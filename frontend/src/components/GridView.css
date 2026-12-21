@@ -1580,6 +1580,8 @@ tr:hover .cell-edit-modal-btn {
 /* 依頼番号の要入力の印（障害で依頼番号が空）。オレンジの点線の札 */
 .request-missing {
   display: inline-flex;
+  font-family: inherit;
+  cursor: pointer;
   align-items: center;
   height: 22px;
   box-sizing: border-box;
@@ -1594,6 +1596,7 @@ tr:hover .cell-edit-modal-btn {
   white-space: nowrap;
 }
 .dark-theme .request-missing { color: #fb923c; border-color: #fb923c; }
+.request-missing:hover { filter: brightness(1.12); background: color-mix(in srgb, #ea580c 18%, transparent); }
 /* 移動の列: 札は列の中央に置き、列の幅を越えない（2026-12-21 上田さん「移動のバッチが右の枠に触れてない？」） */
 .spreadsheet-table td.transport-cell { text-align: center; }
 .auto-transport { max-width: 100%; overflow: hidden; }
