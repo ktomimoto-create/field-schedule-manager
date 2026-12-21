@@ -43,7 +43,7 @@ import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
-import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcPropertyUrl, fcRequestUrl } from '../utils/fcLink';
@@ -146,7 +146,7 @@ export const GridView: React.FC<GridViewProps> = ({
   schedules,
   staff,
   onOpenAddModal,
-  onOpenEditModal,
+  onOpenEditModal: onOpenEditModalProp,
   onSave,
   currentUserRole,
   currentStaffId,
@@ -164,6 +164,9 @@ export const GridView: React.FC<GridViewProps> = ({
   onSetProgress,
   loadStatusHistory,
 }) => {
+  // 表で空に見せている欄（キャンセルの予定の対応者・同行者など）を、開いた画面で保存して消さないよう、元の予定を渡す
+  const onOpenEditModal = (sch: Schedule) =>
+    onOpenEditModalProp(schedules.find(x => String(x.id) === String(sch.id)) ?? sch);
   const [localDate, setLocalDate] = useState<string>(() => jstDate());
   const selectedDate = viewDate ?? localDate;
   const setSelectedDate = (d: string) => {
@@ -566,18 +569,10 @@ export const GridView: React.FC<GridViewProps> = ({
     return true;
   });
 
-  const cleansedSchedules = filteredSchedules.map(s => {
-    if (s.status === 'cancelled') {
-      return {
-        ...s,
-        division: '未定',
-        staff_id: null,
-        staff_name: '',
-        course: ''
-      };
-    }
-    return s;
-  });
+  // キャンセルの予定（予定・結果のどちらか）は、区分を未定にし、対応者・同行者・移動・コースを空で見せる（データは変えない）
+  const cleansedSchedules = filteredSchedules.map(s =>
+    isCancelledSchedule(s) ? { ...hideAssigneesIfCancelled(s), division: '未定' } : s
+  );
 
   const [sortColumn, setSortColumn] = useState<'default' | 'unit_number' | 'property_name' | 'target_time' | 'staff_name'>('default');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
