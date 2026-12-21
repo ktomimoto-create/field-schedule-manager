@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21i',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: '動態マップの「作業中の可能性」',
+        items: [
+          '訪問先の近く（150m 以内）に 15 分以上いるのに、FE画面で到着が押されていない人に、注意の三角と「◯◯の近くに◯分います。到着が押されていない（作業中の可能性）」を出します。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21h',
     date: '2026-12-21',
     sections: [
