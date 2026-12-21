@@ -487,10 +487,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     phoneLandingFor.current = roleReadyFor;
     if (isMobile && !canViewSchedules(currentUserRole)) setActiveTab('fe');
   }, [roleReadyFor, currentUserRole, isMobile]);
-  // スマホでは月間予定を出さない（人×日の大きな表で、携帯の幅では 1 日しか見えない。2026-12-21 上田さん）
-  useEffect(() => {
-    if (isMobile && activeTab === 'month') setActiveTab('action');
-  }, [isMobile, activeTab]);
+  // 月間予定は予定管理者・閲覧者ならスマホでも見られる（現地対応者はもともと見られない。2026-12-21 上田さん）
 
   useEffect(() => {
     // 現地対応者は「行動予定」と FE画面だけ（他のタブは出さない）
@@ -2029,7 +2026,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               >
                 <ListChecks size={18} />
               </button>
-              {canViewAll && !isMobile && (
+              {canViewAll && (
                 <button
                   className={`tab-btn tab-icon-only tab-month ${activeTab === 'month' ? 'active' : ''}`}
                   onClick={() => setActiveTab('month')}
