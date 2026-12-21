@@ -31,6 +31,7 @@ import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
+import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
@@ -616,6 +617,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
   // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
+  // 「要入力」（障害で依頼番号が空）から開く、FC の依頼の候補（RefnoPicker）
+  const [refnoPicker, setRefnoPicker] = useState<{ schedule: Schedule; rowIndex: number; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
 
@@ -784,6 +787,16 @@ export const GridView: React.FC<GridViewProps> = ({
     } finally {
       setDraft([]);
       committingRef.current = false;
+    }
+  };
+
+  // 候補から選んだ依頼番号を入れる。選ぶこと自体が確かめになるので、確認のポップは出さない（Ctrl+Z で戻せる）
+  const pickRequestNumber = async (sched: Schedule, refno: string) => {
+    const change = await changeFor(sched, { request_number: refno });
+    const saved = await saveChanges([change], 'after');
+    if (saved.length) {
+      setCellHistory(pushHistory(cellHistoryRef.current, { label: '依頼番号の選択', changes: saved }));
+      flash(`依頼番号 ${refno} を入れました。Ctrl+Z で戻せます`);
     }
   };
 
@@ -2059,7 +2072,23 @@ export const GridView: React.FC<GridViewProps> = ({
                           </a>
                         ) : schedule.work_type === '障害' && !rowCancelled && !isLrt && !(schedule.request_number || '').trim() ? (
                           // 障害で依頼番号が空なら「要入力」の印（シートの依頼番号が空のまま取り込まれた行など。2026-12-21 上田さん）
-                          <span className="request-missing" title="障害の予定に依頼番号が入っていません。ダブルクリックで入力できます">要入力</span>
+                          <button
+                            type="button"
+                            className="request-missing"
+                            title="障害の予定に依頼番号が入っていません。押すと FC の依頼から候補を選べます"
+                            aria-haspopup="menu"
+                            onMouseDown={e => e.stopPropagation()}
+                            onDoubleClick={e => e.stopPropagation()}
+                            onClick={e => {
+                              e.stopPropagation();
+                              // 完了確定した日は開かずに知らせる（確定を取り消してから直す）
+                              if (dayLocked) { warnDayLocked(); return; }
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setRefnoPicker({ schedule, rowIndex, at: { x: r.left, y: r.bottom + 4 } });
+                            }}
+                          >
+                            要入力
+                          </button>
                         ) : (
                           schedule.request_number
                         );
@@ -2427,6 +2456,16 @@ export const GridView: React.FC<GridViewProps> = ({
             if (saved && onAdminCheck && (choice === '完了' || choice === 'NG')) await onAdminCheck(target.id, true).catch(() => {});
           }}
           onClose={() => setResultMenu(null)}
+        />
+      )}
+
+      {refnoPicker && (
+        <RefnoPicker
+          at={refnoPicker.at}
+          schedule={refnoPicker.schedule}
+          onPick={refno => pickRequestNumber(refnoPicker.schedule, refno)}
+          onManual={() => startInlineEdit(refnoPicker.rowIndex, 1)}
+          onClose={() => setRefnoPicker(null)}
         />
       )}
 

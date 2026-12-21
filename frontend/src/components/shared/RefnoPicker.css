@@ -1,0 +1,137 @@
+/* 表の「要入力」から開く、依頼番号の候補 */
+.rp-panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  line-height: 1.5;
+}
+.rp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.rp-sub {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.rp-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+}
+.rp-empty,
+.rp-hint {
+  padding: 6px 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.rp-hint {
+  color: #c2410c;
+}
+.dark-theme .rp-hint {
+  color: #fb923c;
+}
+.rp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 4px;
+}
+.rp-option {
+  --c: var(--primary);
+  display: grid;
+  grid-template-columns: 96px 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+.rp-option:disabled {
+  cursor: default;
+}
+.rp-row.is-used .rp-option {
+  --c: var(--text-muted);
+  opacity: 0.55;
+}
+.rp-refno,
+.rp-date {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.rp-refno {
+  font-weight: 700;
+}
+.rp-date {
+  text-align: center;
+  color: var(--text-secondary);
+}
+.rp-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.rp-fc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+.rp-fc:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.rp-manual {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.rp-manual:hover:not(:disabled) {
+  filter: brightness(1.12);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
