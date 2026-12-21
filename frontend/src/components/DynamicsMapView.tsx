@@ -4,6 +4,7 @@ import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
+import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
 import { formatDistance, nearestPeople } from '../utils/nearestPeople';
 import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
 import { useBranchBase } from '../utils/route';
@@ -193,6 +194,43 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   }, [schedules, staff, feEvents, fePositions, today]);
 
   // 注意の一文（今日だけ）: 勤務中なのに位置が 15 分以上届いていない／最初の訪問の時刻を過ぎても勤務開始が押されていない
+  // 作業中の可能性（今日だけ。FE動態の fd_dwell）: 勤務中で位置が新しく、最新の位置がまだ到着していない訪問先の 150m 以内の人を候補にし、
+  // 候補の人だけその日の位置の履歴を読んで、15 分以上とどまっているかを見る（全員の履歴は読まない）
+  const dwellCands = useMemo(() => {
+    const out: { key: string; staffId: number; name: string; site: LatLng; pos: LatLng & { at: string } }[] = [];
+    if (!isToday) return out;
+    for (const p of people) {
+      const onShift = p.status !== 'off' && p.status !== 'done';
+      if (!onShift || !p.pos || !p.member || isPositionStale(onShift, p.pos, nowMs)) continue;
+      const notArrived = buildDayState(p.visits, p.events)
+        .visits.filter(v => v.stage === 'todo' || v.stage === 'moving')
+        .map(v => ({ name: v.schedule.property_name || v.schedule.work_type || '訪問先', site: sitePos[(v.schedule.unit_number || '').trim()] ?? null }));
+      const c = dwellCandidate(p.pos, notArrived);
+      if (c?.site) out.push({ key: p.key, staffId: p.member.id, name: c.name, site: c.site, pos: p.pos });
+    }
+    return out;
+  }, [people, isToday, sitePos, nowMs]);
+  const dwellKey = dwellCands.map(c => `${c.key}@${c.pos.at}@${c.name}`).join('|');
+  const [dwells, setDwells] = useState<Map<string, { name: string; minutes: number }>>(() => new Map());
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      dwellCands.map(async c => {
+        const rows = await listPositionTrail(c.staffId, today, isSandbox);
+        const pts = [...rows.map(r => ({ lat: r.lat, lng: r.lng, at: r.recorded_at })), c.pos].sort((a, b) => a.at.localeCompare(b.at));
+        const minutes = dwellMinutes(dwellSince(pts, c.site), c.pos.at);
+        return minutes == null ? null : ([c.key, { name: c.name, minutes }] as const);
+      })
+    ).then(list => {
+      if (!cancelled) setDwells(new Map(list.filter((x): x is NonNullable<typeof x> => x != null)));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // dwellKey に候補の人・最新の位置の時刻・訪問先をまとめている（位置が届くたびに読み直す）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dwellKey, today, isSandbox]);
+
   const alerts = useMemo(() => {
     const m = new Map<string, string>();
     if (!isToday) return m;
@@ -200,10 +238,12 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const onShift = p.status !== 'off' && p.status !== 'done';
       const visits = buildDayState(p.visits, p.events).visits;
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
+      const d = dwells.get(p.key);
       if (a) m.set(p.key, a);
+      else if (d) m.set(p.key, `「${d.name}」の近くに${d.minutes}分います。到着が押されていない（作業中の可能性）`);
     }
     return m;
-  }, [people, isToday, today, nowMs]);
+  }, [people, isToday, today, nowMs, dwells]);
 
   // いまの遅れ（今日だけ）: 向かっている訪問の間に合う時刻・作業中の訪問の終わりの時刻を何分過ぎたか
   const delays = useMemo(() => {
