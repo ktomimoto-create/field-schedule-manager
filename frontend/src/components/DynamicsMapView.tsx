@@ -14,6 +14,7 @@ import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/pr
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
+import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
@@ -152,9 +153,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       return map.get(key)!;
     };
     for (const s of todays) {
-      if (!s.staff_id && !s.staff_name) continue;
-      const member = staff.find(st => st.id === s.staff_id);
-      ensure(member, s.staff_name || '').visits.push(s);
+      // 名簿にいない担当名だけの予定（委託など）は、左の一覧に行が無いので地図にも出さない
+      const member = mapStaffOf(s, staff);
+      if (!member) continue;
+      ensure(member, member.name).visits.push(s);
     }
     for (const e of evToday) {
       const member = staff.find(st => st.id === e.staff_id);
