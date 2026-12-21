@@ -32,6 +32,7 @@ import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
+import { markCancelledCoWorkerChildren } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
@@ -121,7 +122,11 @@ function App() {
       })
       .catch(() => units.forEach(u => prefLookedUpUnits.current.delete(u)));
   }, [schedules]);
-  const displaySchedules = useMemo(() => fillPrefectureFromArea(schedules, prefByUnit), [schedules, prefByUnit]);
+  // 表示用: 都道府県を補い、親がキャンセルの同行者の子予定はキャンセル扱いにする（その人の行動予定・ガントに出さない）
+  const displaySchedules = useMemo(
+    () => markCancelledCoWorkerChildren(fillPrefectureFromArea(schedules, prefByUnit)),
+    [schedules, prefByUnit],
+  );
 
   const branchSchedules = useMemo(() => {
     return displaySchedules.filter(s => resolveScheduleBranch(s) === currentBranch);
@@ -1333,6 +1338,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       setLrtDetailSchedule(schedule);
       return;
     }
+    // 親がキャンセルの同行者の子予定は表示だけキャンセル扱いにしているので、保存で書かないよう元の状態に戻す
+    const stored = schedules.find(x => String(x.id) === String(schedule.id));
+    if (stored && stored.status !== schedule.status) schedule = { ...schedule, status: stored.status };
     setSelectedSchedule(schedule);
     setSelectedDate(schedule.date);
     setModalReadOnly(false);
