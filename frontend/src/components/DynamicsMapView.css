@@ -933,3 +933,147 @@
 .dm-board .staff-board-column:has(.dm-eye.is-off) .dm-head-extra > :not(.dm-eye) {
   opacity: 0.45;
 }
+
+/* 拠点から近い FE（FE動態のピン留め一覧）。地図の左上、操作ボタンの下に開く */
+.dm-places {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 76px);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+.dm-places-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--border-glass);
+}
+.dm-places-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+.dm-places-list {
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.dm-place-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.dm-place-main:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+}
+.dm-place-main:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dm-place.is-active .dm-place-main {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+}
+.dm-place-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-place-near {
+  padding: 4px 4px 8px 32px;
+}
+.dm-place-near-title,
+.dm-place-empty {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dm-place-fe {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 4.5em;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.dm-place-fe:hover {
+  background: var(--bg-tertiary);
+}
+.dm-place-fe-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-place-fe-dist {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 地図の上の拠点のピン（名札＋矢印。矢印の先が地点） */
+.dm-office {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.dm-office-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 8px;
+  border: 2px solid #475569;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dm-office-arrow {
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid #475569;
+}
+.dm-office.is-selected .dm-office-tag {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.dm-office.is-selected .dm-office-arrow {
+  border-top-color: var(--primary);
+}
