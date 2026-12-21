@@ -56,10 +56,11 @@ export const dayNoticesOf = (
     if (!isOfficeNotice(s) || s.status === 'cancelled') continue
     const desc = (s.description || '').trim() || '社内用務'
     const note = cleanMetadata(s.notes)
-    const time = timeOf(s)
-    // 担当の欄が時刻だけ（前の取り込みで「9:00」を人として読んだもの）は人がいない扱い
+    // 担当の欄が時刻だけ（前の取り込みで「9:00」を人として読んだもの）は人がいない扱い。時間が空ならその時刻を時間にする
     const rawStaff = (s.staff_name || '').trim()
-    const name = s.staff_id || (rawStaff && !TIME_ONLY.test(rawStaff)) ? nameOf(s) : ''
+    const staffIsTime = !s.staff_id && TIME_ONLY.test(rawStaff)
+    const time = timeOf(s) || (staffIsTime ? rawStaff.replace(/：/g, ':') : '')
+    const name = s.staff_id || (rawStaff && !staffIsTime) ? nameOf(s) : ''
     if (!name) {
       const detail = `${time}${note ? `（${note}）` : ''}`
       events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}` })
