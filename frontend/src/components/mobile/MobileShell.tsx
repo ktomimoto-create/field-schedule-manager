@@ -4,6 +4,7 @@ import {
   Ban,
   Bell,
   CalendarDays,
+  HardHat,
   FlaskConical,
   Check,
   ChevronDown,
@@ -29,6 +30,7 @@ import { isAddedSchedule } from '../../utils/addedSchedule'
 import { getHolidaySet } from '../../utils/holidays'
 import { addDays, addMonths, monthDays, nowHmJst, todayJst, weekdayJa, weekdayOf } from '../../utils/timeline/dates'
 import { useConfirm } from '../shared/useConfirm'
+import DatePicker from '../shared/DatePicker'
 import { resultConfirmOptions } from '../shared/resultConfirm'
 import {
   RUN_STATE_LABEL,
@@ -84,6 +86,8 @@ interface Props {
   onRefresh: () => void
   onLogout: () => void
   userName: string
+  /** ログインした人の写真（ヘッダーのアカウントと同じ） */
+  userAvatar?: string
   /** お試しモード（本番の DB に書かない）中か */
   sandbox: boolean
   onToggleSandbox: () => void
@@ -92,6 +96,8 @@ interface Props {
   /** 現地対応者の FE画面（App で作ったものを入れる） */
   feView: ReactNode
 }
+
+const AS_FIELD_KEY = 'fsm_m_as_field'
 
 type MgrTab = 'today' | 'month' | 'map' | 'noti'
 type FeTab = 'mine' | 'later' | 'everyone'
@@ -119,10 +125,11 @@ const STATE_ICON: Partial<Record<RunState, ReactNode>> = {
   cancel: <Ban size={12} strokeWidth={2.4} />,
 }
 
-function Avatar({ name, staff, size = 34 }: { name: string; staff?: Staff; size?: number }) {
+function Avatar({ name, staff, src, size = 34 }: { name: string; staff?: Staff; src?: string; size?: number }) {
   const [broken, setBroken] = useState(false)
-  if (staff?.avatar_url && !broken) {
-    return <img className="m-avatar" src={staff.avatar_url} alt="" width={size} height={size} onError={() => setBroken(true)} />
+  const url = src || staff?.avatar_url
+  if (url && !broken) {
+    return <img className="m-avatar" src={url} alt="" width={size} height={size} onError={() => setBroken(true)} />
   }
   return (
     <span className="m-avatar" style={{ width: size, height: size, background: avatarColor(name), fontSize: size * 0.4 }}>
@@ -324,9 +331,27 @@ export function MobileShell(props: Props) {
   const {
     role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, currentStaffId,
     notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenSchedule, closedFor,
-    onRefresh, onLogout, userName, sandbox, onToggleSandbox, mapView, feView,
+    onRefresh, onLogout, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
   } = props
-  const isWorker = role === 'staff'
+  // 予定管理者・開発者でも、自分のスタッフの行があれば現地対応者の画面（FE画面）で使える（この端末に残す）
+  const canActAsField = role !== 'staff' && role !== 'viewer' && currentStaffId != null
+  const [asField, setAsField] = useState(() => {
+    try {
+      return localStorage.getItem(AS_FIELD_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleAsField = () => {
+    const next = !asField
+    setAsField(next)
+    try {
+      localStorage.setItem(AS_FIELD_KEY, next ? '1' : '0')
+    } catch {
+      // 保存できなくても画面は切り替える
+    }
+  }
+  const isWorker = role === 'staff' || (canActAsField && asField)
   // 確認のポップ（ConfirmDialog）は body の直下に出るので、スマホの画面の間は body に印を付けてガラスの見た目にする
   useEffect(() => {
     document.body.classList.add('is-m-shell')
@@ -405,7 +430,7 @@ export function MobileShell(props: Props) {
 
   const moreBtn = (
     <button type="button" className="m-gbtn m-glass" title="その他" onClick={() => setMenuOpen('more')}>
-      <Avatar name={userName || '？'} size={30} />
+      <Avatar name={userName || '？'} src={userAvatar} size={30} />
     </button>
   )
   const moreMenu = (
@@ -416,6 +441,9 @@ export function MobileShell(props: Props) {
       items={[
         { key: 'name', label: userName || 'ログイン中', icon: <span /> },
         { key: 'refresh', label: 'データを更新', icon: <RefreshCw size={16} />, onPick: onRefresh },
+        ...(canActAsField
+          ? [{ key: 'asField', label: asField ? '予定管理の画面に戻る' : '現地対応者の画面にする', icon: <HardHat size={16} />, onPick: toggleAsField }]
+          : []),
         { key: 'sandbox', label: sandbox ? 'お試しモードを終える' : 'お試しモードを始める', icon: <FlaskConical size={16} />, onPick: onToggleSandbox },
         { key: 'logout', label: 'ログアウト', icon: <LogOut size={16} />, onPick: onLogout },
       ]}
@@ -683,9 +711,14 @@ export function MobileShell(props: Props) {
               <button type="button" className="m-gbtn m-glass" title="前の日" onClick={() => onDateChange(addDays(date, -1))}>
                 <ChevronLeft size={19} />
               </button>
-              <button type="button" className="m-date-mid" title="今日に戻る" onClick={() => onDateChange(today)}>
-                {dateLabel}
-              </button>
+              <DatePicker
+                value={date}
+                onChange={v => v && onDateChange(v)}
+                noClear
+                title="日付を選ぶ"
+                triggerClassName="m-date-mid"
+                trigger={dateLabel}
+              />
               <button type="button" className="m-gbtn m-glass" title="次の日" onClick={() => onDateChange(addDays(date, 1))}>
                 <ChevronRight size={19} />
               </button>
