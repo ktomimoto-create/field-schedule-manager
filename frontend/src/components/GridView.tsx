@@ -1683,6 +1683,8 @@ export const GridView: React.FC<GridViewProps> = ({
   const formatJapaneseDate = (dateStr: string) => {
     const d = new Date(dateStr);
     const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+    // スマホは年を省いて 1 行に収める（「2026年 12月21 日(月)」が 3 行に折れていた。2026-12-21 上田さん）
+    if (isPhone) return `${d.getMonth() + 1}/${d.getDate()}（${weekDays[d.getDay()]}）`;
     return `${d.getFullYear()}年 ${d.getMonth() + 1}月${d.getDate()}日 (${weekDays[d.getDay()]})`;
   };
 

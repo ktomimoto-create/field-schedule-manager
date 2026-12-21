@@ -76,3 +76,16 @@
   width: 40px;
   height: 32px;
 }
+
+/* スマホでは、アイコンだけの切り替え（自分の予定・カード・表）を指で押せる大きさにする（2026-12-21 上田さん。36×28px だった） */
+@media (max-width: 767px) {
+  .view-tabs.is-switch .view-tab {
+    width: 44px;
+    height: 40px;
+  }
+  /* 作業者のヘッダーの FE画面／行動予定（40×32px だった） */
+  .header-switch .view-tabs.is-switch .view-tab {
+    width: 48px;
+    height: 40px;
+  }
+}
