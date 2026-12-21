@@ -1611,7 +1611,6 @@ tr:hover .cell-edit-modal-btn {
   cursor: default;
 }
 
-.day-close-chip {
 /* ── セルの変更（貼り付け・セルの中での書き換え） ── */
 /* まだ保存していないセル（セルを出るときに確認のポップを出す） */
 .spreadsheet-table td.cell-draft {
@@ -1696,8 +1695,8 @@ tr:hover .cell-edit-modal-btn {
   font-size: 0.8rem;
 }
 
-/* 対応者・同行者の名前バッジ: 顔写真と名前を 1 つの丸いバッジに（左端の色の線なし・2026-12-18） */
-.name-badge {
+/* 予定完了確定の札（確定済みの日・拠点） */
+.day-close-chip {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -1759,9 +1758,17 @@ tr:hover .cell-edit-modal-btn {
   color: #c2410c;
   line-height: 1.6;
 }
+
+/* 対応者・同行者の名前バッジ: 顔写真と名前を 1 つの丸いバッジに（左端の色の線なし・2026-12-18）。
+   顔写真と名前は縦の中央にそろえ、間を 8px あける（2026-12-21 上田さん「アイコンと名前が近すぎる」） */
+.name-badge {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
   height: 26px;
   box-sizing: border-box;
-  padding: 0 10px 0 2px;
+  padding: 0 10px 0 3px;
   border-radius: 999px;
   border: 1px solid var(--border-glass);
   background: var(--bg-tertiary);
@@ -1787,7 +1794,11 @@ tr:hover .cell-edit-modal-btn {
   font-size: 11px;
   font-weight: 700;
 }
-.name-badge-text { white-space: nowrap; }
+.name-badge-text {
+  display: block;
+  line-height: 1;
+  white-space: nowrap;
+}
 
 /* 依頼番号: 押すと FC の依頼の画面を開く（社内ネットのみ）。数字は等幅版の書体 */
 .fc-request-link {
