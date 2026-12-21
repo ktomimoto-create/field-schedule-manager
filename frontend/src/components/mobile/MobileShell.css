@@ -180,10 +180,14 @@
   mask-image: linear-gradient(180deg, #000 55%, transparent);
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
   opacity: 0;
-  transition: opacity 0.2s;
+  /* iPhone は透明でもぼかし（backdrop-filter）を描いてしまい、流していないのに上がぼやけて見えたので、
+     流したときだけ描く */
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0.2s;
 }
 .m-page.is-scrolled .m-edge {
   opacity: 1;
+  visibility: visible;
 }
 
 .m-lt {
@@ -201,6 +205,9 @@
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 2px;
+}
+.m-lt-gap {
+  height: 16px;
 }
 .m-lt-sub.is-center {
   justify-content: center;

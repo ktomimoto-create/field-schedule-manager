@@ -885,12 +885,15 @@ export function MobileShell(props: Props) {
       {mgrTab === 'noti' && (
         <Page title="通知" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
           <h1 className="m-lt">通知</h1>
-          <div className="m-lt-sub">
-            {unread > 0 ? <><span className="num">{unread}</span> 件の未読</> : '新しい通知はありません'}
-            {unread > 0 && (
+          {/* 未読があるときだけ件数と「すべて既読にする」を出す（無いときは下の「通知はまだありません」と重なるので出さない） */}
+          {unread > 0 ? (
+            <div className="m-lt-sub">
+              <span className="num">{unread}</span> 件の未読
               <button type="button" className="m-link" onClick={onMarkAllRead}>すべて既読にする</button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="m-lt-gap" />
+          )}
           <div className="m-group">
             {notifications.map(n => (
               <div key={n.id} className="m-cell m-noti is-tap" role="button" tabIndex={0} onClick={() => openNotice(n)}>
