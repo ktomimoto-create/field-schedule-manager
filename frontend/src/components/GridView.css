@@ -1930,31 +1930,55 @@ tr:hover .cell-edit-modal-btn {
   align-items: center;
   gap: 6px;
 }
-.person-block-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--text-secondary, #64748b) 18%, transparent);
-  overflow: hidden;
-}
-.person-block-bar i {
-  display: block;
-  height: 100%;
-  background: #16a34a;
-  border-radius: 3px;
-}
+/* 残りの件数（動態マップの「残り」と同じ見た目。数字だけ太く大きく） */
 .person-block-left,
 .person-block-sub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.person-block-left.is-done { color: #16a34a; font-weight: 700; }
+.person-block-left.is-done { color: var(--text-muted); font-weight: 700; }
 .person-block-num {
   font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
   font-variant-numeric: tabular-nums;
-  margin-left: 2px;
 }
+.person-block-left .person-block-num {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+/* その人の全体事項（帰社後面談・今井モータース 15:00 など）。バーの下に、上の帯の全体事項と同じ黄色系で出す */
+.person-block-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person-block-notice {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.person-block-notice-icon { flex: none; margin-top: 3px; color: #d97706; }
+.person-block-notice-text { min-width: 0; overflow-wrap: anywhere; }
+.dark-theme .person-block-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .person-block-notice-icon { color: #fbbf24; }
 /* 枠の切れ目（人の最後の行）の線を太く */
 .spreadsheet-row.person-block-end > td {
   border-bottom: 2px solid #94a3b8;

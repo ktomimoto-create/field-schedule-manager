@@ -79,3 +79,38 @@ export const dayNoticesOf = (
   })
   return [...tasks, ...events]
 }
+
+/** 人の付いた全体事項を、表の人の枠と結び付けるときの鍵（表の人ごとの枠と同じ決め方: 担当の ID → 担当の名前） */
+export const noticePersonKey = (s: Pick<Schedule, 'staff_id' | 'staff_name'>): string =>
+  s.staff_id !== null && s.staff_id !== undefined ? `id:${s.staff_id}` : `name:${(s.staff_name || '').trim()}`
+
+export interface PersonNotice {
+  key: string
+  /** 「帰社後面談」「今井モータース」 */
+  title: string
+  /** 時刻・場所（「 15:00」「（本社）」） */
+  extra: string
+}
+
+/**
+ * 人の付いた全体事項を、表の人の枠（進み具合のバーの下）に出す分として、その人ごとに分ける
+ * （2026-12-21 上田さん「その人の備考や全体事項はバーの下に」「上にも残して」）。
+ * 上の帯には今までどおり全部出すので、ここでは枠に出す分だけを返す。
+ * - 人の用務で、その人の枠が表にあるもの → 人の枠へ
+ * - 枠の無い人の用務と、全員の行事 → 返さない（上の帯にだけ出る）
+ * placed: 表にある人の枠の鍵（noticePersonKey と同じ形）
+ */
+export const noticesByPerson = (notices: DayNotice[], placed: Set<string>): Map<string, PersonNotice[]> => {
+  const byPerson = new Map<string, PersonNotice[]>()
+  for (const n of notices) {
+    if (n.kind !== 'task') continue
+    for (const p of n.people) {
+      const key = noticePersonKey(p.schedule)
+      if (!placed.has(key)) continue
+      const list = byPerson.get(key) ?? []
+      list.push({ key: `${n.key}-${p.schedule.id}`, title: n.title, extra: p.extra })
+      byPerson.set(key, list)
+    }
+  }
+  return byPerson
+}
