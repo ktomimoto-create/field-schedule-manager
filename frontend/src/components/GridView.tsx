@@ -37,7 +37,7 @@ import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
-import { fcRequestUrl } from '../utils/fcLink';
+import { fcPropertyUrl, fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
@@ -2238,7 +2238,26 @@ export const GridView: React.FC<GridViewProps> = ({
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1 }}>
-                          {isLrt && <span className="lrt-badge">LRT</span>}{schedule.property_name}
+                          {isLrt && <span className="lrt-badge">LRT</span>}
+                          {(() => {
+                            // 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん）
+                            const url = !isLrt ? fcPropertyUrl(schedule.unit_number) : null;
+                            return url && schedule.property_name ? (
+                              <a
+                                className="fc-property-link"
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`FC でこの物件（号機 ${schedule.unit_number}）を開く（社内ネットのみ）`}
+                                onMouseDown={e => e.stopPropagation()}
+                                onDoubleClick={e => e.stopPropagation()}
+                              >
+                                {schedule.property_name}
+                              </a>
+                            ) : (
+                              schedule.property_name
+                            );
+                          })()}
                           <AddedBadge schedule={schedule} />
                           {isLocked && (
                             <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>

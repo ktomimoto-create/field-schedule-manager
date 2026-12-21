@@ -1857,6 +1857,18 @@ tr:hover .cell-edit-modal-btn {
   color: #3b82f6;
   text-decoration-color: currentColor;
 }
+/* 物件名から FC の物件情報へ（依頼番号のリンクと同じ見た目。書体は本文のまま） */
+.fc-property-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(59, 130, 246, 0.35);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fc-property-link:hover {
+  color: #3b82f6;
+  text-decoration-color: currentColor;
+}
 
 /* 人ごとにまとめる表示（2026-12-21）: 左端の人の枠。対応者の列は隠す（行・列の番号は変えない） */
 .spreadsheet-table th.col-hidden,
