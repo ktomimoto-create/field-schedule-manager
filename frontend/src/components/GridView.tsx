@@ -18,7 +18,8 @@ import { StaffTimelineBoard } from './StaffTimelineBoard';
 import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
-import { type Progress } from '../utils/scheduleDisplay';
+import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
+import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { rowToneClass } from '../utils/rowTone';
 import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
 import { progressSegments } from '../utils/progressSegments';
@@ -68,6 +69,9 @@ const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel'
 };
 
 
+
+// 人ごとにまとめる表示で隠す列（区分・対応者・移動。人の枠に出す）
+const BLOCK_HIDDEN_COLS = new Set([0, 9, 11]);
 
 const GRID_COLUMNS: (keyof Schedule)[] = [
   'division',
@@ -421,6 +425,17 @@ export const GridView: React.FC<GridViewProps> = ({
     const st = staff.find(x => x.id === s.staff_id);
     if (!st || resolveStaffBranch(st) !== 'tokyo' || isOutsourceStaff(st)) return null;
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
+  };
+  // エリアのバッジ（カードと同じ、県ごとの色の丸・枠・薄い地。utils/placeTone.ts）。2026-12-21 上田さん「エリアはカードの時の色と合わせて」
+  const placeChipOf = (s: Pick<Schedule, 'prefecture' | 'area'>): React.ReactNode => {
+    const place = placeTone(s.prefecture || '', s.area || '');
+    if (!place) return null;
+    return (
+      <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+        <span className="grid-place-dot" aria-hidden="true" />
+        <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
+      </span>
+    );
   };
   // 移動のバッジ（手で入れた「移動」はそのまま、空なら Fun-navi から自動）。人ごとにまとめる表示では人の枠のバーの下に出す
   const transportBadgeOf = (s: Schedule): { key: string; node: React.ReactNode } | null => {
@@ -1008,11 +1023,20 @@ export const GridView: React.FC<GridViewProps> = ({
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
     // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
     const transports = new Map<string, React.ReactNode>();
+    // 回るエリア（予定の順に、同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
+    const places = new Map<string, React.ReactNode>();
+    // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
+    const divisions = [...new Set(viewSchedules.slice(b.start, b.start + b.size).map(s => (s.division || '').trim()).filter(Boolean))];
     if (b.kind !== 'cancel') {
       for (const s of viewSchedules.slice(b.start, b.start + b.size)) {
         if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
         const t = transportBadgeOf(s);
         if (t && !transports.has(t.key)) transports.set(t.key, t.node);
+        const pk = `${(s.prefecture || '').trim()}|${(s.area || '').trim()}`;
+        if (pk !== '|' && !places.has(pk)) {
+          const chip = placeChipOf(s);
+          if (chip) places.set(pk, chip);
+        }
       }
     }
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
@@ -1043,6 +1067,9 @@ export const GridView: React.FC<GridViewProps> = ({
             ) : (
               <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
             )}
+            {divisions.map(d => (
+              <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : ''}`} title={`区分: ${d}`}>{d}</span>
+            ))}
             {canAdd && (
               <button
                 type="button"
@@ -1069,6 +1096,11 @@ export const GridView: React.FC<GridViewProps> = ({
           {transports.size > 0 && (
             <div className="person-block-transport" aria-label="移動">
               {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+            </div>
+          )}
+          {places.size > 0 && (
+            <div className="person-block-places" aria-label="回るエリア">
+              {[...places.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
             </div>
           )}
           {overdue.length > 0 && (
@@ -1494,9 +1526,13 @@ export const GridView: React.FC<GridViewProps> = ({
         if (e.key === 'ArrowDown') nextRow = Math.min(sortedSchedules.length - 1, nextRow + 1);
         if (e.key === 'ArrowLeft') nextCol = Math.max(0, nextCol - 1);
         if (e.key === 'ArrowRight') nextCol = Math.min(GRID_COLUMNS.length - 1, nextCol + 1);
-        // 人ごとにまとめる表示では、対応者（9 列目）と移動（11 列目）の列は隠れているので飛ばす
-        if (blockMode && nextCol === 9) nextCol = e.key === 'ArrowLeft' ? 8 : 10;
-        if (blockMode && nextCol === 11) nextCol = e.key === 'ArrowLeft' ? 10 : 12;
+        // 人ごとにまとめる表示では、区分（0 列目）・対応者（9 列目）・移動（11 列目）の列は隠れているので飛ばす
+        if (blockMode && BLOCK_HIDDEN_COLS.has(nextCol)) {
+          const step = e.key === 'ArrowLeft' ? -1 : 1;
+          let c = nextCol;
+          while (BLOCK_HIDDEN_COLS.has(c) && c + step >= 0 && c + step < GRID_COLUMNS.length) c += step;
+          nextCol = BLOCK_HIDDEN_COLS.has(c) ? selectionRangeRef.current.startCol : c;
+        }
 
         // 貼り付けてまだ保存していないセルから出るときは確かめる
         if (draftRef.current.length) {
@@ -2126,10 +2162,10 @@ export const GridView: React.FC<GridViewProps> = ({
           <thead>
             <tr>
               {blockMode && <th className="person-block-th" style={{ width: '132px' }}>対応者</th>}
-              <th style={{ width: '42px', textAlign: 'center' }}>区分</th>
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '42px', textAlign: 'center' }}>区分</th>
               <th style={{ width: '100px' }}>依頼番号</th>
-              <th style={{ width: '40px' }}>タイプ</th>
-              <th style={{ width: '42px' }}>BOX</th>
+              <th style={{ width: '72px', textAlign: 'center' }}>タイプ</th>
+              <th style={{ width: '42px', textAlign: 'center' }}>BOX</th>
               <th 
                 style={{ width: '65px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('unit_number')}
@@ -2150,8 +2186,9 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'property_name' ? 1 : 0.35, color: sortColumn === 'property_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '58px' }}>種別</th>
-              <th style={{ width: '340px' }}>作業内容</th>
+              <th style={{ width: '96px', textAlign: 'center' }}>種別</th>
+              {/* 作業内容は広め（2026-12-21 上田さん「作業内容はワイド広くてもいい」） */}
+              <th style={{ width: '420px' }}>作業内容</th>
               <th 
                 style={{ width: '68px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('target_time')}
@@ -2173,11 +2210,11 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'staff_name' ? 1 : 0.35, color: sortColumn === 'staff_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '75px' }}>エリア</th>
+              <th style={{ width: '96px', textAlign: 'center' }}>エリア</th>
               <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '92px', textAlign: 'center' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              {/* 「✓完了 10:33 シート」が 1 行に入る幅（ボタンだけで約 121px。名前が漢字 3 文字でも入るように 144px。2026-12-21 上田さん） */}
-              <th style={{ width: '144px', textAlign: 'center' }}>結果</th>
+              {/* 結果は「✓完了 10:33 シート」（約 110px）が 1 行に入る幅まで詰める（2026-12-21 上田さん「結果が列長いのでもうちょい短く」） */}
+              <th style={{ width: '128px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
@@ -2250,7 +2287,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     {blockAt.has(rowIndex) && renderPersonBlockCell(blockAt.get(rowIndex)!)}
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
-                      className={getCellClassName(rowIndex, 0, '')}
+                      className={getCellClassName(rowIndex, 0, blockMode ? 'col-hidden' : '')}
                       style={{ textAlign: 'center', fontWeight: '500' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
@@ -2308,22 +2345,22 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-2`}
-                      className={getCellClassName(rowIndex, 2, '')}
+                      className={getCellClassName(rowIndex, 2, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 2)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
-                      {schedule.type}
+                      {(schedule.type || '').trim() && <span className="grid-chip" title={`タイプ: ${schedule.type}`}>{schedule.type}</span>}
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-3`}
-                      className={getCellClassName(rowIndex, 3, '')}
+                      className={getCellClassName(rowIndex, 3, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 3)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
-                      {boxText(schedule.box)}
+                      {boxText(schedule.box) && <span className="grid-chip is-box" title={`BOX: ${boxText(schedule.box)}`}>{boxText(schedule.box)}</span>}
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2395,12 +2432,14 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-6`}
-                      className={getCellClassName(rowIndex, 6, '')}
+                      className={getCellClassName(rowIndex, 6, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 6)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 6)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 6)) e.stopPropagation(); }}
                     >
-                      {schedule.work_type}
+                      {(schedule.work_type || '').trim() && (
+                        <span className={`grid-chip wt-chip wt-${workTypeKey(schedule.work_type)}`} title={`種別: ${schedule.work_type}`}>{schedule.work_type}</span>
+                      )}
                       {isBottomRightSelectedCell(rowIndex, 6) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2479,12 +2518,12 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-10`}
-                      className={getCellClassName(rowIndex, 10, '')}
+                      className={getCellClassName(rowIndex, 10, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 10)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 10)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 10)) e.stopPropagation(); }}
                     >
-                      {schedule.area}
+                      {placeChipOf(schedule) ?? schedule.area}
                       {isBottomRightSelectedCell(rowIndex, 10) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
