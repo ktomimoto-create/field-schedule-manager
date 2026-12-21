@@ -23,6 +23,8 @@ export interface DayTransport {
   label: string;
   /** カーソルを乗せたときの説明 */
   title: string;
+  /** 自家用車に決めている人（Fun-navi から決めたのではない） */
+  fixed?: boolean;
 }
 
 /** 4 桁のナンバーは「89-91」の形にする */
@@ -52,13 +54,22 @@ const spanText = (u: VehicleUse, date: string) => {
 };
 
 /**
+ * 移動を自家用車に決めている人（Fun-navi の予約に関係なく、毎日「自家用車」と出す）。名前は空白を除いた氏名で見る
+ * - 2026-12-21 上田さん「清水君は自家用車固定で」
+ */
+export const OWN_CAR_STAFF: readonly string[] = ['清水孔達'];
+
+/**
  * その人のその日の移動。
+ * - 自家用車に決めている人（OWN_CAR_STAFF）は、いつも自家用車。
  * - Fun-navi の予約があればその車（予約が専用のバイクより先）。無ければ専用車・専用バイク。
  * - どちらも無ければ、今日・過去は電車。明日以降は予約がまだ取り込まれていないので出さない。
  * - uses が null（読めない・関数がまだ無い）・名前が無いときは出さない。
  */
 export const transportOf = (staffName: string | null | undefined, uses: VehicleUse[] | null, date: string, today: string): DayTransport | null => {
-  if (!uses || !staffName || !staffName.trim()) return null;
+  if (!staffName || !staffName.trim()) return null;
+  if (OWN_CAR_STAFF.includes(compact(staffName))) return { kind: 'car', label: '自家用車', title: '自家用車（固定）', fixed: true };
+  if (!uses) return null;
   const mine = uses.filter(u => u.users.some(x => matches(staffName, x)));
   const pick = mine.find(u => u.funnavi) ?? mine.find(u => !u.funnavi);
   if (pick) {

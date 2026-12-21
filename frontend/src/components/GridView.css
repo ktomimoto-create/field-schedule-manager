@@ -539,9 +539,10 @@
   vertical-align: middle;
 }
 
+/* 備考は物件ごとの大事なメモなので、斜め字・薄い色にしない（2026-12-21 上田さん「物件ごとの備考見づらい」） */
 .spreadsheet-table td.notes-cell {
-  color: var(--text-muted);
-  font-style: italic;
+  color: var(--text-primary);
+  font-style: normal;
   white-space: normal;
   overflow: hidden;
   vertical-align: middle;
@@ -2064,3 +2065,94 @@ tr:hover .cell-edit-modal-btn {
 .person-block-transport .auto-transport { max-width: 100%; }
 .auto-transport.is-manual { --c: #64748b; }
 .dark-theme .auto-transport.is-manual { --c: #a3aec2; }
+
+/* 表のタイプ・BOX・種別・エリアをバッジにする（2026-12-21 上田さん「種別、タイプ、BOX、エリアはバッジにして、エリアはカードの時の色と合わせて」） */
+.spreadsheet-table td.chip-cell { text-align: center; }
+.grid-chip {
+  --chip: #64748b;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent);
+  background: color-mix(in srgb, var(--chip) 12%, transparent);
+  color: color-mix(in srgb, var(--chip) 70%, var(--text-primary));
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.dark-theme .grid-chip { --chip: #94a3b8; }
+.grid-chip.is-box {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+/* 種別の色はカード（StaffLaneBoard の lane-wt）と同じ */
+.grid-chip.wt-fault { --chip: #ea580c; }
+.grid-chip.wt-second { --chip: #9333ea; }
+.grid-chip.wt-approved { --chip: #db2777; }
+.grid-chip.wt-construct { --chip: #2563eb; }
+.grid-chip.wt-install { --chip: #4f46e5; }
+.grid-chip.wt-periodic { --chip: #0891b2; }
+.grid-chip.wt-survey { --chip: #a16207; }
+.dark-theme .grid-chip.wt-fault { --chip: #fb923c; }
+.dark-theme .grid-chip.wt-second { --chip: #c084fc; }
+.dark-theme .grid-chip.wt-approved { --chip: #f472b6; }
+.dark-theme .grid-chip.wt-construct { --chip: #60a5fa; }
+.dark-theme .grid-chip.wt-install { --chip: #818cf8; }
+.dark-theme .grid-chip.wt-periodic { --chip: #22d3ee; }
+.dark-theme .grid-chip.wt-survey { --chip: #facc15; }
+/* 区分（人の枠の名前の右）。FTS は藍、委託は灰 */
+.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 6px; font-size: 10px; flex: none; }
+.dark-theme .grid-chip.division-chip { --chip: #818cf8; }
+.grid-chip.division-chip.is-consign { --chip: #64748b; }
+.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; }
+/* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
+.grid-place-chip {
+  --place-color: var(--text-secondary);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--place-color) 70%, transparent);
+  background: color-mix(in srgb, var(--place-color) 12%, transparent);
+  color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.grid-place-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--place-color);
+  flex-shrink: 0;
+}
+.grid-place-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 人の枠: 移動の下に回るエリア */
+.person-block-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}

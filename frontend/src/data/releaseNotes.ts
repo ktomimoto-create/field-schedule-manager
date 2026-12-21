@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21m',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: '表の備考',
+        items: [
+          '表の備考の列を、斜めの薄い字からふつうの字と色にして読みやすくしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21l',
     date: '2026-12-21',
     sections: [
