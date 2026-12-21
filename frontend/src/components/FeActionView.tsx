@@ -63,7 +63,7 @@ interface Props {
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 「予定の詳細」: 今日の予定を表で開く（最初は自分の予定だけ） */
   onOpenSchedules?: () => void;
-  /** 管理者が予定完了確定した日の予定か（管理者以外のときだけ渡す。到着・作業完了を押せなくする） */
+  /** 管理者が予定完了確定した日の予定か（到着・作業完了を押せなくする。確定を取り消すまでは管理者も同じ） */
   closedFor?: (s: Schedule) => boolean;
 }
 
