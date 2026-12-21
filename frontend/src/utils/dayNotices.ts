@@ -39,6 +39,8 @@ export interface DayNotice {
   detail: string
   /** 「営業対応：吉沼」「健康診断：下田 8:30・池宮 10:00」「賞与授与式 9:00（本社3F）」 */
   text: string
+  /** event のときの元の予定（押して直すため）。task は people の各予定 */
+  schedule?: Schedule
 }
 
 /**
@@ -63,7 +65,7 @@ export const dayNoticesOf = (
     const name = s.staff_id || (rawStaff && !staffIsTime) ? nameOf(s) : ''
     if (!name) {
       const detail = `${time}${note ? `（${note}）` : ''}`
-      events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}` })
+      events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}`, schedule: s })
       continue
     }
     const task = taskLabel(desc)
@@ -90,6 +92,8 @@ export interface PersonNotice {
   title: string
   /** 時刻・場所（「 15:00」「（本社）」） */
   extra: string
+  /** 元の予定（押して直すため） */
+  schedule: Schedule
 }
 
 /**
@@ -108,7 +112,7 @@ export const noticesByPerson = (notices: DayNotice[], placed: Set<string>): Map<
       const key = noticePersonKey(p.schedule)
       if (!placed.has(key)) continue
       const list = byPerson.get(key) ?? []
-      list.push({ key: `${n.key}-${p.schedule.id}`, title: n.title, extra: p.extra })
+      list.push({ key: `${n.key}-${p.schedule.id}`, title: n.title, extra: p.extra, schedule: p.schedule })
       byPerson.set(key, list)
     }
   }
