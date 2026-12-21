@@ -539,9 +539,10 @@
   vertical-align: middle;
 }
 
+/* 備考は物件ごとの大事なメモなので、斜め字・薄い色にしない（2026-12-21 上田さん「物件ごとの備考見づらい」） */
 .spreadsheet-table td.notes-cell {
-  color: var(--text-muted);
-  font-style: italic;
+  color: var(--text-primary);
+  font-style: normal;
   white-space: normal;
   overflow: hidden;
   vertical-align: middle;
