@@ -485,11 +485,13 @@
 }
 .row-cancelled .property-cell-wrapper .cell-clamp-2 {
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1.5px;
 }
 
 .dark-theme .row-cancelled {
   background: rgba(148, 163, 184, 0.12) !important;
+  box-shadow: inset 3px 0 0 #cbd5e1;
 }
 
 .dark-theme .row-completed {
@@ -659,7 +661,10 @@
   align-items: center;
   gap: 2px;
   width: 100%;
-  padding: 0.2rem 0.5rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0.2rem 0.35rem;
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
   border-radius: 4px;
   background: var(--bg-primary);
@@ -676,7 +681,7 @@
 .btn-result-cancel { --c: #475569; background: color-mix(in srgb, #64748b 18%, var(--bg-primary)); }
 .dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
-.btn-result-label { display: inline-flex; align-items: center; gap: 4px; }
+.btn-result-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .btn-result-time { font-size: 0.65rem; opacity: 0.8; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
 .result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
@@ -1562,6 +1567,26 @@ tr:hover .cell-edit-modal-btn {
   font-variant-numeric: tabular-nums;
 }
 .auto-transport svg { flex-shrink: 0; }
+/* 依頼番号の要入力の印（障害で依頼番号が空）。オレンジの点線の札 */
+.request-missing {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px dashed #ea580c;
+  border-radius: 6px;
+  background: color-mix(in srgb, #ea580c 10%, transparent);
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dark-theme .request-missing { color: #fb923c; border-color: #fb923c; }
+/* 移動の列: 札は列の中央に置き、列の幅を越えない（2026-12-21 上田さん「移動のバッチが右の枠に触れてない？」） */
+.spreadsheet-table td.transport-cell { text-align: center; }
+.auto-transport { max-width: 100%; overflow: hidden; }
 .auto-transport.is-car { --c: #2563eb; }
 .auto-transport.is-bike { --c: #0e8a96; }
 .auto-transport.is-train { --c: #64748b; }
