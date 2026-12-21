@@ -36,6 +36,7 @@ import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { fcRequestUrl } from '../utils/fcLink';
+import { completedByOf, useResultAudits } from '../utils/completedBy';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
@@ -593,6 +594,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
   const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
+  const resultAudits = useResultAudits(sortedSchedules);
 
   const handleSortToggle = (column: 'unit_number' | 'property_name' | 'target_time' | 'staff_name') => {
     clearSelectionOverlay();
@@ -1962,6 +1965,8 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 結果がまだで、FE 画面で出発・到着が押されているときは、結果のボタンに「移動中」「作業中」と時刻を出す（2026-12-18 上田さん「表でも作業中とわかるように」）
                 const liveStage = !rowCancelled && ['', '作業中'].includes((schedule.result || '').trim()) && (rowStage === 'moving' || rowStage === 'working') ? rowStage : null;
                 const liveSince = liveStage ? stageSince(schedule, feEvents) : null;
+                const doneBy = isResultClosed(schedule.result) ? completedByOf(schedule, feEvents, resultAudits, staff) : null;
+                const doneByTitle = doneBy ? `${doneBy.via === 'fe' ? 'FE 画面で' : doneBy.via === 'sheet' ? '行動予定表（シート）で' : '表で'}${doneBy.name === 'シート' ? '' : `${doneBy.name}さんが`}${(schedule.result || '').trim()}にした` : '';
 
                 const isAdmin = canManageSchedules(currentUserRole);
                 // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
@@ -2290,8 +2295,11 @@ export const GridView: React.FC<GridViewProps> = ({
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
                                 {resultLabel(shownResult)}
                               </span>
-                              {isResultClosed(schedule.result) && schedule.completed_at && (
-                                <span className="btn-result-time">{schedule.completed_at}</span>
+                              {isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
+                                <span className="btn-result-time" title={doneByTitle || undefined}>
+                                  {schedule.completed_at}
+                                  {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
+                                </span>
                               )}
                             </>
                           )}
@@ -2304,8 +2312,11 @@ export const GridView: React.FC<GridViewProps> = ({
                           {liveStage ? (
                             liveSince && <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{liveSince}〜</span>
                           ) : (
-                            isResultClosed(schedule.result) && schedule.completed_at && (
-                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
+                            isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
+                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }} title={doneByTitle || undefined}>
+                                {schedule.completed_at}
+                                {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
+                              </span>
                             )
                           )}
                         </div>
