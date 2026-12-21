@@ -492,3 +492,11 @@
 .fe-nav:active {
   top: 1px;
 }
+
+/* スマホでは、FE画面の小さいアイコンのボタン（予定の詳細など）を指で押せる 44px にする（2026-12-21 上田さん。32px だった） */
+@media (max-width: 767px) {
+  .fe-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
