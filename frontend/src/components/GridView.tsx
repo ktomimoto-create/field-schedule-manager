@@ -1937,9 +1937,9 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th style={{ width: '75px' }}>エリア</th>
-              <th style={{ width: '72px' }}>移動</th>
+              <th style={{ width: '92px', textAlign: 'center' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              <th style={{ width: '80px', textAlign: 'center' }}>結果</th>
+              <th style={{ width: '96px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
@@ -2039,6 +2039,9 @@ export const GridView: React.FC<GridViewProps> = ({
                           >
                             {schedule.request_number}
                           </a>
+                        ) : schedule.work_type === '障害' && !rowCancelled && !isLrt && !(schedule.request_number || '').trim() ? (
+                          // 障害で依頼番号が空なら「要入力」の印（シートの依頼番号が空のまま取り込まれた行など。2026-12-21 上田さん）
+                          <span className="request-missing" title="障害の予定に依頼番号が入っていません。ダブルクリックで入力できます">要入力</span>
                         ) : (
                           schedule.request_number
                         );
@@ -2179,7 +2182,8 @@ export const GridView: React.FC<GridViewProps> = ({
                             {addSameBtn}
                           </div>
                           </PersonHover>
-                        ) : (
+                        ) : rowCancelled ? null : (
+                          // キャンセルの行は担当を外して下にまとめているので「未設定」は出さない
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
                       )}
@@ -2197,7 +2201,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-11`}
-                      className={getCellClassName(rowIndex, 11, '')}
+                      className={getCellClassName(rowIndex, 11, 'transport-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 11)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 11)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 11)) e.stopPropagation(); }}
