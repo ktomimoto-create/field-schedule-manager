@@ -2074,17 +2074,19 @@ tr:hover .cell-edit-modal-btn {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  height: 22px;
+  height: 24px;
   box-sizing: border-box;
   max-width: 100%;
-  padding: 0 7px;
+  padding: 0 9px;
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent);
   background: color-mix(in srgb, var(--chip) 12%, transparent);
   color: color-mix(in srgb, var(--chip) 70%, var(--text-primary));
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
-  line-height: 1;
+  /* 字の高さぴったり（line-height: 1）だと日本語が詰まって見えるので、行の高さを取る（2026-12-21 上田さん「なんかテキスト窮屈じゃない？」） */
+  line-height: 1.4;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2111,7 +2113,7 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .grid-chip.wt-periodic { --chip: #22d3ee; }
 .dark-theme .grid-chip.wt-survey { --chip: #facc15; }
 /* 区分（人の枠の名前の右）。FTS は藍、委託は灰 */
-.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 6px; font-size: 10px; flex: none; }
+.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
 .dark-theme .grid-chip.division-chip { --chip: #818cf8; }
 .grid-chip.division-chip.is-consign { --chip: #64748b; }
 .dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; }
@@ -2121,19 +2123,20 @@ tr:hover .cell-edit-modal-btn {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  gap: 5px;
-  height: 22px;
+  gap: 6px;
+  height: 24px;
   box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
-  padding: 0 7px;
+  padding: 0 10px 0 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--place-color) 70%, transparent);
   background: color-mix(in srgb, var(--place-color) 12%, transparent);
   color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -2149,6 +2152,10 @@ tr:hover .cell-edit-modal-btn {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 人の枠の見出し: 区分のバッジ・追加ボタンが入りきらないときは名前を縮めずに次の行へ回す（2026-12-21 幅 1400 で「平本」が 2 行に折れた）。
+   名前が枠より長いとき（アンドアンビエンス吉田 など）だけ、名前を省かずに折り返す */
+.person-block-head { flex-wrap: wrap; row-gap: 4px; }
+.person-block-name-text { overflow-wrap: anywhere; }
 /* 人の枠: 移動の下に回るエリア */
 .person-block-places {
   display: flex;
