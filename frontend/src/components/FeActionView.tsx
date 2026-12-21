@@ -8,6 +8,7 @@ import {
   getCurrentPositionSafe,
   jstDate,
   jstHm,
+  listPositionTrail,
   recordFeEvent,
   reportPosition,
   distanceM,
@@ -19,7 +20,8 @@ import {
   type VisitStage,
 } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
-import { fetchAddressesByUnit } from '../utils/geocode';
+import { fetchAddressesByUnit, geocodeAddress, type LatLng } from '../utils/geocode';
+import { dwellMinutes, dwellSince } from '../utils/dwell';
 import { navUrl } from '../utils/navUrl';
 import './FeActionView.css';
 
@@ -114,6 +116,8 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   const onShift = !!day.shiftStartAt && !day.shiftEndAt;
   const lastSent = useRef<{ lat: number; lng: number; at: number } | null>(null);
   const [tracking, setTracking] = useState<'off' | 'on' | 'denied'>('off');
+  // この端末で最後に取れた位置（送らなかった測位も含む。「作業中の可能性」の判定に使う）
+  const [here, setHere] = useState<{ lat: number; lng: number; at: string } | null>(null);
   useEffect(() => {
     if (!onShift || staffId == null || !('geolocation' in navigator)) return;
     const id = navigator.geolocation.watchPosition(
@@ -122,6 +126,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         if (document.visibilityState !== 'visible') return;
         const fix = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy_m: Math.round(pos.coords.accuracy) };
         if (fix.accuracy_m > TRACKING.maxAccuracyM) return;
+        setHere({ lat: fix.lat, lng: fix.lng, at: new Date(pos.timestamp || Date.now()).toISOString() });
         const prev = lastSent.current;
         const now = Date.now();
         if (prev && distanceM(prev, fix) < TRACKING.minMoveM && now - prev.at < TRACKING.heartbeatMs) return;
@@ -134,9 +139,51 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
     return () => navigator.geolocation.clearWatch(id);
   }, [onShift, staffId, isSandbox]);
 
-  const press = async () => {
+  // 作業中の可能性（FE動態の「到着の押し忘れ」）: 次の訪問（出発前・移動中。社内の予定は除く）の近く（150m）に
+  // 15 分以上いるのに到着が押されていなければ、「到着を記録」を出す。判定は動態マップと同じ（utils/dwell.ts）
+  const dwellVisit = day.next?.visit && !day.next.visit.inOffice && (day.next.kind === 'depart' || day.next.kind === 'arrive') ? day.next.visit : null;
+  const dwellAddr = dwellVisit ? addrByUnit[(dwellVisit.schedule.unit_number || '').trim()] || '' : '';
+  const [dwellSite, setDwellSite] = useState<{ addr: string; at: LatLng | null } | null>(null);
+  useEffect(() => {
+    if (!dwellAddr) return;
+    let cancelled = false;
+    geocodeAddress(dwellAddr)
+      .then(at => { if (!cancelled) setDwellSite({ addr: dwellAddr, at }); })
+      .catch(() => { /* 位置が引けなければ出さないだけ */ });
+    return () => { cancelled = true; };
+  }, [dwellAddr]);
+  const site = dwellSite && dwellSite.addr === dwellAddr ? dwellSite.at : null;
+  // 1 分ごとに数え直す（止まっていると測位が届かないことがあるため）
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!onShift) return;
+    const id = window.setInterval(() => setTick(t => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [onShift]);
+  const [dwell, setDwell] = useState<{ scheduleId: Schedule['id']; minutes: number } | null>(null);
+  const dwellScheduleId = dwellVisit?.schedule.id ?? null;
+  useEffect(() => {
+    if (!onShift || staffId == null || dwellScheduleId == null || !site) return;
+    let cancelled = false;
+    void listPositionTrail(staffId, today, isSandbox).then(rows => {
+      if (cancelled) return;
+      const pts = rows.map(r => ({ lat: r.lat, lng: r.lng, at: r.recorded_at }));
+      if (here) pts.push(here);
+      pts.sort((a, b) => a.at.localeCompare(b.at));
+      const last = pts[pts.length - 1];
+      // 最後の位置が 15 分より古いときは、今そこにいるか分からないので出さない
+      const fresh = last && Date.now() - Date.parse(last.at) <= 15 * 60_000;
+      const minutes = fresh ? dwellMinutes(dwellSince(pts, site), last.at) : null;
+      setDwell(minutes == null ? null : { scheduleId: dwellScheduleId, minutes });
+    });
+    return () => { cancelled = true; };
+  }, [onShift, staffId, today, isSandbox, dwellScheduleId, site, here, tick]);
+  const dwellNow = dwell && dwellVisit && dwell.scheduleId === dwellVisit.schedule.id ? dwell : null;
+
+  const press = async (override?: FeEventKind) => {
     if (!day.next || staffId == null || busy) return;
-    const { kind, visit } = day.next;
+    const { visit } = day.next;
+    const kind = override ?? day.next.kind;
     setBusy(true);
     try {
       const fix = await getCurrentPositionSafe();
@@ -296,7 +343,19 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
             {!next && `お疲れさまでした（勤務終了 ${day.shiftEndAt ? jstHm(day.shiftEndAt) : ''}）`}
           </div>
         )}
-        <button type="button" className={`fe-big-btn kind-${next?.kind ?? 'none'}`} onClick={press} disabled={disabled}>
+        {dwellNow && next?.visit && (
+          // 次の訪問の近くに 15 分以上いて、到着が押されていない（出発の押し忘れも、ここから到着にできる）
+          <div className="fe-dwell" role="status">
+            <MapPin size={16} aria-hidden />
+            <span className="fe-dwell-text">
+              「{next.visit.schedule.property_name || '訪問先'}」の近くに<b className="sc-num">{dwellNow.minutes}</b>分います。着いていたら到着を記録してください。
+            </span>
+            <button type="button" className="fe-dwell-btn" onClick={() => void press('arrive')} disabled={disabled}>
+              到着を記録
+            </button>
+          </div>
+        )}
+        <button type="button" className={`fe-big-btn kind-${next?.kind ?? 'none'}`} onClick={() => void press()} disabled={disabled}>
           {busy ? <span className="fe-spinner" aria-label="記録中" /> : <NextIcon size={22} />}
           <span>{nextButton ? nextButton.text : '今日の記録は終わりです'}</span>
         </button>

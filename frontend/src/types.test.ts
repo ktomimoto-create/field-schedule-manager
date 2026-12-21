@@ -106,6 +106,21 @@ describe('予定の並び（compareSchedules）', () => {
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([6, 1, 3, 5, 2, 4])
   })
 
+  it('担当の決まっていない FTS の予定は、区分が委託の予定より上（FTS の一番下）に並べる（2026-12-21 上田さん「委託と委託に挟まれてる」）', () => {
+    const rows = [
+      row(1, { division: '委託', work_type: '工事', staff_name: '金谷', area: '西区K' }),
+      row(2, { division: 'FTS', work_type: '障害', area: '東金市' }),
+      row(3, { division: '委託', work_type: 'フリー', area: '中野区' }),
+      row(4, { division: 'FTS', work_type: '依頼者承認済', staff_name: '田村(龍)', area: '札幌市' }),
+      row(5, { division: '委託', work_type: '委託', staff_name: 'アンドアンビエンス', area: '宇都宮市' }),
+      row(6, { staff_id: 27, division: 'FTS', area: '港区' }),
+      row(7, { staff_id: 90, division: '委託', course: '91', staff_name: '岡崎', area: '江東区' }),
+      row(8, { staff_id: 12, division: 'FTS', course: '5', area: '練馬区' }),
+    ]
+    // FTS（コース順 → コースの無い人 → 名前だけの人（名簿に当たらない）→ 担当未設定）→ 委託（コースのある人 → エリア順、種別が委託の予定は最後）
+    expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([8, 6, 4, 2, 7, 1, 3, 5])
+  })
+
   it('コースがある予定はコース順のまま', () => {
     const rows = [row(1, { staff_id: 9, course: '3' }), row(2, { staff_id: 1, course: '10' }), row(3, { staff_id: 5, course: '1' })]
     expect([...rows].sort(compareSchedules).map(r => r.id)).toEqual([3, 1, 2])
