@@ -422,6 +422,23 @@ export const GridView: React.FC<GridViewProps> = ({
     if (!st || resolveStaffBranch(st) !== 'tokyo' || isOutsourceStaff(st)) return null;
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
   };
+  // 移動のバッジ（手で入れた「移動」はそのまま、空なら Fun-navi から自動）。人ごとにまとめる表示では人の枠のバーの下に出す
+  const transportBadgeOf = (s: Schedule): { key: string; node: React.ReactNode } | null => {
+    const manual = (s.transport || '').trim();
+    if (manual) return { key: `m:${manual}`, node: <span className="auto-transport is-manual" title={`移動: ${manual}`}>{manual}</span> };
+    const t = autoTransportOf(s);
+    if (!t) return null;
+    const Icon = t.kind === 'car' ? Car : t.kind === 'bike' ? Bike : TrainFront;
+    return {
+      key: `a:${t.kind}:${t.label}`,
+      node: (
+        <span className={`auto-transport is-${t.kind}`} title={`${t.title}（Fun-navi から自動）`}>
+          <Icon size={12} aria-hidden />
+          {t.label}
+        </span>
+      ),
+    };
+  };
   // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
   const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
   const [uncheckedFilter, setUncheckedFilter] = useState<'' | '完了' | 'NG'>('');
@@ -989,6 +1006,15 @@ export const GridView: React.FC<GridViewProps> = ({
     );
     const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
+    // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
+    const transports = new Map<string, React.ReactNode>();
+    if (b.kind !== 'cancel') {
+      for (const s of viewSchedules.slice(b.start, b.start + b.size)) {
+        if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
+        const t = transportBadgeOf(s);
+        if (t && !transports.has(t.key)) transports.set(t.key, t.node);
+      }
+    }
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
     const overdue = b.kind === 'none'
       ? viewSchedules.slice(b.start, b.start + b.size).map(s => unassignedMinutes(s, nowMs, today)).filter((m): m is number => m !== null)
@@ -1040,6 +1066,11 @@ export const GridView: React.FC<GridViewProps> = ({
             </div>
           )}
           {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
+          {transports.size > 0 && (
+            <div className="person-block-transport" aria-label="移動">
+              {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+            </div>
+          )}
           {overdue.length > 0 && (
             <span
               className="unassigned-alert is-block"
@@ -1463,8 +1494,9 @@ export const GridView: React.FC<GridViewProps> = ({
         if (e.key === 'ArrowDown') nextRow = Math.min(sortedSchedules.length - 1, nextRow + 1);
         if (e.key === 'ArrowLeft') nextCol = Math.max(0, nextCol - 1);
         if (e.key === 'ArrowRight') nextCol = Math.min(GRID_COLUMNS.length - 1, nextCol + 1);
-        // 人ごとにまとめる表示では、対応者の列（9 列目）は隠れているので飛ばす
+        // 人ごとにまとめる表示では、対応者（9 列目）と移動（11 列目）の列は隠れているので飛ばす
         if (blockMode && nextCol === 9) nextCol = e.key === 'ArrowLeft' ? 8 : 10;
+        if (blockMode && nextCol === 11) nextCol = e.key === 'ArrowLeft' ? 10 : 12;
 
         // 貼り付けてまだ保存していないセルから出るときは確かめる
         if (draftRef.current.length) {
@@ -2142,7 +2174,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th style={{ width: '75px' }}>エリア</th>
-              <th style={{ width: '92px', textAlign: 'center' }}>移動</th>
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '92px', textAlign: 'center' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
               {/* 「✓完了 10:33 シート」が 1 行に入る幅（ボタンだけで約 121px。名前が漢字 3 文字でも入るように 144px。2026-12-21 上田さん） */}
               <th style={{ width: '144px', textAlign: 'center' }}>結果</th>
@@ -2457,22 +2489,12 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-11`}
-                      className={getCellClassName(rowIndex, 11, 'transport-cell')}
+                      className={getCellClassName(rowIndex, 11, blockMode ? 'transport-cell col-hidden' : 'transport-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 11)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 11)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 11)) e.stopPropagation(); }}
                     >
-                      {schedule.transport || (() => {
-                        const t = autoTransportOf(schedule);
-                        if (!t) return null;
-                        const Icon = t.kind === 'car' ? Car : t.kind === 'bike' ? Bike : TrainFront;
-                        return (
-                          <span className={`auto-transport is-${t.kind}`} title={`${t.title}（Fun-navi から自動）`}>
-                            <Icon size={12} aria-hidden />
-                            {t.label}
-                          </span>
-                        );
-                      })()}
+                      {schedule.transport || (autoTransportOf(schedule) ? transportBadgeOf(schedule)?.node : null)}
                       {isBottomRightSelectedCell(rowIndex, 11) && <div className="cell-fill-handle" />}
                     </td>
                     <td 

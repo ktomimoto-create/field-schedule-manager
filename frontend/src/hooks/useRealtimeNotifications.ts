@@ -5,6 +5,8 @@ import { resolveScheduleBranch } from '../types'
 import { detectProgressEvent } from '../utils/timeline/progress'
 import { unreadCount, type ProgressNotice } from '../utils/timeline/notification'
 import { requestOsNotifyPermission, showOsNotice } from '../utils/osNotify'
+import { pickNewUnassigned, readNotifiedUnassigned, saveNotifiedUnassigned } from '../utils/unassignedAlert'
+import { todayJst } from '../utils/timeline/dates'
 
 const LAST_READ_KEY = 'field_app_last_read_notification_at'
 const MAX_ITEMS = 50
@@ -107,6 +109,44 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
     return () => {
       supabase.removeChannel(channel)
     }
+  }, [enabled])
+
+  // FTS の予定で担当が決まらないまま 10 分たったら知らせる（2026-12-21 上田さん「未設定の行も通知してほしい」）。
+  // 30 秒ごとに見て、1 つの予定は 1 日 1 回だけ。同時に何件もあれば 1 つにまとめる（「ほか N 件」）
+  useEffect(() => {
+    if (!enabled) return
+    const check = () => {
+      const now = Date.now()
+      const today = todayJst()
+      const notified = readNotifiedUnassigned(today)
+      const fresh = pickNewUnassigned(
+        schedulesRef.current.filter(s => resolveScheduleBranch(s) === branchRef.current),
+        notified,
+        now,
+        today,
+      )
+      if (!fresh.length) return
+      saveNotifiedUnassigned(today, [...notified, ...fresh.map(f => f.id)])
+      const first = fresh[0]
+      const notice: ProgressNotice = {
+        id: `${first.id}-unassigned-${now}`,
+        scheduleId: first.id,
+        kind: 'unassigned',
+        staffName: '',
+        propertyName: first.schedule.property_name,
+        workType: first.schedule.work_type,
+        at: '',
+        receivedAt: now,
+        minutes: first.minutes,
+        count: fresh.length,
+      }
+      setItems(list => [notice, ...list].slice(0, MAX_ITEMS))
+      setLatest(notice)
+      showOsNotice(notice, scheduleId => onOpenRef.current?.(scheduleId))
+    }
+    check()
+    const timer = window.setInterval(check, 30_000)
+    return () => window.clearInterval(timer)
   }, [enabled])
 
   const markAllRead = useCallback(() => {

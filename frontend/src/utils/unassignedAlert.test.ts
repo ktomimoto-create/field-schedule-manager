@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatElapsed, unassignedMinutes } from './unassignedAlert';
+import { formatElapsed, pickNewUnassigned, unassignedMinutes } from './unassignedAlert';
 import type { Schedule } from '../types';
 
 type Row = Pick<Schedule, 'division' | 'staff_id' | 'staff_name' | 'status' | 'result' | 'created_at' | 'date'>;
@@ -28,10 +28,10 @@ describe('unassignedMinutes', () => {
     expect(unassignedMinutes({ ...base, status: 'cancelled' }, now, '2026-12-21')).toBeNull();
     expect(unassignedMinutes({ ...base, result: '完了' }, now, '2026-12-21')).toBeNull();
   });
-  it('過ぎた日の予定は対象外、先の日は対象', () => {
+  it('今日の予定だけ（過ぎた日・先の日は対象外）', () => {
     const now = at('2026-12-21T04:00:00+00:00');
     expect(unassignedMinutes({ ...base, date: '2026-12-20' }, now, '2026-12-21')).toBeNull();
-    expect(unassignedMinutes({ ...base, date: '2026-12-22' }, now, '2026-12-21')).toBe(120);
+    expect(unassignedMinutes({ ...base, date: '2026-12-22' }, now, '2026-12-21')).toBeNull();
   });
 });
 
@@ -41,5 +41,19 @@ describe('formatElapsed', () => {
     expect(formatElapsed(65)).toBe('1時間5分');
     expect(formatElapsed(120)).toBe('2時間');
     expect(formatElapsed(200)).toBe('3時間');
+  });
+});
+
+describe('pickNewUnassigned', () => {
+  it('まだ知らせていない 10 分以上のものを、長くたった順に返す', () => {
+    const rows = [
+      { ...base, id: 1, created_at: '2026-12-21T02:00:00+00:00' },
+      { ...base, id: 2, created_at: '2026-12-21T01:00:00+00:00' },
+      { ...base, id: 3, created_at: '2026-12-21T02:55:00+00:00' },
+      { ...base, id: 4, division: '委託', created_at: '2026-12-21T01:00:00+00:00' },
+      { ...base, id: 5, created_at: '2026-12-21T00:00:00+00:00' },
+    ];
+    const got = pickNewUnassigned(rows, new Set([5]), at('2026-12-21T03:00:00+00:00'), '2026-12-21');
+    expect(got.map(x => [x.id, x.minutes])).toEqual([[2, 120], [1, 60]]);
   });
 });
