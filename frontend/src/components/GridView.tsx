@@ -31,7 +31,7 @@ import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivision
 import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
-import { dayNoticesOf, isOfficeNotice, splitNoticesByPerson, type PersonNotice } from '../utils/dayNotices';
+import { dayNoticesOf, isOfficeNotice, noticesByPerson, type PersonNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
@@ -693,10 +693,10 @@ export const GridView: React.FC<GridViewProps> = ({
   const blockMode = personBlockView && viewMode === 'table' && sortColumn === 'default';
   const blocks: PersonBlock[] = blockMode ? personBlocks(viewSchedules) : [];
   const blockAt = new Map(blocks.map(b => [b.start, b]));
-  // 人の付いた全体事項（帰社後面談：浅沼 など）は、その人の枠のバーの下に出す。枠の無い人の用務と全員の行事は上の帯に残す
+  // 人の付いた全体事項（帰社後面談：浅沼 など）は、その人の枠のバーの下にも出す（上の帯には全部残す）
   const blockKeyOf = (b: PersonBlock): string | null =>
     b.kind === 'staff' && b.staffId !== null ? `id:${b.staffId}` : b.kind === 'name' && b.name ? `name:${b.name}` : null;
-  const { band: bandNotices, byPerson: personNotices } = splitNoticesByPerson(
+  const personNotices = noticesByPerson(
     dayNotices,
     new Set(blocks.map(blockKeyOf).filter((k): k is string => !!k)),
   );
@@ -1904,7 +1904,7 @@ export const GridView: React.FC<GridViewProps> = ({
         </div>
       </div>
 
-      {(holidayStaff.length > 0 || bandNotices.length > 0) && (
+      {(holidayStaff.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member }) => (
@@ -1916,10 +1916,10 @@ export const GridView: React.FC<GridViewProps> = ({
               </span>
             </PersonHover>
           ))}
-          {bandNotices.length > 0 && (
+          {dayNotices.length > 0 && (
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
-              {bandNotices.map(n => (
+              {dayNotices.map(n => (
                 <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
                   {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
                   <span className="day-notice-title">{n.title}</span>

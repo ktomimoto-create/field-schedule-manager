@@ -93,35 +93,24 @@ export interface PersonNotice {
 }
 
 /**
- * 全体事項を、上の帯に出すものと、表の人の枠（進み具合のバーの下）に出すものに分ける（2026-12-21 上田さん「その人の備考や全体事項はバーの下に」）。
+ * 人の付いた全体事項を、表の人の枠（進み具合のバーの下）に出す分として、その人ごとに分ける
+ * （2026-12-21 上田さん「その人の備考や全体事項はバーの下に」「上にも残して」）。
+ * 上の帯には今までどおり全部出すので、ここでは枠に出す分だけを返す。
  * - 人の用務で、その人の枠が表にあるもの → 人の枠へ
- * - 枠の無い人（終日の営業などで予定が無い）の用務と、全員の行事 → 今までどおり上の帯
+ * - 枠の無い人の用務と、全員の行事 → 返さない（上の帯にだけ出る）
  * placed: 表にある人の枠の鍵（noticePersonKey と同じ形）
  */
-export const splitNoticesByPerson = (
-  notices: DayNotice[],
-  placed: Set<string>,
-): { band: DayNotice[]; byPerson: Map<string, PersonNotice[]> } => {
+export const noticesByPerson = (notices: DayNotice[], placed: Set<string>): Map<string, PersonNotice[]> => {
   const byPerson = new Map<string, PersonNotice[]>()
-  const band: DayNotice[] = []
   for (const n of notices) {
-    if (n.kind !== 'task') {
-      band.push(n)
-      continue
-    }
-    const rest: DayNoticePerson[] = []
+    if (n.kind !== 'task') continue
     for (const p of n.people) {
       const key = noticePersonKey(p.schedule)
-      if (!placed.has(key)) {
-        rest.push(p)
-        continue
-      }
+      if (!placed.has(key)) continue
       const list = byPerson.get(key) ?? []
       list.push({ key: `${n.key}-${p.schedule.id}`, title: n.title, extra: p.extra })
       byPerson.set(key, list)
     }
-    if (rest.length === n.people.length) band.push(n)
-    else if (rest.length) band.push({ ...n, people: rest, text: `${n.title}：${rest.map(p => p.name + p.extra).join('・')}` })
   }
-  return { band, byPerson }
+  return byPerson
 }
