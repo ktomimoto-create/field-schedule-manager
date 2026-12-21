@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21l',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: 'FE画面の「到着を記録」',
+        items: [
+          '次の訪問先の近く（150m 以内）に 15 分以上いるのに到着が押されていないとき、FE画面に「◯◯の近くに◯分います。着いていたら到着を記録してください。」と「到着を記録」を出します。出発を押し忘れていても、ここから到着を記録できます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21k',
     date: '2026-12-21',
     sections: [

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { isLrtSchedule } from '../../types'
+import { cleanMetadata, isLrtSchedule } from '../../types'
 import { ArrowRightToLine } from 'lucide-react'
 import type { Schedule } from '../../types'
 import { getShortName } from '../../types'
@@ -44,7 +44,7 @@ const DETAIL_FIELDS: { label: string; value: (s: Schedule) => string | null | un
   { label: 'エリア', value: s => [s.prefecture, s.area].filter(Boolean).join(' ') },
   { label: '依頼番号', value: s => s.request_number },
   { label: '障害区分', value: s => s.disorder_type },
-  { label: '備考', value: s => s.notes },
+  { label: '備考', value: s => cleanMetadata(s.notes) },
 ]
 
 function CalendarChip({ schedule: s, onOpen, onHover }: ChipProps) {
