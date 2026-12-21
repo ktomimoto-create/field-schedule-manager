@@ -2177,6 +2177,7 @@ tr:hover .cell-edit-modal-btn {
     flex-wrap: nowrap;
     white-space: nowrap;
   }
+}
 
 /* 表のタイプ・BOX・種別・エリアをバッジにする（2026-12-21 上田さん「種別、タイプ、BOX、エリアはバッジにして、エリアはカードの時の色と合わせて」） */
 .spreadsheet-table td.chip-cell { text-align: center; }
