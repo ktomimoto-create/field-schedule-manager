@@ -1046,7 +1046,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           <div className="dm-map-bl">
             {mapNote && <div className="dm-map-note">{mapNote}</div>}
             {settings.weather && (
-              <DmWeatherPanel weather={weather} frame={rainFrame} onChangeAt={at => setRainAt(at === weather.now ? null : at)} onFocusTyphoon={focusTyphoon} zoomNote={usingGoogle} />
+              <DmWeatherPanel weather={weather} frame={rainFrame} onChangeAt={at => setRainAt(at === weather.now ? null : at)} onFocusTyphoon={focusTyphoon} />
             )}
           </div>
         )}

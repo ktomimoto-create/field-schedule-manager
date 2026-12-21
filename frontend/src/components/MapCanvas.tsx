@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchRoadPath } from '../utils/roadRoute';
+import { overzoomTile } from '../utils/overzoom';
 import type { MapKind } from '../utils/mapKind';
 
 // 地図の入口。Google Maps のキー（VITE_GOOGLE_MAPS_API_KEY）があれば Google、無い・読み込めない・キーが弾かれたら地理院地図（Leaflet）で表示する。
@@ -175,6 +176,39 @@ const createOverlayClass = () =>
 
 /* ---------- Google 版 ---------- */
 
+/** 重ねるタイルを、タイルがある細かさ（maxNativeZoom）より拡大したときに引き伸ばして出す上限（拡大の段数） */
+const MAX_OVERZOOM = 9;
+
+/**
+ * 重ねるタイル（雨雲など）の Google 用の層。google.maps.ImageMapType は maxZoom より拡大するとタイルを出さない
+ * （雨雲は拡大 10 までしか無いので、寄ると消えていた。2026-12-21 上田さん「これより寄ると雨雲消える」）。
+ * maxNativeZoom より拡大したら、親のタイル（maxNativeZoom の 1 枚）を拡大して、その一部を切り出して出す（地理院地図の Leaflet の maxNativeZoom と同じ見え方）
+ */
+const overzoomMapType = ({ url, opacity, maxNativeZoom, minZoom }: MapTileOverlay): google.maps.MapType => ({
+  tileSize: new google.maps.Size(256, 256),
+  maxZoom: maxNativeZoom + MAX_OVERZOOM,
+  minZoom: minZoom ?? 0,
+  name: 'overlay',
+  alt: 'overlay',
+  projection: null,
+  radius: 6378137,
+  getTile: (coord, zoom, doc) => {
+    const el = doc.createElement('div');
+    el.style.cssText = `position:relative;width:256px;height:256px;overflow:hidden;opacity:${opacity};pointer-events:none`;
+    const t = minZoom != null && zoom < minZoom ? null : overzoomTile(coord.x, coord.y, zoom, maxNativeZoom, MAX_OVERZOOM);
+    if (!t) return el;
+    const img = doc.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    img.src = url.replace('{z}', String(t.z)).replace('{x}', String(t.x)).replace('{y}', String(t.y));
+    img.style.cssText = `position:absolute;left:${t.left}px;top:${t.top}px;width:${256 * t.scale}px;height:${256 * t.scale}px;max-width:none`;
+    img.onerror = () => img.remove();
+    el.appendChild(img);
+    return el;
+  },
+  releaseTile: () => {},
+});
+
 const NO_LINES: MapLine[] = [];
 const NO_CIRCLES: MapCircle[] = [];
 /** 線の下に敷くふちの、線の左右それぞれの幅（px） */
@@ -318,17 +352,7 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
     if (!map) return;
     map.overlayMapTypes.clear();
     if (!overlay) return;
-    const { url, opacity, maxNativeZoom, minZoom } = overlay;
-    map.overlayMapTypes.push(
-      new google.maps.ImageMapType({
-        tileSize: new google.maps.Size(256, 256),
-        opacity,
-        maxZoom: maxNativeZoom,
-        minZoom,
-        name: 'overlay',
-        getTileUrl: (coord, zoom) => (zoom > maxNativeZoom ? '' : url.replace('{z}', String(zoom)).replace('{x}', String(coord.x)).replace('{y}', String(coord.y))),
-      })
-    );
+    map.overlayMapTypes.push(overzoomMapType(overlay));
     // overlayKey に中身をまとめている
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, overlayKey]);
