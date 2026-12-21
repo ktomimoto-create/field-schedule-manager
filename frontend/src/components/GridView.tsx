@@ -951,6 +951,20 @@ export const GridView: React.FC<GridViewProps> = ({
     onOpenAddModal(selectedDate, { staffName, targetTime });
   };
 
+  // 全体事項の札を押すと、その予定の画面を開いて直せる（2026-12-21 上田さん「表から直せるように」）。
+  // シートから来た分も、取り込みは 3 者比較なので、シートの同じ項目が変わらない限りアプリで直した値が残る
+  const canOpenNotice = canManageSchedules(currentUserRole) || currentUserRole === 'viewer';
+  const noticeOpenProps = (s: Schedule | undefined, label: string) => !s || !canOpenNotice ? {} : {
+    role: 'button' as const,
+    tabIndex: 0,
+    'aria-label': `${label}を開いて直す`,
+    'data-open': '',
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); onOpenEditModal(s); },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenEditModal(s); }
+    },
+  };
+
   // 人ごとにまとめる表示の、左端の人の枠（顔写真と名前・進み具合のバー・残りの件数・予定の追加）
   const renderPersonBlockCell = (b: PersonBlock) => {
     const member = b.staffId !== null ? staff.find(st => st.id === b.staffId) : undefined;
@@ -1018,7 +1032,7 @@ export const GridView: React.FC<GridViewProps> = ({
           {notices.length > 0 && (
             <ul className="person-block-notices" aria-label={`${short} さんの全体事項`}>
               {notices.map(n => (
-                <li key={n.key} className="person-block-notice" title={`全体事項：${n.title}${n.extra}`}>
+                <li key={n.key} className="person-block-notice" title={`全体事項：${n.title}${n.extra}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, `${n.title}${n.extra}`)}>
                   <Megaphone size={12} className="person-block-notice-icon" aria-hidden />
                   <span className="person-block-notice-text">{n.title}{n.extra}</span>
                 </li>
@@ -1923,7 +1937,7 @@ export const GridView: React.FC<GridViewProps> = ({
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
               {dayNotices.map(n => (
-                <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
+                <span key={n.key} className={`day-notice is-${n.kind}`} title={`${n.text}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...(n.kind === 'event' ? noticeOpenProps(n.schedule, n.text) : {})}>
                   {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
                   <span className="day-notice-title">{n.title}</span>
                   {n.kind === 'task' ? (
@@ -1932,7 +1946,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {n.people.map((p, i) => {
                         const member = staff.find(x => x.id === p.schedule.staff_id) ?? findStaffByName(staff, p.schedule.staff_name);
                         return (
-                          <span key={p.schedule.id} className="day-notice-person">
+                          <span key={p.schedule.id} className="day-notice-person" {...noticeOpenProps(p.schedule, `${n.title}：${p.name}${p.extra}`)}>
                             {i > 0 && <span className="day-notice-sep">・</span>}
                             <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name)}>
                               <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
