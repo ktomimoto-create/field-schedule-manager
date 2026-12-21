@@ -368,8 +368,9 @@ header {
   /* 表の物件名の列で、物件名が長くても縮まないように（2 行で切れる物件名の外に置くため） */
   flex-shrink: 0;
 }
-/* 表の物件名の列では、物件名の右に並べる（左の余白は wrapper の gap で取る） */
-.property-cell-wrapper > .added-badge { margin-left: 0; }
+/* 表の物件名の列では、2 行で切る物件名の枠の外（右）に並べる（左の余白は wrapper の gap で取る）。
+   flex の上下の真ん中だと物件名の字より約 0.6px 下になる（2026-12-21 実測）ので、下に 0.11em 足して持ち上げる（差 0.01px 以内。2 行の物件名でも同じ） */
+.property-cell-wrapper > .added-badge { margin-left: 0; margin-bottom: 0.11em; }
 
 .editing-lock-badge {
   display: inline-flex;
