@@ -1025,7 +1025,7 @@ export const GridView: React.FC<GridViewProps> = ({
     const transports = new Map<string, React.ReactNode>();
     // 回るエリア（同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
     // 並びは拠点（東は本社・西は大阪支店）から近い順（utils/areaOrder.ts）
-    const placeItems = new Map<string, { key: string; node: React.ReactNode; prefLabel: string; dist: number | null }>();
+    const placeItems = new Map<string, { key: string; node: React.ReactNode; prefLabel: string; areaLabel: string; dist: number | null }>();
     const blockBranch = member ? resolveStaffBranch(member) : (viewSchedules[b.start]?.branch === 'osaka' ? 'osaka' : 'tokyo');
     const basePos = planCtx.branchPos?.(blockBranch === 'osaka' ? 'osaka' : 'honsha') ?? null;
     // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
@@ -1035,12 +1035,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
         const t = transportBadgeOf(s);
         if (t && !transports.has(t.key)) transports.set(t.key, t.node);
-        const pk = areaKeyOf(s);
-        if (pk === '|' || placeItems.has(pk)) continue;
-        const at = areaPos[pk] ?? null;
+        // 札は画面に出る「県＋エリア」でまとめる（県別が空・「23」・読めない値でも、同じ港区なら 1 つ）
+        const tone = placeTone(s.prefecture || '', s.area || '');
+        if (!tone) continue;
+        const pk = `${tone.prefLabel}|${tone.areaLabel}`;
+        const at = areaPos[areaKeyOf(s)] ?? null;
         const dist = basePos && at ? distanceM(basePos, at) : null;
+        const known = placeItems.get(pk);
+        if (known) {
+          if (dist !== null && (known.dist === null || dist < known.dist)) known.dist = dist;
+          continue;
+        }
         const chip = placeChipOf(s);
-        if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: placeTone(s.prefecture || '', s.area || '')?.prefLabel || '', dist });
+        if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: tone.prefLabel, areaLabel: tone.areaLabel, dist });
       }
     }
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す

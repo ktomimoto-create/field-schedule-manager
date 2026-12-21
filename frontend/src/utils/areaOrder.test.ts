@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { orderPlaces } from './areaOrder'
+import { AREA_ORDER, orderPlaces } from './areaOrder'
 
-const p = (key: string, prefLabel: string, distKm: number | null) => ({ key, prefLabel, dist: distKm === null ? null : distKm * 1000 })
+const p = (key: string, prefLabel: string, distKm: number | null, areaLabel = key) => ({ key, prefLabel, areaLabel, dist: distKm === null ? null : distKm * 1000 })
 const keys = (xs: { key: string }[]) => xs.map(x => x.key)
 
 describe('orderPlaces（人の枠の回るエリアを拠点から近い順に）', () => {
@@ -49,5 +49,30 @@ describe('orderPlaces（人の枠の回るエリアを拠点から近い順に�
     const items = [p('練馬区', '23区', 9), p('千代田区', '23区', 1)]
     orderPlaces(items, 'tokyo')
     expect(keys(items)).toEqual(['練馬区', '千代田区'])
+  })
+})
+
+describe('orderPlaces（県の中は役所の一覧の順）', () => {
+  it('23区は決まった順（2026-12-21 上田さん「新宿、中野、豊島、練馬では？」）。距離が近くても豊島区は新宿区・中野区のあと', () => {
+    const items = [p('練馬区', '23区', 13.5), p('豊島区', '23区', 6.5), p('新宿区', '23区', 6.6), p('中野区', '23区', 10.3), p('千代田区', '23区', 2)]
+    expect(keys(orderPlaces(items, 'tokyo'))).toEqual(['千代田区', '新宿区', '中野区', '豊島区', '練馬区'])
+  })
+
+  it('市・政令市の区も一覧の順（千葉市の区 → 市川市 → 船橋市、横浜市の区 → 川崎市の区 → 鎌倉市）', () => {
+    const items = [
+      p('船橋市', '千葉県', 20), p('美浜区', '千葉県', 30), p('市川市', '千葉県', 15), p('稲毛区', '千葉県', 33),
+      p('鎌倉市', '神奈川県', 45), p('中原区', '神奈川県', 18), p('青葉区', '神奈川県', 25), p('鶴見区', '神奈川県', 20),
+    ]
+    expect(keys(orderPlaces(items, 'tokyo'))).toEqual(['鶴見区', '青葉区', '中原区', '鎌倉市', '稲毛区', '美浜区', '市川市', '船橋市'])
+  })
+
+  it('一覧に無いエリアは、一覧にあるエリアのあとに距離の順。関東以外の県の中は距離の順', () => {
+    const items = [p('X町', '埼玉県', 5), p('川口市', '埼玉県', 13), p('Y村', '埼玉県', 3), p('城東区', '大阪府', 5), p('中央区', '大阪府', 1)]
+    expect(keys(orderPlaces(items, 'tokyo'))).toEqual(['川口市', 'Y村', 'X町', '中央区', '城東区'])
+  })
+
+  it('23区の一覧は 23 区ぜんぶ、重なりなし', () => {
+    expect(AREA_ORDER['23区']).toHaveLength(23)
+    for (const list of Object.values(AREA_ORDER)) expect(new Set(list).size).toBe(list.length)
   })
 })

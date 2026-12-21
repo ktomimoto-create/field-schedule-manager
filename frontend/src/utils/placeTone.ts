@@ -71,7 +71,7 @@ const SUFFIX_PREF: Record<string, string> = { T: '23', C: '千葉', S: '埼玉',
 
 const prefByKey = (k: string) => PREFS.find(p => p.key === k);
 
-const PREF47 = [
+export const PREF47 = [
   '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
   '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
   '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
@@ -112,6 +112,8 @@ export const placeTone = (prefRaw: string, areaRaw: string): PlaceTone | null =>
     if (!area) area = key;
     key = '';
   }
+  // 県別に県として読めない値（号機の「110022」など）が入っているときは空として読む（2026-12-21 上田さん: 港区が 2 つで色が違う）
+  if (key && !prefByKey(key) && !PREF47.includes(prefFullName(prefRaw))) key = '';
   // 県別が空なら、区の見分けの印か、1 つの県にしか無い名前から県を決める
   if (!key && area) {
     if (m && SUFFIX_PREF[m[2]]) key = SUFFIX_PREF[m[2]];
