@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21j',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: '表の結果と「追加」',
+        items: [
+          '結果の列を広げ、「✓完了 10:33 シート」が 2 段に折り返さず 1 行に並ぶようにしました。',
+          '物件名の横の「追加」が少し下にずれていたのを、物件名の文字の上下の真ん中にそろえました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21i',
     date: '2026-12-21',
     sections: [
