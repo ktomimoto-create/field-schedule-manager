@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Schedule } from '../types';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
+import { normalizeLrtAddress } from './lrtSchedules';
 import { placeTone } from './placeTone';
 
 /** 予定のエリアのキー（県別|エリア。表の人の枠の「回るエリア」と同じ） */
@@ -61,9 +62,7 @@ export const useAreaPositions = (schedules: Schedule[]): Record<string, LatLng |
       for (const s of rows) {
         const k = areaKeyOf(s);
         if (queryOf.get(k)) continue;
-        const lrtAddr = (s.lrt_detail?.address || '').trim();
-        const lrtPref = (s.lrt_detail?.prefecture || '').trim();
-        const address = addr[unit(s)] || (lrtAddr && lrtPref && !lrtAddr.startsWith(lrtPref) ? `${lrtPref}${lrtAddr}` : lrtAddr);
+        const address = addr[unit(s)] || normalizeLrtAddress(s.lrt_detail?.address, s.lrt_detail?.prefecture);
         const q = areaQueryFromAddress(address, s.area || '') || areaQueryFallback(s.prefecture || '', s.area || '');
         queryOf.set(k, q);
       }
