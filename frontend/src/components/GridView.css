@@ -682,7 +682,17 @@
 .dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
 .btn-result-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.btn-result-time { font-size: 0.65rem; opacity: 0.8; }
+.btn-result-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.65rem;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+/* 完了・NG にした人（時刻の右）。名前は省かない */
+.btn-result-by { font-weight: 700; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
 .result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
