@@ -50,6 +50,8 @@ interface TimelineViewProps {
   onToggleCollapse?: (staffId: number) => void;
   /** 見出しの右に足す表示（動態管理の状態など） */
   renderHeaderExtra?: (member: Staff) => React.ReactNode;
+  /** 見出しのすぐ下に足す表示（動態管理の、その人の全体事項など）。たたんでいても出す */
+  renderBelowHeader?: (member: Staff) => React.ReactNode;
   /** 見出しを押したとき（地図をその人に寄せるなど） */
   onSelectStaff?: (staffId: number) => void;
   selectedStaffId?: number | null;
@@ -76,6 +78,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   collapsedIds,
   onToggleCollapse,
   renderHeaderExtra,
+  renderBelowHeader,
   onSelectStaff,
   selectedStaffId,
   staffFilter,
@@ -514,6 +517,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   <ChevronDown size={16} className="board-collapse-icon" />
                 ))}
               </div>
+              {renderBelowHeader?.(member)}
 
               {!(collapsible && collapsed.has(member.id)) && (
               <div className="board-cards-list">

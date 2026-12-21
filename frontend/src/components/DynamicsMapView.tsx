@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, Megaphone, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
-import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
+import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
 import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
@@ -14,7 +14,7 @@ import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } fro
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
-import { isOfficeNotice } from '../utils/dayNotices';
+import { dayNoticesOf, isOfficeNotice, noticesByPerson } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
@@ -330,10 +330,55 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     else setCollapsed(fold ? new Set(shownIds) : new Set());
   };
   // スマホの一覧には、終わった便（完了・NG・キャンセル）を出さない（進み具合のバーと残りの数には入る）
+  // 社内用務（全体事項）は予定のカードにせず、人の見出しの下と一覧の上に出す（2026-12-21 上田さん「社内用務（備考）はここじゃなくて、別で表現したい」）
   const listSchedules = useMemo(
-    () => (compact ? schedules.filter(s => !isResultClosed(s.result) && s.status !== 'cancelled') : schedules),
+    () => schedules.filter(s => !isOfficeNotice(s) && (!compact || (!isResultClosed(s.result) && s.status !== 'cancelled'))),
     [compact, schedules],
   );
+  const dayNotices = useMemo(
+    () =>
+      dayNoticesOf(
+        schedules.filter(s => s.date === today),
+        s => {
+          const st = staff.find(x => x.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
+          return getShortName(st ? st.name : s.staff_name || '');
+        },
+      ),
+    [schedules, staff, today],
+  );
+  // 一覧に見出しがある人の分は見出しの下へ。見出しの無い人の用務と全員の行事は一覧の上へ
+  const personNotices = useMemo(() => noticesByPerson(dayNotices, new Set(listedIds.map(id => `id:${id}`))), [dayNotices, listedIds]);
+  const topNotices = useMemo(
+    () =>
+      dayNotices.flatMap((n): { key: string; kind: 'task' | 'event'; text: string; schedule?: Schedule }[] => {
+        if (n.kind === 'event') return [{ key: n.key, kind: n.kind, text: n.text, schedule: n.schedule }];
+        const rest = n.people.filter(pp => !(pp.schedule.staff_id != null && listedIds.includes(pp.schedule.staff_id)));
+        return rest.length ? [{ key: n.key, kind: n.kind, text: `${n.title}：${rest.map(pp => pp.name + pp.extra).join('・')}`, schedule: rest.length === 1 ? rest[0].schedule : undefined }] : [];
+      }),
+    [dayNotices, listedIds],
+  );
+  // 押すと予定の画面を開いて直せる（表の全体事項と同じ。予定管理者・閲覧者）
+  const canOpenNotice = canManageSchedules(currentUserRole) || currentUserRole === 'viewer';
+  const noticeOpenProps = (s: Schedule | undefined, label: string) =>
+    !s || !canOpenNotice
+      ? {}
+      : {
+          role: 'button' as const,
+          tabIndex: 0,
+          'aria-label': `${label}を開いて直す`,
+          'data-open': '',
+          onClick: (e: React.MouseEvent) => {
+            e.stopPropagation();
+            onOpenEditModal(s);
+          },
+          onKeyDown: (e: React.KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenEditModal(s);
+            }
+          },
+        };
 
   // カード: カーソルを乗せた人（無ければ選んだ人）の状態・更新時刻・進み具合・現在地
   const cardPerson = people.find(p => p.key === (hoverKey ?? selectedKey)) || null;
@@ -744,6 +789,16 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           </button>
         </div>
 
+        {topNotices.length > 0 && (
+          <ul className="dm-notices" aria-label="全体事項">
+            {topNotices.map(n => (
+              <li key={n.key} className="dm-notice" title={`全体事項：${n.text}${n.schedule && canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, n.text)}>
+                {n.kind === 'event' ? <CalendarDays size={12} className="dm-notice-icon" aria-hidden /> : <Megaphone size={12} className="dm-notice-icon" aria-hidden />}
+                <span className="dm-notice-text">{n.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="dm-list dm-board">
           <TimelineView
             embedded
@@ -759,6 +814,20 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             onSelectStaff={id => {
               const p = personById.get(id);
               if (p) focus(p);
+            }}
+            renderBelowHeader={m => {
+              const list = personNotices.get(`id:${m.id}`);
+              if (!list?.length) return null;
+              return (
+                <ul className="dm-notices is-person" aria-label={`${getShortName(m.name)} さんの全体事項`}>
+                  {list.map(n => (
+                    <li key={n.key} className="dm-notice" title={`全体事項：${n.title}${n.extra}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, `${n.title}${n.extra}`)}>
+                      <Megaphone size={12} className="dm-notice-icon" aria-hidden />
+                      <span className="dm-notice-text">{n.title}{n.extra}</span>
+                    </li>
+                  ))}
+                </ul>
+              );
             }}
             renderHeaderExtra={m => {
               const p = personById.get(m.id);
