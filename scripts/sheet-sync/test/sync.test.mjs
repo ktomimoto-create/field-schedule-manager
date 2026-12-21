@@ -488,3 +488,12 @@ test('依頼番号が空の障害の行は、FC の依頼一覧から号機で 1
   await syncDay(db, '2026-12-11', rows('99999999999'))
   assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, '99999999999')
 })
+
+test('引取りの行は、依頼番号が空でも FC の依頼一覧から補わない（同じ号機の障害の依頼番号が入ってしまうため。2026-12-21）', async () => {
+  const db = await freshDb()
+  await addStaff(db, '佐藤 健文')
+  await db.exec(`insert into fc_requests values ('26121000011','U9','2026-12-10')`)
+  const r = await syncDay(db, '2026-12-11', [{ ...row({ unit: 'U9', property: 'A9', staff: '佐藤', workType: '引取り' }), request_number: '' }])
+  assert.equal(r.refno_filled, 0)
+  assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, null)
+})
