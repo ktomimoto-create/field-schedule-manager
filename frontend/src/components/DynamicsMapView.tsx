@@ -15,6 +15,7 @@ import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
+import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
@@ -189,6 +190,18 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const visits = buildDayState(p.visits, p.events).visits;
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
       if (a) m.set(p.key, a);
+    }
+    return m;
+  }, [people, isToday, today, nowMs]);
+
+  // いまの遅れ（今日だけ）: 向かっている訪問の間に合う時刻・作業中の訪問の終わりの時刻を何分過ぎたか
+  const delays = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!isToday) return m;
+    for (const p of people) {
+      const visits = buildDayState(p.visits, p.events).visits;
+      const d = currentDelayMin({ visits, ended: p.status === 'done', date: today, nowMs });
+      if (d != null) m.set(p.key, d);
     }
     return m;
   }, [people, isToday, today, nowMs]);
@@ -598,6 +611,16 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                       <span className="dm-muted">—</span>
                     )}
                   </span>
+                  {/* いまの遅れ（遅れているときだけ。無い人も幅を取って、列の位置をそろえる） */}
+                  {(() => {
+                    const d = delays.get(p.key) ?? null;
+                    const late = d != null && d >= 1;
+                    return (
+                      <span className={`dm-delay dm-num is-${delayTone(d)}`} title={late ? `いまの遅れ ${formatDelay(d)}` : undefined}>
+                        {late ? formatDelay(d) : ''}
+                      </span>
+                    );
+                  })()}
                   {/* 注意（無い人も幅を取って、列の位置をそろえる） */}
                   <span className="dm-alert" title={alerts.get(p.key) ?? undefined}>
                     {alerts.has(p.key) && <TriangleAlert size={14} aria-label={alerts.get(p.key)} />}
@@ -764,6 +787,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     )}
                   </dd>
                 </div>
+                {delays.has(cardPerson.key) && (
+                  <div>
+                    <dt>遅れ</dt>
+                    <dd>
+                      <span className={`dm-card-delay dm-num is-${delayTone(delays.get(cardPerson.key) ?? null)}`}>{formatDelay(delays.get(cardPerson.key) ?? null)}</span>
+                    </dd>
+                  </div>
+                )}
                 {alerts.has(cardPerson.key) && (
                   <div className="dm-card-alert">
                     <dt>注意</dt>
