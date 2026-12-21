@@ -67,6 +67,13 @@ describe('全体事項を表の人の枠へ分ける（バーの下に出す。�
     expect([...byPerson.keys()]).toEqual(['id:15', 'id:17'])
     expect(byPerson.get('id:15')?.map(n => n.title + n.extra)).toEqual(['帰社後面談'])
     expect(byPerson.get('id:17')?.map(n => n.title + n.extra)).toEqual(['今井モータース 15:00'])
+    // 押して直すために、元の予定を持っている
+    expect(byPerson.get('id:15')?.[0].schedule.id).toBe(1)
+  })
+
+  it('全員の行事も、押して直すために元の予定を持っている', () => {
+    const ev = dayNoticesOf(list, name).find(n => n.kind === 'event')
+    expect(ev?.schedule?.id).toBe(4)
   })
 
   it('同じ用務の人が並んでいても、枠のある人の分だけを返す', () => {
