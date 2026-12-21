@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bell, Check, X } from 'lucide-react'
+import { AlertTriangle, Bell, Check, X } from 'lucide-react'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import './Notification.css'
 
@@ -36,13 +36,13 @@ export function NotificationToast({ notice, onOpen, onCheck, onClose }: Props) {
       <button
         type="button"
         className="nt-toast-body"
-        title="この予定を開く"
+        title="表でこの予定の結果へ移る"
         onClick={() => {
           onOpen(notice.scheduleId)
           onClose()
         }}
       >
-        <Bell size={16} />
+        {notice.kind === 'unassigned' ? <AlertTriangle size={16} /> : <Bell size={16} />}
         <span>{noticeText(notice)}</span>
       </button>
       {notice.kind === 'complete' && onCheck && (

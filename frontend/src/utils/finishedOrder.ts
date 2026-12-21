@@ -1,5 +1,9 @@
 import type { Schedule } from '../types';
 
+/** キャンセルの予定（予定がキャンセル、または結果がキャンセル）。並べ替えでは動かさない（compareSchedules で最下部に寄せてある） */
+const isCancelledRow = (s: Pick<Schedule, 'status'> & { result?: string | null }): boolean =>
+  s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル';
+
 /** 終わった予定（結果が完了・NG） */
 export const isFinishedSchedule = (s: Pick<Schedule, 'result'>): boolean => s.result === '完了' || s.result === 'NG';
 
@@ -42,15 +46,47 @@ export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'c
   while (i < list.length) {
     const head = list[i];
     const sid = head.staff_id;
-    if (sid === null || sid === undefined || head.status === 'cancelled') {
+    if (sid === null || sid === undefined || isCancelledRow(head)) {
       out.push(head);
       i++;
       continue;
     }
     let j = i;
-    while (j < list.length && list[j].staff_id === sid && list[j].status !== 'cancelled') j++;
+    while (j < list.length && list[j].staff_id === sid && !isCancelledRow(list[j])) j++;
     out.push(...orderFinishedFirst(list.slice(i, j)));
     i = j;
+  }
+  return out;
+}
+
+/**
+ * 表（行動予定の表）用: 同じ担当者の予定を、その担当者がいちばん初めに出てくる位置にまとめる（それ以外の順はそのまま）。
+ * - コースは予定ごとに入るので、同じ人でもコースが違う予定や LRT の行（名簿のコース）が離れて並んでいた
+ *   （2026-12-18 上田さん「米田君がまとまっていない」）
+ * - 担当者のいない予定（委託の会社名だけの行など）とキャンセルは動かさない
+ */
+export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null }>(list: T[]): T[] {
+  const keyOf = (s: T): string | null =>
+    s.staff_id === null || s.staff_id === undefined || isCancelledRow(s) ? null : String(s.staff_id);
+  const groups = new Map<string, T[]>();
+  for (const s of list) {
+    const k = keyOf(s);
+    if (k === null) continue;
+    const g = groups.get(k);
+    if (g) g.push(s);
+    else groups.set(k, [s]);
+  }
+  const out: T[] = [];
+  const done = new Set<string>();
+  for (const s of list) {
+    const k = keyOf(s);
+    if (k === null) {
+      out.push(s);
+      continue;
+    }
+    if (done.has(k)) continue;
+    done.add(k);
+    out.push(...(groups.get(k) ?? []));
   }
   return out;
 }

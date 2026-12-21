@@ -1,17 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, LocateFixed, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
-import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
+import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
+import { buildTrail } from '../utils/trail';
+import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
+import { formatDistance, nearestPeople } from '../utils/nearestPeople';
+import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
+import { useBranchBase } from '../utils/route';
+import { nearestFrame, RAIN_MAX_ZOOM, useWeather } from '../utils/weather';
+import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
-import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
+import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
+import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { isOfficeNotice } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
+import { dayFitPoints } from '../utils/dayFitPoints';
+import { matchesPerson, searchTokens } from '../utils/dmSearch';
+import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
+import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
@@ -82,6 +94,40 @@ const statusOf = (events: FeEvent[]): Status => {
   return ({ shift_start: 'ready', depart: 'moving', arrive: 'working', finish: 'waiting', shift_end: 'done' } as const)[last.kind];
 };
 
+/** 地図に出さない人（Person.key。名簿にある人は id-◯、名簿に無い担当名は name-◯。この端末に残す） */
+const HIDDEN_KEY = 'fsm_dm_hidden_people';
+const readHidden = (): Set<string> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+};
+
+/** 地図の表示の設定（この端末に残す）: 地図の種類・一覧を開いているか */
+const SETTINGS_KEY = 'fsm_dm_map_settings';
+interface MapSettings {
+  kind: MapKind;
+  listOpen: boolean;
+  /** 気象防災情報（雨雲・台風）を重ねるか */
+  weather: boolean;
+}
+const readSettings = (): MapSettings => {
+  const fallback: MapSettings = { kind: 'map', listOpen: true, weather: false };
+  try {
+    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null') as Partial<MapSettings> | null;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return fallback;
+    return {
+      kind: MAP_KINDS.includes(v.kind as MapKind) ? (v.kind as MapKind) : fallback.kind,
+      listOpen: typeof v.listOpen === 'boolean' ? v.listOpen : fallback.listOpen,
+      weather: typeof v.weather === 'boolean' ? v.weather : fallback.weather,
+    };
+  } catch {
+    return fallback;
+  }
+};
+
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder }) => {
@@ -117,9 +163,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       return map.get(key)!;
     };
     for (const s of todays) {
-      if (!s.staff_id && !s.staff_name) continue;
-      const member = staff.find(st => st.id === s.staff_id);
-      ensure(member, s.staff_name || '').visits.push(s);
+      // 名簿にいない担当名だけの予定（委託など）は、左の一覧に行が無いので地図にも出さない
+      const member = mapStaffOf(s, staff);
+      if (!member) continue;
+      ensure(member, member.name).visits.push(s);
     }
     for (const e of evToday) {
       const member = staff.find(st => st.id === e.staff_id);
@@ -147,6 +194,43 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   }, [schedules, staff, feEvents, fePositions, today]);
 
   // 注意の一文（今日だけ）: 勤務中なのに位置が 15 分以上届いていない／最初の訪問の時刻を過ぎても勤務開始が押されていない
+  // 作業中の可能性（今日だけ。FE動態の fd_dwell）: 勤務中で位置が新しく、最新の位置がまだ到着していない訪問先の 150m 以内の人を候補にし、
+  // 候補の人だけその日の位置の履歴を読んで、15 分以上とどまっているかを見る（全員の履歴は読まない）
+  const dwellCands = useMemo(() => {
+    const out: { key: string; staffId: number; name: string; site: LatLng; pos: LatLng & { at: string } }[] = [];
+    if (!isToday) return out;
+    for (const p of people) {
+      const onShift = p.status !== 'off' && p.status !== 'done';
+      if (!onShift || !p.pos || !p.member || isPositionStale(onShift, p.pos, nowMs)) continue;
+      const notArrived = buildDayState(p.visits, p.events)
+        .visits.filter(v => v.stage === 'todo' || v.stage === 'moving')
+        .map(v => ({ name: v.schedule.property_name || v.schedule.work_type || '訪問先', site: sitePos[(v.schedule.unit_number || '').trim()] ?? null }));
+      const c = dwellCandidate(p.pos, notArrived);
+      if (c?.site) out.push({ key: p.key, staffId: p.member.id, name: c.name, site: c.site, pos: p.pos });
+    }
+    return out;
+  }, [people, isToday, sitePos, nowMs]);
+  const dwellKey = dwellCands.map(c => `${c.key}@${c.pos.at}@${c.name}`).join('|');
+  const [dwells, setDwells] = useState<Map<string, { name: string; minutes: number }>>(() => new Map());
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(
+      dwellCands.map(async c => {
+        const rows = await listPositionTrail(c.staffId, today, isSandbox);
+        const pts = [...rows.map(r => ({ lat: r.lat, lng: r.lng, at: r.recorded_at })), c.pos].sort((a, b) => a.at.localeCompare(b.at));
+        const minutes = dwellMinutes(dwellSince(pts, c.site), c.pos.at);
+        return minutes == null ? null : ([c.key, { name: c.name, minutes }] as const);
+      })
+    ).then(list => {
+      if (!cancelled) setDwells(new Map(list.filter((x): x is NonNullable<typeof x> => x != null)));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // dwellKey に候補の人・最新の位置の時刻・訪問先をまとめている（位置が届くたびに読み直す）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dwellKey, today, isSandbox]);
+
   const alerts = useMemo(() => {
     const m = new Map<string, string>();
     if (!isToday) return m;
@@ -154,7 +238,21 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const onShift = p.status !== 'off' && p.status !== 'done';
       const visits = buildDayState(p.visits, p.events).visits;
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
+      const d = dwells.get(p.key);
       if (a) m.set(p.key, a);
+      else if (d) m.set(p.key, `「${d.name}」の近くに${d.minutes}分います。到着が押されていない（作業中の可能性）`);
+    }
+    return m;
+  }, [people, isToday, today, nowMs, dwells]);
+
+  // いまの遅れ（今日だけ）: 向かっている訪問の間に合う時刻・作業中の訪問の終わりの時刻を何分過ぎたか
+  const delays = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!isToday) return m;
+    for (const p of people) {
+      const visits = buildDayState(p.visits, p.events).visits;
+      const d = currentDelayMin({ visits, ended: p.status === 'done', date: today, nowMs });
+      if (d != null) m.set(p.key, d);
     }
     return m;
   }, [people, isToday, today, nowMs]);
@@ -165,9 +263,39 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     return c;
   }, [people]);
 
-  const shown = filter === 'all' ? people : people.filter(p => p.status === filter);
+  // 一覧の検索（氏名・物件名・号機・依頼番号・エリア・県）
+  const [query, setQuery] = useState('');
+  const tokens = useMemo(() => searchTokens(query), [query]);
+  /** 一覧に出す人（状態の札と検索で絞る） */
+  const listed = useMemo(
+    () => people.filter(p => (filter === 'all' || p.status === filter) && matchesPerson(p.name, p.visits, tokens)),
+    [people, filter, tokens]
+  );
+  // 地図に出さない人（一覧の目のアイコンで切り替える。この端末に残す）
+  const [hidden, setHidden] = useState<Set<string>>(readHidden);
+  const updateHidden = (next: Set<string>) => {
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+    } catch { /* 残せない環境では画面の中だけ */ }
+  };
+  const isHidden = (p: Person) => hidden.has(p.key);
+  /** 地図に出す人（一覧に出ている人のうち、目のアイコンで隠していない人） */
+  const shown = useMemo(() => listed.filter(p => !hidden.has(p.key)), [listed, hidden]);
+  const listedIds = useMemo(() => listed.map(p => p.member?.id).filter((id): id is number => id != null), [listed]);
+  const shownCount = shown.length;
+  const allOnMap = listed.length > 0 && shownCount === listed.length;
+  // 一括の切替は、名簿に無い担当名だけの人（一覧に見出しが出ない人）も含めて全員
+  const toggleAllOnMap = () => {
+    const next = new Set(hidden);
+    for (const p of listed) {
+      if (allOnMap) next.add(p.key);
+      else next.delete(p.key);
+    }
+    updateHidden(next);
+  };
   const selected = people.find(p => p.key === selectedKey) || null;
-  const shownIds = useMemo(() => new Set(shown.map(p => p.member?.id).filter((id): id is number => id != null)), [shown]);
+  const shownIds = useMemo(() => new Set(listedIds), [listedIds]);
   const personById = useMemo(() => new Map(people.filter(p => p.member).map(p => [p.member!.id, p])), [people]);
   // たたんでいる担当
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
@@ -227,6 +355,67 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [mapNote, setMapNote] = useState<string | null>(null);
   // 地図を作り直した回数（Google → 地理院地図に切り替わったら範囲を合わせ直す）
   const [mapGen, setMapGen] = useState(0);
+  const usingGoogle = hasGoogleMapsKey && mapNote == null;
+  const [settings, setSettings] = useState<MapSettings>(readSettings);
+  const updateSettings = (patch: Partial<MapSettings>) =>
+    setSettings(prev => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch { /* 残せない環境では画面の中だけ */ }
+      return next;
+    });
+  // 気象防災情報（雨雲・台風。気象庁）。開いている間だけ 5 分ごとに取り直す
+  const weather = useWeather(settings.weather);
+  const [rainAt, setRainAt] = useState<number | null>(null);
+  const rainFrame = weather.now != null ? nearestFrame(weather.frames, rainAt ?? weather.now) : null;
+  const rainUrl = rainFrame?.url ?? null;
+  const rainOverlay = useMemo<MapTileOverlay | null>(
+    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
+    [rainUrl]
+  );
+  // 台風: 経路（赤）・強風域（黄の円）・予報の進路（白の点線）と予報円（白の点線の円）・中心の名札
+  const typhoonCircles = useMemo<MapCircle[]>(
+    () =>
+      weather.typhoons.flatMap(t => [
+        ...(t.gale ? [{ id: `tc-gale-${t.id}`, center: t.gale.center, radius: t.gale.radius, color: '#facc15', fillOpacity: 0.12 }] : []),
+        ...t.forecasts.map(f => ({ id: `tc-fc-${t.id}-${f.hours}`, center: f.center, radius: f.radius, color: '#ffffff', dashed: true })),
+      ]),
+    [weather.typhoons]
+  );
+  const typhoonLines = useMemo<MapLine[]>(
+    () =>
+      weather.typhoons.flatMap(t => [
+        ...(t.track.length > 1 ? [{ id: `tc-track-${t.id}`, path: t.track, color: '#ef4444', weight: 3 }] : []),
+        ...(t.forecasts.length ? [{ id: `tc-course-${t.id}`, path: [t.center, ...t.forecasts.map(f => f.center)], color: '#ffffff', weight: 2, dashed: true }] : []),
+      ]),
+    [weather.typhoons]
+  );
+  const focusTyphoon = (id: string) => {
+    const t = weather.typhoons.find(x => x.id === id);
+    if (!t) return;
+    // 左下の気象パネル・左上の操作ボタンの下に台風が隠れないよう、そのぶん余白を空ける
+    const panelH = document.querySelector('.dm-weather')?.getBoundingClientRect().height ?? 0;
+    mapRef.current?.fit([t.center, ...t.forecasts.map(f => f.center)], 7, { top: 60, right: 40, bottom: Math.round(panelH) + 30, left: 40 });
+  };
+  const [kindMenuOpen, setKindMenuOpen] = useState(false);
+  const kindMenuRef = useRef<HTMLDivElement>(null);
+  // 地図の種類のメニューは、外を押したら閉じる
+  useEffect(() => {
+    if (!kindMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!kindMenuRef.current?.contains(e.target as Node)) setKindMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [kindMenuOpen]);
+  // 追従（今日だけ）: 位置が届くたびに、選んだ人（選んでいなければ一覧に出ている全員）が入るよう地図を動かす
+  const [follow, setFollow] = useState(false);
+  // 拠点から近い FE（FE動態のピン留め一覧）。ピン留めの場所は会社の拠点（branchArea の 9 か所。DB は使わない）
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const [officeId, setOfficeId] = useState<BranchId | null>(null);
+  const [officePick, setOfficePick] = useState<{ id: BranchId; n: number } | null>(null);
+  const branchPos = useBranchBase();
 
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
@@ -287,15 +476,66 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         });
       }
     }
+    // 拠点のピン（拠点から近い FE を開いている間だけ）
+    if (placesOpen) {
+      for (const b of BRANCH_OFFICES) {
+        const ll = branchPos(b.id);
+        if (!ll) continue;
+        out.push({
+          id: `office-${b.id}`,
+          lat: ll.lat,
+          lng: ll.lng,
+          zIndex: b.id === officeId ? 950 : 900,
+          html: `<div class="dm-office${b.id === officeId ? ' is-selected' : ''}"><span class="dm-office-tag">${escapeHtml(b.name)}</span><span class="dm-office-arrow"></span></div>`,
+          tooltip: b.address,
+          onClick: () => {
+            setOfficeId(b.id);
+            setOfficePick(prev => ({ id: b.id, n: (prev?.n ?? 0) + 1 }));
+          },
+        });
+      }
+    }
+    // 台風の中心（気象防災情報を開いている間だけ）
+    for (const t of weather.typhoons) {
+      out.push({
+        id: `tc-${t.id}`,
+        lat: t.center.lat,
+        lng: t.center.lng,
+        zIndex: 800,
+        html: `<div class="dm-typhoon"><span class="dm-typhoon-tag">${escapeHtml(t.title)}</span><span class="dm-typhoon-dot"></span></div>`,
+        tooltip: [t.title, t.category, t.pressure ? `中心気圧 ${t.pressure}hPa` : '', t.observedAt ? `${t.observedAt.slice(11, 16)} の実況` : ''].filter(Boolean).join('\n'),
+      });
+    }
     return out;
-  }, [shown, sitePos, selectedKey]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
   // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
+  // 通った道（選んだ人だけ）: その日の位置の履歴（fe_positions）。表が無ければ空で、ボタンを押した地点だけで描く。
+  // 新しい位置が届くたび（位置の時刻が変わったとき）に読み直す
+  const [trailPositions, setTrailPositions] = useState<{ key: string; rows: FePosition[] }>({ key: '', rows: [] });
+  const trailPerson = shown.find(x => x.key === selectedKey) || null;
+  const trailStaffId = trailPerson?.member?.id ?? null;
+  const trailReloadKey = `${trailStaffId ?? ''}|${today}|${trailPerson?.pos?.at ?? ''}|${isSandbox ? 's' : ''}`;
+  useEffect(() => {
+    if (trailStaffId == null) return;
+    let cancelled = false;
+    void listPositionTrail(trailStaffId, today, isSandbox).then(rows => {
+      if (!cancelled) setTrailPositions({ key: `${trailStaffId}|${today}`, rows });
+    });
+    return () => { cancelled = true; };
+    // trailReloadKey に staff・日・最新の位置の時刻・お試しモードをまとめている
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trailReloadKey]);
+
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
     if (!p) return [];
+    // 通った道: ボタンを押した地点と位置の履歴を時刻の順に（予定の順路の青と重ならないマゼンタ＋白いふち。FE動態と同じ色）
+    const histRows = p.member && trailPositions.key === `${p.member.id}|${today}` ? trailPositions.rows : [];
+    const trail = buildTrail(p.events, [...histRows, ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng, recorded_at: p.pos.at }] : [])]);
+    const trailLine: MapLine[] = trail.length >= 2 ? [{ id: `trail-${p.key}`, path: trail.map(t => ({ lat: t.lat, lng: t.lng })), color: '#ff2d95', weight: 4, casing: '#ffffff' }] : [];
     const path: LatLng[] = [];
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
@@ -304,19 +544,26 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       if (isSameSite(path[path.length - 1], ll)) continue;
       path.push(ll);
     }
-    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
-  }, [shown, sitePos, selectedKey]);
+    const route: MapLine[] = path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
+    // 予定の順路の上に、実際に通った道を重ねる
+    return [...route, ...trailLine];
+  }, [shown, sitePos, selectedKey, trailPositions, today]);
+  // 台風の線（下）＋選んだ人の順路・通った道（上）
+  const mapLines = useMemo(() => [...typhoonLines, ...lines], [typhoonLines, lines]);
 
-  // 日を変えたら、その日の位置に合わせ直す
+  // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
+  const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
   useEffect(() => {
     fittedRef.current = false;
-  }, [today]);
+  }, [today, staffKey]);
 
-  // 訪問先の位置を調べ終わったら、分かっている位置が全部入るように 1 回だけ合わせる
+  // 最初の広さ（2026-12-18 上田さん）: その日の予定のピン（訪問先）が全部入る大きさ。
+  // 予定は東京／大阪で分けて渡されるので、見ている拠点の分だけ。訪問先の位置が 1 つも分からない日は FE の位置に合わせる。
+  // 訪問先の位置を調べ終わってから 1 回だけ合わせる（そのあと手で動かした地図は、日か拠点を変えるまで動かさない）
   useEffect(() => {
     if (fittedRef.current) return;
     if (geoProgress && geoProgress.done < geoProgress.total) return;
-    const pts = [...people.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })), ...Object.values(sitePos).filter((v): v is LatLng => !!v)];
+    const pts = dayFitPoints(people.map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
     if (pts.length === 0) return;
     let tries = 0;
     const tryFit = () => {
@@ -330,6 +577,51 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     tryFit();
   }, [people, sitePos, geoProgress, mapGen]);
 
+  /** 一覧に出ている人の位置と訪問先が全部入るように合わせる */
+  const fitAll = () => {
+    const pts = [
+      ...shown.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
+      ...shown.flatMap(p => p.visits.map(v => sitePos[(v.unit_number || '').trim()])).filter((v): v is LatLng => !!v),
+    ];
+    if (pts.length) mapRef.current?.fit(pts, 14);
+  };
+
+  // 追従: 追う人の位置が変わったときだけ合わせ直す（20 秒ごとの取り直しで位置が同じなら動かさない）
+  const followTargets = useMemo(() => {
+    if (!follow || today !== realToday) return [];
+    const sel = shown.find(p => p.key === selectedKey);
+    const targets = sel ? [sel] : shown;
+    return targets.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng }));
+  }, [follow, today, realToday, shown, selectedKey]);
+  const followKey = followTargets.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|');
+  useEffect(() => {
+    if (!followKey) return;
+    mapRef.current?.fit(followTargets, 15);
+    // followTargets は followKey と同じ中身なので、位置が変わったときだけ動かす
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [followKey]);
+
+  // 拠点を選ぶ: その拠点と、近い勤務中の 3 人が入るように地図を合わせる
+  const officeNearest = useMemo(() => {
+    const ll = officeId ? branchPos(officeId) : null;
+    return ll ? nearestPeople(ll, shown) : [];
+  }, [officeId, branchPos, shown]);
+  const selectOffice = (id: BranchId) => {
+    setOfficeId(id);
+    setPlacesOpen(true);
+    setOfficePick(prev => ({ id, n: (prev?.n ?? 0) + 1 }));
+  };
+  // 拠点を選んだとき（一覧からも地図のピンからも）に 1 回だけ地図を合わせる
+  useEffect(() => {
+    if (!officePick) return;
+    const ll = branchPos(officePick.id);
+    if (!ll) return;
+    const near = nearestPeople(ll, shown, 3).map(x => x.person.pos as LatLng);
+    mapRef.current?.fit([ll, ...near], 14);
+    // 選んだときだけ動かす（位置が届くたびには動かさない）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officePick]);
+
   const focus = (p: Person) => {
     setSelectedKey(p.key);
     const pts = [
@@ -340,8 +632,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
 
   return (
-    <div className="dm-view">
-      <aside className="dm-side">
+    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}`}>
+      <aside className="dm-side" hidden={!settings.listOpen}>
         <div className="dm-date">
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
             <ChevronLeft size={16} />
@@ -372,6 +664,35 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           )}
         </div>
         {isSandbox && <div className="dm-note">お試しモードの記録で表示しています</div>}
+        <div className="dm-search-row">
+          <label className="dm-search">
+            <Search size={14} aria-hidden className="dm-search-icon" />
+            <input
+              type="search"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="氏名・物件名・号機・依頼番号で絞り込み"
+              aria-label="一覧を絞り込む"
+            />
+            {query && (
+              <button type="button" className="dm-search-clear" onClick={() => setQuery('')} title="検索を消す" aria-label="検索を消す">
+                <X size={14} />
+              </button>
+            )}
+          </label>
+          <button
+            type="button"
+            className="dm-chip dm-eye-all"
+            aria-pressed={allOnMap}
+            onClick={toggleAllOnMap}
+            disabled={listed.length === 0}
+            title={allOnMap ? '一覧の全員を地図から隠す' : '一覧の全員を地図に出す'}
+            aria-label={allOnMap ? '一覧の全員を地図から隠す' : '一覧の全員を地図に出す'}
+          >
+            {allOnMap ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span className="dm-num">{shownCount}/{listed.length}</span>
+          </button>
+        </div>
         <div className="dm-filters" role="group" aria-label="状態で絞り込み">
           <button type="button" className={`dm-chip${filter === 'all' ? ' is-active' : ''}`} onClick={() => setFilter('all')}>
             すべて <b className="dm-num">{people.length}</b>
@@ -455,10 +776,38 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                       <span className="dm-muted">—</span>
                     )}
                   </span>
+                  {/* いまの遅れ（遅れているときだけ。無い人も幅を取って、列の位置をそろえる） */}
+                  {(() => {
+                    const d = delays.get(p.key) ?? null;
+                    const late = d != null && d >= 1;
+                    return (
+                      <span className={`dm-delay dm-num is-${delayTone(d)}`} title={late ? `いまの遅れ ${formatDelay(d)}` : undefined}>
+                        {late ? formatDelay(d) : ''}
+                      </span>
+                    );
+                  })()}
                   {/* 注意（無い人も幅を取って、列の位置をそろえる） */}
                   <span className="dm-alert" title={alerts.get(p.key) ?? undefined}>
                     {alerts.has(p.key) && <TriangleAlert size={14} aria-label={alerts.get(p.key)} />}
                   </span>
+                  {/* 地図に出す・出さない（見出しを押したときの「選ぶ」は動かさない） */}
+                  <button
+                    type="button"
+                    className={`dm-eye${isHidden(p) ? ' is-off' : ''}`}
+                    aria-pressed={!isHidden(p)}
+                    title={isHidden(p) ? '地図に出す' : '地図から隠す'}
+                    aria-label={`${p.name}を地図に出す`}
+                    onClick={e => {
+                      e.stopPropagation();
+                      const next = new Set(hidden);
+                      if (next.has(p.key)) next.delete(p.key);
+                      else next.add(p.key);
+                      updateHidden(next);
+                    }}
+                    onKeyDown={e => e.stopPropagation()}
+                  >
+                    {isHidden(p) ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
                 </span>
               );
             }}
@@ -471,18 +820,149 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             viewDate={today}
             onViewDateChange={onDateChange}
           />
-          {shown.length === 0 && <div className="dm-empty">該当する人はいません</div>}
+          {listed.length === 0 && <div className="dm-empty">該当する人はいません</div>}
         </div>
       </aside>
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} lines={lines} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
           }} />
         </div>
+        {/* 地図の操作（左上）。右上は人のカードを出すので空けておく */}
+        <div className="dm-tools" role="toolbar" aria-label="地図の操作">
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
+              onClick={() => updateSettings({ listOpen: !settings.listOpen })}
+              title={settings.listOpen ? '一覧を閉じて地図を広げる' : '一覧を開く'}
+              aria-label={settings.listOpen ? '一覧を閉じる' : '一覧を開く'}
+            >
+              {settings.listOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+            </button>
+          </span>
+          <span className="dm-tool-group" ref={kindMenuRef}>
+            <button
+              type="button"
+              className="dm-tool"
+              aria-expanded={kindMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => setKindMenuOpen(o => !o)}
+              title={`地図の種類（いま: ${mapKindLabel(settings.kind, usingGoogle)}）`}
+              aria-label="地図の種類"
+            >
+              <Layers size={16} />
+            </button>
+            {kindMenuOpen && (
+              <div className="dm-tool-menu" role="menu" aria-label="地図の種類">
+                {MAP_KINDS.map(k => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={settings.kind === k}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      updateSettings({ kind: k });
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span>{mapKindLabel(k, usingGoogle)}</span>
+                    {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
+              aria-pressed={placesOpen}
+              onClick={() => setPlacesOpen(o => !o)}
+              title={placesOpen ? '拠点から近い FE を閉じる' : '拠点から近い FE（拠点を選ぶと、勤務中の人を近い順に出す）'}
+              aria-label="拠点から近い FE"
+            >
+              <Pin size={16} />
+            </button>
+            <button
+              type="button"
+              className="dm-tool"
+              aria-pressed={settings.weather}
+              onClick={() => {
+                setRainAt(null);
+                updateSettings({ weather: !settings.weather });
+              }}
+              title={settings.weather ? '気象防災情報を隠す' : '気象防災情報（雨雲 5時間前〜5時間後・台風。気象庁）'}
+              aria-label="気象防災情報"
+            >
+              <CloudRain size={16} />
+            </button>
+          </span>
+          <span className="dm-tool-group">
+            <button
+              type="button"
+              className="dm-tool"
+              aria-pressed={follow}
+              disabled={today !== realToday}
+              onClick={() => setFollow(f => !f)}
+              title={today !== realToday ? '追従は今日の地図だけで使えます' : follow ? '追従を止める' : '追従する（位置が届くたびに、選んだ人／選んでいなければ一覧の全員が入るよう地図を動かす）'}
+              aria-label="追従"
+            >
+              <Crosshair size={16} />
+            </button>
+            <button type="button" className="dm-tool" onClick={fitAll} title="一覧に出ている全員（位置と訪問先）が入るように表示" aria-label="全員を表示">
+              <Expand size={16} />
+            </button>
+          </span>
+        </div>
+        {placesOpen && (
+          <section className="dm-places" aria-label="拠点から近い FE">
+            <div className="dm-places-head">
+              <Pin size={16} aria-hidden />
+              <span className="dm-places-title">拠点から近い FE</span>
+              <button type="button" className="dm-tool" onClick={() => setPlacesOpen(false)} title="閉じる" aria-label="閉じる">
+                <X size={16} />
+              </button>
+            </div>
+            <ul className="dm-places-list">
+              {BRANCH_OFFICES.map(b => {
+                const active = b.id === officeId;
+                const known = !!branchPos(b.id);
+                return (
+                  <li key={b.id} className={`dm-place${active ? ' is-active' : ''}`}>
+                    <button type="button" className="dm-place-main" onClick={() => selectOffice(b.id)} disabled={!known} aria-pressed={active} title={known ? `${b.address}\n地図でこの拠点を見る` : '拠点の位置を調べています'}>
+                      <Crosshair size={16} aria-hidden />
+                      <span className="dm-place-name">{b.name}</span>
+                    </button>
+                    {active && (
+                      <div className="dm-place-near">
+                        <div className="dm-place-near-title">近い順（直線距離・勤務中の人）</div>
+                        {officeNearest.length === 0 ? (
+                          <div className="dm-place-empty">勤務中で位置が分かる人がいません</div>
+                        ) : (
+                          officeNearest.map(({ person, m }) => {
+                            return (
+                              <button key={person.key} type="button" className="dm-place-fe" onClick={() => focus(person)} title={`${STATUS[person.status].label}・この人を地図で選ぶ`}>
+                                <StatusDot status={person.status} size={8} />
+                                <span className="dm-place-fe-name">{person.name}</span>
+                                <span className="dm-place-fe-dist">{formatDistance(m)}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {cardPerson && cardDay && (() => {
           const st = STATUS[cardPerson.status];
           const last = cardDay.lastEvent;
@@ -540,6 +1020,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     )}
                   </dd>
                 </div>
+                {delays.has(cardPerson.key) && (
+                  <div>
+                    <dt>遅れ</dt>
+                    <dd>
+                      <span className={`dm-card-delay dm-num is-${delayTone(delays.get(cardPerson.key) ?? null)}`}>{formatDelay(delays.get(cardPerson.key) ?? null)}</span>
+                    </dd>
+                  </div>
+                )}
                 {alerts.has(cardPerson.key) && (
                   <div className="dm-card-alert">
                     <dt>注意</dt>
@@ -554,7 +1042,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             </div>
           );
         })()}
-        {mapNote && <div className="dm-map-note">{mapNote}</div>}
+        {(mapNote || settings.weather) && (
+          <div className="dm-map-bl">
+            {mapNote && <div className="dm-map-note">{mapNote}</div>}
+            {settings.weather && (
+              <DmWeatherPanel weather={weather} frame={rainFrame} onChangeAt={at => setRainAt(at === weather.now ? null : at)} onFocusTyphoon={focusTyphoon} />
+            )}
+          </div>
+        )}
         {geoProgress && geoProgress.done < geoProgress.total && (
           <div className="dm-map-badge">
             <Clock size={12} />

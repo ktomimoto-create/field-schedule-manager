@@ -320,6 +320,7 @@ declare
   v_remnants jsonb := '[]';
   v_label text;
   v_note text;
+  v_head_time text;
   v_swap bigint;
   v_keep boolean;
   v_wt text;
@@ -360,7 +361,17 @@ begin
     -- 1 行目の読み方（上田さんの PR #11 のまま）
     v_label := coalesce(r->>'label', '');
     v_note := nullif(trim(coalesce(r->>'note', '')), '');
-    if v_kind = 'header' and v_staff_id is null then
+    -- 1 行目の「忘年会：18:00」: 名前の所が時刻だけなら担当にせず時刻にする
+    -- （Apps Script は 2026-12-15 に直したが、貼り替え前の版は時刻を staff_name で送ってくる。2026-12-21 上田さん）
+    v_head_time := null;
+    if v_kind = 'header' and v_raw_staff is not null
+       and translate(v_raw_staff, '０１２３４５６７８９：　', '0123456789: ')
+           ~ '^\d{1,2}(\s*:\s*\d{2}|時(\d{1,2}分)?)\s*([～〜~\-－]\s*(\d{1,2}(\s*:\s*\d{2}|時))?)?$' then
+      v_head_time := regexp_replace(regexp_replace(translate(v_raw_staff, '０１２３４５６７８９：　～〜－', '0123456789: ~~-'), '\s+', '', 'g'), '-', '~', 'g');
+      v_raw_staff := null;
+      v_staff_id := null;
+    end if;
+    if v_kind = 'header' and v_staff_id is null and v_head_time is null then
       v_swap := fsm_resolve_staff(v_label);
       if v_swap is not null then
         -- 「吉沼：営業」（人：用務 の順）: ラベルが名簿の人なら入れ替える
@@ -397,7 +408,7 @@ begin
         'property_name', case when v_wt = '休暇' then '（休暇）' else '（社内用務）' end,
         'work_type', v_wt,
         'description', case when v_wt = '休暇' then null else v_label end,
-        'target_time', coalesce(nullif(r->>'target_time', ''), case when v_wt = '休暇' then '終日' else '指定なし' end),
+        'target_time', coalesce(nullif(r->>'target_time', ''), v_head_time, case when v_wt = '休暇' then '終日' else '指定なし' end),
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
         'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
@@ -727,13 +738,14 @@ begin
   -- シートに依頼番号が無い障害系の行（「追加」の行など）は、FC の依頼一覧（fc_requests）から号機で補う。
   -- 予定日の 3 日前〜当日の依頼で、ほかの予定に使われていないものが 1 件に決まるときだけ入れる（2 件以上・0 件は空のまま）。
   -- 同じ依頼に決まる予定が 2 つ以上あるときも入れない。アプリやシートで入っている番号は変えない
+  -- 引取りは補わない（2026-12-21）。引取りの依頼番号は 2 始まりで依頼が何か月も前のことが多く、同じ号機の障害の依頼番号が入ってしまうため
   if not p_dry_run then
     with blank as (
       select s.id, s.unit_number
       from schedules s
       join fsm_sheet_rows m on m.schedule_id = s.id and m.kind = 'row' and m.missing_since is null
       where s.date = p_date and coalesce(trim(s.request_number), '') = '' and coalesce(s.status, '') <> 'cancelled'
-        and s.work_type in ('障害', '2次', '依頼者承認済', '引取り') and coalesce(s.unit_number, '') <> ''
+        and s.work_type in ('障害', '2次', '依頼者承認済') and coalesce(s.unit_number, '') <> ''
     ), cand as (
       select b.id, f.refno
       from blank b

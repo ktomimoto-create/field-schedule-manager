@@ -47,9 +47,28 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
       email: 'sato@fts.co.jp',
       role: 'assignee',
       address: '東京都江東区1-1',
+      prefecture: '東京都',
       tasks: [{ label: '開口確認', status: 'confirmed' }],
       coWorkers: [],
     })
+  })
+
+  it('エリアは県ではなく住所の市区町村（政令市は区。県が抜けた住所は県を足して読む）', () => {
+    const st = [makeStaff({ id: 20, email: 'sato@fts.co.jp' })]
+    const area = (o: Partial<LrtExternalSchedule>) => {
+      const [s] = toLrtSchedules([item(o)], st)
+      return [s.prefecture, s.area]
+    }
+    expect(area({ prefecture: '大阪府', address: '大阪府大阪市城東区野江2丁目1-1' })).toEqual(['大阪府', '城東区'])
+    expect(area({ prefecture: '大阪府', address: '大阪市阿倍野区天王寺町北2丁目' })).toEqual(['大阪府', '阿倍野区'])
+    expect(area({ prefecture: '福岡県', address: '福岡県福岡市東区香椎1-1' })).toEqual(['福岡県', '東区'])
+    expect(area({ prefecture: '滋賀県', address: '草津市草津2丁目' })).toEqual(['滋賀県', '草津市'])
+    // 関東は手入力の予定と同じ県別・エリア（23区・印付きの区）
+    expect(area({ prefecture: '東京都', address: '東京都江東区1-1' })).toEqual(['23', '江東区'])
+    expect(area({ prefecture: '東京都', address: '東京都中央区晴海1-1' })).toEqual(['23', '中央区T'])
+    // 住所が無い・読めないときは今までどおり県だけ
+    expect(area({ prefecture: '福岡県', address: null })).toEqual(['福岡県', null])
+    expect(area({ prefecture: '福岡県', address: '' })).toEqual(['福岡県', null])
   })
 
   it('区分は LRT ではなく、手入力と同じ決め方（コース90番台は委託、それ以外は FTS）', () => {

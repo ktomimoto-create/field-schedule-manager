@@ -296,6 +296,30 @@ test('1 行目の全員の行事（担当の無い「賞与授与式：9:00（�
   assert.equal(rows[0].notes, '本社3F')
 })
 
+test('古い Apps Script が送る「忘年会：18:00」（名前の所に時刻）も、担当にせず時刻として入れる', async () => {
+  // Apps Script は 12/15 に直したが、貼り替え前の版は時刻を staff_name で送ってくる（12/10・12/15・12/18 に「9:30」「9:00」「18:00」という担当ができた）
+  const db = await freshDb()
+  const evs = [
+    { kind: 'header', label: 'E事業部忘年会', staff_name: '18:00', target_time: '', note: '不参加者赤字' },
+    { kind: 'header', label: '賞与授与式', staff_name: '9：00～10:00', target_time: '', note: '' },
+    { kind: 'header', label: '勉強会', staff_name: '13時', target_time: '', note: '' },
+  ]
+  const res = await syncDay(db, D, evs)
+  assert.deepEqual(res.unresolved_staff, [])
+  await syncDay(db, D, evs)
+  const rows = await schedulesOn(db, D)
+  const by = d => rows.filter(s => s.description === d)
+  assert.equal(by('E事業部忘年会').length, 1)
+  assert.equal(by('E事業部忘年会')[0].staff_name, null)
+  assert.equal(by('E事業部忘年会')[0].staff_id, null)
+  assert.equal(by('E事業部忘年会')[0].target_time, '18:00')
+  assert.equal(by('E事業部忘年会')[0].notes, '不参加者赤字')
+  assert.equal(by('賞与授与式')[0].staff_name, null)
+  assert.equal(by('賞与授与式')[0].target_time, '9:00~10:00')
+  assert.equal(by('勉強会')[0].staff_name, null)
+  assert.equal(by('勉強会')[0].target_time, '13時')
+})
+
 test('今日の行が「完了」になると completed_at に「HH:MM」の文字で入る（日時を入れない）', async () => {
   // 2026-12-11 の PR #17 で日時（timestamptz）を文字の列に入れ、その日の取り込みが止まった。その戻りを防ぐ
   const db = await freshDb()
@@ -463,4 +487,13 @@ test('依頼番号が空の障害の行は、FC の依頼一覧から号機で 1
   assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, '26121000001')
   await syncDay(db, '2026-12-11', rows('99999999999'))
   assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, '99999999999')
+})
+
+test('引取りの行は、依頼番号が空でも FC の依頼一覧から補わない（同じ号機の障害の依頼番号が入ってしまうため。2026-12-21）', async () => {
+  const db = await freshDb()
+  await addStaff(db, '佐藤 健文')
+  await db.exec(`insert into fc_requests values ('26121000011','U9','2026-12-10')`)
+  const r = await syncDay(db, '2026-12-11', [{ ...row({ unit: 'U9', property: 'A9', staff: '佐藤', workType: '引取り' }), request_number: '' }])
+  assert.equal(r.refno_filled, 0)
+  assert.equal((await schedulesOn(db, '2026-12-11'))[0].request_number, null)
 })

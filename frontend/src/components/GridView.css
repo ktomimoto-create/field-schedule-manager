@@ -390,6 +390,20 @@
   border-bottom: 1px solid #334155;
 }
 
+/* 表の線はセルごとに持たせる（隣と線を共有する border-collapse をやめる）。
+   線を共有する作りでは、固定した見出しの下線・縦線がスクロールについてこず、そのすき間から行の色が透けていた。
+   また見出しの位置がスクロールの前後で端数ずれる。各セルは右と下の線だけを持ち、上と左は持たない
+   （2026-12-21 上田さん「スクロールしたときにヘッダーがずれる」「縦の隙間もあるね」） */
+.grid-table-wrapper .spreadsheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.grid-table-wrapper .spreadsheet-table th,
+.grid-table-wrapper .spreadsheet-table td {
+  border-top: 0;
+  border-left: 0;
+}
+
 .spreadsheet-row {
   transition: background-color var(--transition-fast), opacity var(--transition-fast);
 }
@@ -485,11 +499,13 @@
 }
 .row-cancelled .property-cell-wrapper .cell-clamp-2 {
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1.5px;
 }
 
 .dark-theme .row-cancelled {
   background: rgba(148, 163, 184, 0.12) !important;
+  box-shadow: inset 3px 0 0 #cbd5e1;
 }
 
 .dark-theme .row-completed {
@@ -537,9 +553,10 @@
   vertical-align: middle;
 }
 
+/* 備考は物件ごとの大事なメモなので、斜め字・薄い色にしない（2026-12-21 上田さん「物件ごとの備考見づらい」） */
 .spreadsheet-table td.notes-cell {
-  color: var(--text-muted);
-  font-style: italic;
+  color: var(--text-primary);
+  font-style: normal;
   white-space: normal;
   overflow: hidden;
   vertical-align: middle;
@@ -654,12 +671,21 @@
 /* 結果のボタン（押すと選択肢が出る）。色は今の結果で決め、マウスを合わせても色を変えない（未対応が緑に見えて完了と紛らわしかったため） */
 .btn-result {
   --c: var(--text-secondary);
+  /* 「✓完了 10:33 シート」を 1 行に横並びで、縦・横の真ん中に（2026-12-21 上田さん）。入りきらないときだけ折り返す */
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 2px;
+  column-gap: 6px;
+  row-gap: 0;
+  font-family: inherit;
+  line-height: 1.4;
   width: 100%;
-  padding: 0.2rem 0.5rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0.2rem 0.35rem;
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
   border-radius: 4px;
   background: var(--bg-primary);
@@ -676,8 +702,27 @@
 .btn-result-cancel { --c: #475569; background: color-mix(in srgb, #64748b 18%, var(--bg-primary)); }
 .dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
-.btn-result-label { display: inline-flex; align-items: center; gap: 4px; }
-.btn-result-time { font-size: 0.65rem; opacity: 0.8; }
+.btn-result-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.btn-result-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.65rem;
+  line-height: 1.4;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+/* 時刻（数字は等幅の BIZ UDゴシック）と、完了・NG にした人を同じ高さの中央で横に並べる */
+.btn-result-hm,
+.btn-result-by { display: inline-block; line-height: 1.4; }
+.btn-result-hm { font-family: inherit; font-variant-numeric: tabular-nums; }
+/* 完了・NG にした人（時刻の右）。名前は省かない */
+.btn-result-by { font-weight: 700; }
+/* 文字を枠の上下の真ん中に（アイコンは動かさない）。行の高さは英字の Outfit で決まり、日本語（Noto Sans JP）の字は
+   その真ん中より 0.02〜0.05em 上に乗るため、文字だけを下げる（2026-12-21 実測: 完了 −0.26px・時刻 −0.2px・シート −0.49px → ほぼ 0） */
+.btn-result-text { position: relative; top: 0.03em; }
+.btn-result-time { position: relative; top: 0.035em; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
 .result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
@@ -1541,17 +1586,594 @@ tr:hover .cell-edit-modal-btn {
   filter: brightness(1.12);
 }
 
-/* 表の「移動」: 空の予定に Fun-navi から自動で出す車・バイク・電車（2026-12-18） */
+/* 表の「移動」: 空の予定に Fun-navi から自動で出す車・バイク・電車のバッジ（2026-12-18） */
 .auto-transport {
+  --c: #2563eb;
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  color: var(--c);
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.auto-transport svg { flex-shrink: 0; }
+/* 依頼番号の要入力の印（障害で依頼番号が空）。オレンジの点線の札 */
+.request-missing {
+  display: inline-flex;
+  font-family: inherit;
+  cursor: pointer;
+  align-items: center;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px dashed #ea580c;
+  border-radius: 6px;
+  background: color-mix(in srgb, #ea580c 10%, transparent);
+  color: #c2410c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dark-theme .request-missing { color: #fb923c; border-color: #fb923c; }
+.request-missing:hover { filter: brightness(1.12); background: color-mix(in srgb, #ea580c 18%, transparent); }
+/* 移動の列: 札は列の中央に置き、列の幅を越えない（2026-12-21 上田さん「移動のバッチが右の枠に触れてない？」） */
+.spreadsheet-table td.transport-cell { text-align: center; }
+.auto-transport { max-width: 100%; overflow: hidden; }
+.auto-transport.is-car { --c: #2563eb; }
+.auto-transport.is-bike { --c: #0e8a96; }
+.auto-transport.is-train { --c: #64748b; }
+.dark-theme .auto-transport.is-car { --c: #60a5fa; }
+.dark-theme .auto-transport.is-bike { --c: #2dd4bf; }
+.dark-theme .auto-transport.is-train { --c: #a3aec2; }
+
+/* 通知から移ってきた行を少しのあいだ光らせる（どの行か目で追えるように）。動かさず、枠の色だけ */
+.spreadsheet-row.focus-flash > td {
+  animation: grid-focus-flash 1.2s ease-in-out 2;
+}
+@keyframes grid-focus-flash {
+  0%, 100% { box-shadow: inset 0 0 0 0 transparent; }
+  50% { box-shadow: inset 0 2px 0 0 var(--primary), inset 0 -2px 0 0 var(--primary); }
+}
+
+/* 予定完了確定: 管理者のボタン（ゴースト）と、確定済みの札（緑） */
+.day-close-btn {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-left: 8px;
+  padding: 0 12px;
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  border-radius: 10px;
+  background: transparent;
+  color: #15803d;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.day-close-btn:hover:not(:disabled) {
+  background: rgba(22, 163, 74, 0.08);
+  filter: brightness(1.12);
+}
+.day-close-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.day-close-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ── セルの変更（貼り付け・セルの中での書き換え） ── */
+/* まだ保存していないセル（セルを出るときに確認のポップを出す） */
+.spreadsheet-table td.cell-draft {
+  background: rgba(234, 179, 8, 0.16) !important;
+  outline: 1px dashed #d97706;
+  outline-offset: -3px;
+}
+/* セルの中で書き換える欄（セルの上に重ねる） */
+.cell-inline-editor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  max-width: 520px;
+  max-height: 240px;
+  padding: 6px 8px;
+  border: 2px solid #2563eb;
+  border-radius: 2px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: both;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  outline: none;
+}
+/* 確認のポップの変更一覧 */
+.cell-diff-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.cell-diff-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.cell-diff-where {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.cell-diff-from {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.cell-diff-from.is-empty,
+.cell-diff-to.is-empty {
+  text-decoration: none;
+  opacity: 0.7;
+}
+.cell-diff-arrow {
   color: var(--text-secondary);
 }
-.auto-transport.is-car { color: #2563eb; }
-.auto-transport.is-bike { color: #0e9aa7; }
-.auto-transport.is-train { color: var(--text-muted); }
+.cell-diff-to {
+  font-weight: 700;
+}
+.cell-diff-list li.cell-diff-more {
+  border-style: dashed;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+/* 予定完了確定の札（確定済みの日・拠点） */
+.day-close-chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  margin-left: 8px;
+  padding: 0 4px 0 10px;
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  border-radius: 10px;
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.day-close-label {
+  font-weight: 700;
+}
+.day-close-time {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.day-close-by {
+  color: var(--text-secondary);
+  padding-right: 6px;
+}
+.day-close-undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.day-close-undo:hover:not(:disabled) {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+.day-close-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dark-theme .day-close-btn,
+.dark-theme .day-close-chip { color: #4ade80; }
+
+.day-close-confirm p {
+  margin: 0;
+  line-height: 1.6;
+}
+.day-close-confirm ul {
+  margin: 10px 0 0;
+  padding-left: 1.2em;
+  color: #c2410c;
+  line-height: 1.6;
+}
+
+/* 対応者・同行者の名前バッジ: 顔写真と名前を 1 つの丸いバッジに（左端の色の線なし・2026-12-18）。
+   顔写真と名前は縦の中央にそろえ、間を 8px あける（2026-12-21 上田さん「アイコンと名前が近すぎる」） */
+.name-badge {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 10px 0 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border-glass);
+  background: var(--bg-tertiary);
+  color: var(--text-primary, inherit);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.name-badge-face {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.name-badge-face.is-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary, #4f46e5);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.name-badge-text {
+  display: block;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* 依頼番号: 押すと FC の依頼の画面を開く（社内ネットのみ）。数字は等幅版の書体 */
+.fc-request-link {
+  color: inherit;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: rgba(59, 130, 246, 0.45);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fc-request-link:hover {
+  color: #3b82f6;
+  text-decoration-color: currentColor;
+}
+/* 物件名から FC の物件情報へ（依頼番号のリンクと同じ見た目。書体は本文のまま） */
+.fc-property-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(59, 130, 246, 0.35);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fc-property-link:hover {
+  color: #3b82f6;
+  text-decoration-color: currentColor;
+}
+
+/* 人ごとにまとめる表示（2026-12-21）: 左端の人の枠。対応者の列は隠す（行・列の番号は変えない） */
+.spreadsheet-table th.col-hidden,
+.spreadsheet-table td.col-hidden {
+  display: none;
+}
+.spreadsheet-table td.person-block-cell {
+  vertical-align: top;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  white-space: normal;
+  overflow: visible;
+  background: var(--bg-secondary, #fff);
+  border-right: 2px solid #94a3b8;
+  border-bottom: 2px solid #94a3b8;
+}
+.person-block-inner {
+  position: sticky;
+  top: 52px; /* 表の頭の高さ（固定の見出しの下に名前を貼り付ける） */
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.person-block-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.person-block-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.person-block-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.person-block-name.is-text { font-size: 12px; }
+.person-block-name.is-muted { color: var(--text-secondary); font-size: 12px; }
+.person-block-cell .grid-add-same { margin-left: auto; }
+.person-block-cell:hover .grid-add-same { opacity: 1; }
+.person-block-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+/* 残りの件数（動態マップの「残り」と同じ見た目。数字だけ太く大きく） */
+.person-block-left,
+.person-block-sub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.person-block-left.is-done { color: var(--text-muted); font-weight: 700; }
+.person-block-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.person-block-left .person-block-num {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+/* その人の全体事項（帰社後面談・今井モータース 15:00 など）。バーの下に、上の帯の全体事項と同じ黄色系で出す */
+.person-block-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person-block-notice {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.person-block-notice-icon { flex: none; margin-top: 3px; color: #d97706; }
+.person-block-notice-text { min-width: 0; overflow-wrap: anywhere; }
+.dark-theme .person-block-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .person-block-notice-icon { color: #fbbf24; }
+/* 押して直せる全体事項の札（予定の画面を開く）。押せると分かるように、乗せたら少し明るく */
+.person-block-notice[data-open],
+.day-notice[data-open],
+.day-notice-person[data-open] { cursor: pointer; }
+.person-block-notice[data-open]:hover,
+.day-notice[data-open]:hover { filter: brightness(1.12); }
+.day-notice-person[data-open]:hover { text-decoration: underline; text-underline-offset: 2px; }
+.person-block-notice[data-open]:focus-visible,
+.day-notice[data-open]:focus-visible,
+.day-notice-person[data-open]:focus-visible { outline: 2px solid #d97706; outline-offset: 1px; border-radius: 6px; }
+/* 枠の切れ目（人の最後の行）の線を太く */
+.spreadsheet-row.person-block-end > td {
+  border-bottom: 2px solid #94a3b8;
+}
+/* 人ごとにまとめる表示では、行の色の左端の線を人の枠の右（区分のセル）に引く。行の左端だと人の枠の下に隠れたり出たりするため */
+.person-block-mode .spreadsheet-row { box-shadow: none; }
+.person-block-mode .row-completed > td[id$="-0"] { box-shadow: inset 3px 0 0 var(--success); }
+.person-block-mode .row-working > td[id$="-0"] { box-shadow: inset 3px 0 0 var(--warning); }
+.person-block-mode .row-moving > td[id$="-0"] { box-shadow: inset 3px 0 0 #2563eb; }
+.person-block-mode .row-ng > td[id$="-0"] { box-shadow: inset 3px 0 0 #dc2626; }
+.person-block-mode .row-unchecked > td[id$="-0"] { box-shadow: inset 3px 0 0 #ea580c; }
+.person-block-mode .row-cancelled > td[id$="-0"] { box-shadow: inset 3px 0 0 #94a3b8; }
+
+/* FTS の予定で担当が決まらないまま 10 分たった行（2026-12-21 上田さん「FTSで名前未設定が10分継続したら気づけるようにわかりやすくして」）。
+   行は赤の薄い地＋左端に赤の線、対応者のセルは赤い札に「未設定 12分」 */
+.spreadsheet-row.row-unassigned-alert {
+  background: rgba(220, 38, 38, 0.08) !important;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+.dark-theme .spreadsheet-row.row-unassigned-alert {
+  background: rgba(239, 68, 68, 0.14) !important;
+}
+.spreadsheet-row.row-unassigned-alert:hover {
+  background: rgba(220, 38, 38, 0.16) !important;
+}
+.dark-theme .spreadsheet-row.row-unassigned-alert:hover {
+  background: rgba(239, 68, 68, 0.22) !important;
+}
+.unassigned-alert {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-height: 24px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(220, 38, 38, 0.55);
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+}
+/* 列が狭くて 1 行に入らなければ、時間を 2 段目に折り返す（文字は切らない） */
+.unassigned-alert > span { white-space: nowrap; }
+.dark-theme .unassigned-alert {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+.unassigned-alert svg { flex: none; }
+.unassigned-alert-time {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.unassigned-alert.is-block { align-self: flex-start; margin-top: 4px; }
+
+/* 人ごとにまとめる表示: 移動の列は隠し、人の枠のバーの下に移動方法のバッジを並べる（2026-12-21） */
+.person-block-transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.person-block-transport .auto-transport { max-width: 100%; }
+.auto-transport.is-manual { --c: #64748b; }
+.dark-theme .auto-transport.is-manual { --c: #a3aec2; }
+
+/* 表のタイプ・BOX・種別・エリアをバッジにする（2026-12-21 上田さん「種別、タイプ、BOX、エリアはバッジにして、エリアはカードの時の色と合わせて」） */
+.spreadsheet-table td.chip-cell { text-align: center; }
+.grid-chip {
+  --chip: #64748b;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent);
+  background: color-mix(in srgb, var(--chip) 12%, transparent);
+  color: color-mix(in srgb, var(--chip) 70%, var(--text-primary));
+  font-size: 11.5px;
+  font-weight: 700;
+  /* 字の高さぴったり（line-height: 1）だと日本語が詰まって見えるので、行の高さを取る（2026-12-21 上田さん「なんかテキスト窮屈じゃない？」） */
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.dark-theme .grid-chip { --chip: #94a3b8; }
+.grid-chip.is-box {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+/* 種別の色はカード（StaffLaneBoard の lane-wt）と同じ */
+.grid-chip.wt-fault { --chip: #ea580c; }
+.grid-chip.wt-second { --chip: #9333ea; }
+.grid-chip.wt-approved { --chip: #db2777; }
+.grid-chip.wt-construct { --chip: #2563eb; }
+.grid-chip.wt-install { --chip: #4f46e5; }
+.grid-chip.wt-periodic { --chip: #0891b2; }
+.grid-chip.wt-survey { --chip: #a16207; }
+.dark-theme .grid-chip.wt-fault { --chip: #fb923c; }
+.dark-theme .grid-chip.wt-second { --chip: #c084fc; }
+.dark-theme .grid-chip.wt-approved { --chip: #f472b6; }
+.dark-theme .grid-chip.wt-construct { --chip: #60a5fa; }
+.dark-theme .grid-chip.wt-install { --chip: #818cf8; }
+.dark-theme .grid-chip.wt-periodic { --chip: #22d3ee; }
+.dark-theme .grid-chip.wt-survey { --chip: #facc15; }
+/* 区分（人の枠の名前の右）。FTS は藍、委託は灰 */
+.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
+.dark-theme .grid-chip.division-chip { --chip: #818cf8; }
+.grid-chip.division-chip.is-consign { --chip: #64748b; }
+.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; }
+/* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
+.grid-place-chip {
+  --place-color: var(--text-secondary);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--place-color) 70%, transparent);
+  background: color-mix(in srgb, var(--place-color) 12%, transparent);
+  color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.grid-place-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--place-color);
+  flex-shrink: 0;
+}
+.grid-place-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 人の枠の見出し: 区分のバッジ・追加ボタンが入りきらないときは名前を縮めずに次の行へ回す（2026-12-21 幅 1400 で「平本」が 2 行に折れた）。
+   名前が枠より長いとき（アンドアンビエンス吉田 など）だけ、名前を省かずに折り返す */
+.person-block-head { flex-wrap: wrap; row-gap: 4px; }
+.person-block-name-text { overflow-wrap: anywhere; }
+/* 人の枠: 移動の下に回るエリア */
+.person-block-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}

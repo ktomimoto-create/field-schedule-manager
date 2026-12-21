@@ -52,3 +52,14 @@ describe('transportOf（その人のその日の移動）', () => {
     expect(transportOf('FR中村', [use({ reg_no: '6750', model: 'HIACE', users: ['FR'], funnavi: false, starts_at: null, ends_at: null })], today, today)).toMatchObject({ kind: 'car', label: '67-50' })
   })
 })
+
+describe('transportOf（自家用車に決めている人）', () => {
+  it('清水さんは Fun-navi の予約や日付に関係なく自家用車', () => {
+    const want = { kind: 'car', label: '自家用車', title: '自家用車（固定）', fixed: true }
+    expect(transportOf('清水 孔達', [], '2026-12-21', '2026-12-21')).toEqual(want)
+    expect(transportOf('清水　孔達', null, '2026-12-24', '2026-12-21')).toEqual(want)
+  })
+  it('同じ苗字でも名前が違えば今までどおり', () => {
+    expect(transportOf('清水 太郎', [], '2026-12-21', '2026-12-21')?.label).toBe('電車')
+  })
+})

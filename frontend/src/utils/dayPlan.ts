@@ -2,11 +2,15 @@ import { useMemo } from 'react';
 import { resolveStaffBranch, type Schedule, type Staff } from '../types';
 import { jstHm, type FeEvent } from './feEvents';
 import type { LatLng } from './geocode';
-import { isNearSite, isSameSite, sameBuilding, travelLeg, travelModeOf, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
+import { homeBranchIdOf, isNearSite, isSameSite, MOVE_BUFFER_MIN, sameBuilding, travelLeg, travelModeOf, useBranchBase, useHomeBase, useSitePositions, workMinOf, type LegKind, type TravelMode } from './route';
+import { useTrafficMin } from './trafficTravel';
+import { branchesOfPref, pickBranch, prefNameOfPlace, type BranchId } from './branchArea';
+import { usePlaceLabel } from './usePlaceLabel';
 import { hmToMin, parseTimeSlot } from './scheduleDisplay';
 import { useFunnaviReservations, usesVehicle, type FunnaviReservation } from './vehicleUsers';
 import { transportOf, useVehicleDay, type VehicleUse } from './vehicleDay';
 import { isInOffice } from './timeline/workTone';
+import { isOutsourceStaff } from './laneOrder';
 import { todayJst } from './timeline/dates';
 
 // isInOffice は FE の画面（feEvents）でも使うので workTone に置いた。ここからも今までどおり読める
@@ -35,6 +39,8 @@ export interface PlannedVisit {
   /** 前の場所（出動なら拠点）からの移動（分）と、そのしかた */
   move: number;
   legKind: LegKind;
+  /** 移動の分を、Google の交通込み（渋滞込み）の所要時間から出したか（車の区間だけ。無ければ直線距離からの見込み） */
+  traffic: boolean;
   /** 移動を始める時刻（ふつうは start - move。昼休憩をはさむときは前の訪問の直後に移動してから昼） */
   moveAt: number;
   /** 待ち（時刻指定の訪問の前など）。waitFrom〜waitTo。無ければ同じ値 */
@@ -70,14 +76,25 @@ export interface PlanInput {
   departRec?: number;
   /** 拠点で行う予定（社内）。出動からそのまま始めるので 1 件目でも移動なし */
   atBase?: (s: Schedule) => boolean;
+  /** 交通込み（渋滞込み）の車の所要時間（分。余裕を含まない）。分からなければ null（直線距離からの見込みを使う） */
+  trafficMin?: (a: LatLng, b: LatLng) => number | null;
 }
+
+type Leg = { min: number; kind: LegKind; traffic?: boolean };
 
 
 /** 完了した訪問（行動予定表・FE 画面で「完了」） */
 const isDone = (s: Schedule) => s.result === '完了';
 
-export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: PlanInput): DayPlan => {
-  const fromBase = (x: Schedule) => (atBase?.(x) ? { min: 0, kind: 'same' as LegKind } : travelLeg(base, posOf(x), mode));
+export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase, trafficMin }: PlanInput): DayPlan => {
+  // 車の区間は、交通込みの所要時間が分かればそれに余裕の 10 分を足す（直線距離からの見込みと同じく最低 5 分）
+  const legOf = (a: LatLng | null | undefined, b: LatLng | null | undefined): Leg => {
+    const est = travelLeg(a, b, mode);
+    if (est.kind !== 'car' || !a || !b || !trafficMin) return est;
+    const m = trafficMin(a, b);
+    return m == null ? est : { min: Math.max(5, m) + MOVE_BUFFER_MIN, kind: 'car', traffic: true };
+  };
+  const fromBase = (x: Schedule): Leg => (atBase?.(x) ? { min: 0, kind: 'same' as LegKind } : legOf(base, posOf(x)));
   const g = { items };
   // 出動の記録が無ければ 9:00 の見込み（会社を 9:00 過ぎに出る）。ただし 8:00 指定・「8〜10時」など 9:00 に出ては間に合わない訪問があれば、間に合うように早めに出たとみなす
   //   時刻指定はその時刻に着く、時間帯は終わりまでに作業を終える（AM なら 11:00 までに始めればよいので早出しない）
@@ -98,7 +115,7 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
   type Blk = { s: Schedule | null; from: number; to: number; pos: LatLng | null; lunch?: boolean };
   const blocks: Blk[] = [{ s: null, from: depart, to: depart, pos: base }];
   const leg = (a: Blk, b: Schedule, bPos: LatLng | null) =>
-    a.s && (sameBuilding(a.s, b) || isSameSite(a.pos, bPos)) ? 0 : !a.s ? fromBase(b).min : travelLeg(a.pos ?? base, bPos, mode).min;
+    a.s && (sameBuilding(a.s, b) || isSameSite(a.pos, bPos)) ? 0 : !a.s ? fromBase(b).min : legOf(a.pos ?? base, bPos).min;
   // t より前に終わっている最後の訪問（なければ出動）と、その間の昼休憩
   const prevOf = (t: number) => {
     const done = blocks.filter(b => b.to <= t);
@@ -138,14 +155,21 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     return t;
   };
   const startOf = new Map<Schedule, number>();
+  // カードの長さ（分）。完了の時刻が入っている訪問は、置いた所から完了の時刻まで（2026-12-21 上田さん）
+  const durMin = new Map<Schedule, number>();
+  const durOf = (x: Schedule) => durMin.get(x) ?? workMinOf(x);
   const put = (x: Schedule, t: number) => {
     startOf.set(x, t);
-    blocks.push({ s: x, from: t, to: t + workMinOf(x), pos: posOf(x) });
+    blocks.push({ s: x, from: t, to: t + durOf(x), pos: posOf(x) });
   };
   const withSlot = g.items.map((x, idx) => ({ x, idx, slot: parseTimeSlot(x.target_time) }));
   const isAm = (sl: ReturnType<typeof parseTimeSlot>) => sl?.kind === 'band' && sl.from < LUNCH_FROM;
   // ① 時刻指定
-  withSlot.filter(w => w.slot?.kind === 'at').sort((a, b) => a.slot!.from - b.slot!.from).forEach(w => put(w.x, w.slot!.from));
+  withSlot.filter(w => w.slot?.kind === 'at').sort((a, b) => a.slot!.from - b.slot!.from).forEach(w => {
+    const doneAt = isDone(w.x) ? hmToMin(w.x.completed_at) : null;
+    if (doneAt != null && doneAt > w.slot!.from) durMin.set(w.x, doneAt - w.slot!.from);
+    put(w.x, w.slot!.from);
+  });
   // 昼休憩は 12:00〜13:00 を先に押さえる（その間に時刻指定の訪問が無いとき）。ほかの訪問は 12:00 をまたがず、昼の前か後に置く
   const fixedLunch: [number, number] | null =
     depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
@@ -155,7 +179,13 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
   const doneVisits = withSlot
     .filter(w => isDone(w.x) && w.slot?.kind !== 'at')
     .sort((a, b) => (hmToMin(a.x.completed_at) ?? -1) - (hmToMin(b.x.completed_at) ?? -1) || a.idx - b.idx);
-  for (const w of doneVisits) put(w.x, findSlot(w.x, posOf(w.x), Math.max(depart, w.slot?.kind === 'band' ? w.slot.from : -Infinity)));
+  for (const w of doneVisits) {
+    const t = findSlot(w.x, posOf(w.x), Math.max(depart, w.slot?.kind === 'band' ? w.slot.from : -Infinity));
+    const doneAt = hmToMin(w.x.completed_at);
+    // 置いた所より前の完了（記録の食い違い）は、今までどおり見込みの長さ
+    if (doneAt != null && doneAt > t) durMin.set(w.x, doneAt - t);
+    put(w.x, t);
+  }
   const notDone = (w: (typeof withSlot)[number]) => !isDone(w.x);
   // ② AM
   withSlot.filter(w => notDone(w) && isAm(w.slot)).forEach(w => put(w.x, findSlot(w.x, posOf(w.x), w.slot!.from)));
@@ -201,10 +231,10 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
 
   // 時刻の早い順に並べ、昼休憩を入れる（12:00〜13:00 を押さえられなかった日だけ。12:00 以降、最初に 60 分空いたところ。空きが無ければその後の訪問を後ろへずらす）
   const chrono = withSlot.map(w => ({ ...w, start: startOf.get(w.x)! })).sort((a, b) => a.start - b.start || a.idx - b.idx);
-  const legBetween = (prev: { x: Schedule } | null, x: Schedule) => {
+  const legBetween = (prev: { x: Schedule } | null, x: Schedule): Leg => {
     if (!prev) return fromBase(x);
     if (sameBuilding(prev.x, x) || isSameSite(posOf(prev.x), posOf(x))) return { min: 0, kind: 'same' as LegKind };
-    return travelLeg(posOf(prev.x) ?? base, posOf(x), mode);
+    return legOf(posOf(prev.x) ?? base, posOf(x));
   };
   let lunch: [number, number] | null = fixedLunch;
   // 昼休憩のあとの訪問を、時刻指定の訪問を避けながら前へ詰める（昼が移動込み 80 分を超えないように）
@@ -215,19 +245,19 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     for (let j = i; j < chrono.length; j++) {
       const c = chrono[j];
       if (c.slot?.kind === 'at') {
-        cursor = Math.max(cursor, c.start + workMinOf(c.x));
+        cursor = Math.max(cursor, c.start + durOf(c.x));
         pv = c;
         continue;
       }
       const lg = legBetween(pv, c.x);
       let cand = lg.kind === 'same' && pv ? pv.start : Math.max(cursor + lg.min, c.slot?.kind === 'band' ? c.slot.from : -Infinity);
       for (let guard = 0; guard < 10; guard++) {
-        const hit = fixedAt.find(f => f !== c && legBetween(f, c.x).kind !== 'same' && cand < f.start + workMinOf(f.x) && cand + workMinOf(c.x) + legBetween(c, f.x).min > f.start);
+        const hit = fixedAt.find(f => f !== c && legBetween(f, c.x).kind !== 'same' && cand < f.start + durOf(f.x) && cand + durOf(c.x) + legBetween(c, f.x).min > f.start);
         if (!hit) break;
-        cand = hit.start + workMinOf(hit.x) + legBetween(hit, c.x).min;
+        cand = hit.start + durOf(hit.x) + legBetween(hit, c.x).min;
       }
       c.start = cand;
-      cursor = Math.max(cursor, cand + workMinOf(c.x));
+      cursor = Math.max(cursor, cand + durOf(c.x));
       pv = c;
     }
     chrono.sort((x1, x2) => x1.start - x2.start || x1.idx - x2.idx);
@@ -254,8 +284,8 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
           compactFrom(i, prev, lunch[1] - mv);
         }
       }
-      if (w.start + workMinOf(w.x) > prevEnd) {
-        prevEnd = w.start + workMinOf(w.x);
+      if (w.start + durOf(w.x) > prevEnd) {
+        prevEnd = w.start + durOf(w.x);
         prev = w;
       }
     }
@@ -272,7 +302,9 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
     const lg = legBetween(prevW, w.x);
     const sameAsPrev = lg.kind === 'same' && !!prevW;
     const start = w.start;
-    const end = start + workMinOf(w.x);
+    // 完了の時刻が入っている訪問は、昼休憩のあとへ寄せ直した場合も完了の時刻で終える
+    const doneAt = isDone(w.x) ? hmToMin(w.x.completed_at) : null;
+    const end = doneAt != null && doneAt > start ? doneAt : start + durOf(w.x);
     // 昼休憩をはさむ訪問: 前の訪問のあと移動 → 昼 → （余れば）待ち
     const lunchBetween = !!lunch && lunch[0] - lg.min >= prevEnd && lunch[1] <= start;
     // 12:00〜13:00 の昼の前に移動し終えられないとき: 昼のあとに移動（時刻指定の訪問へは昼の中で動いて間に合わせる）
@@ -288,7 +320,7 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase }: Pl
       prevEnd = end;
       prevW = w;
     }
-    placed.push({ schedule: w.x, no: w.idx + 1, start, end, estimated: !sl, late, move: lg.min, legKind: lg.kind, moveAt, waitFrom, waitTo, stackIndex: 0, stackSize: 1, stackKey: String(w.x.id), stackLabel: String(w.idx + 1) });
+    placed.push({ schedule: w.x, no: w.idx + 1, start, end, estimated: !sl, late, move: lg.min, legKind: lg.kind, traffic: !!lg.traffic, moveAt, waitFrom, waitTo, stackIndex: 0, stackSize: 1, stackKey: String(w.x.id), stackLabel: String(w.idx + 1) });
   }
   // 昼休憩は、その後に訪問があるときだけ出す
   if (lunch && !placed.some(p => p.start >= lunch![1])) lunch = null;
@@ -310,8 +342,14 @@ export interface DayPlanContext {
   reservations: FunnaviReservation[] | null;
   /** 名簿の苗字（予約の名前から人を当てるのに使う） */
   knownSurnames: string[];
+  /** 訪問先の県の正式名（場所のバッジと同じく、県別が空なら物件マスタの住所から）。分からなければ空 */
+  prefOf?: (s: Schedule) => string;
+  /** 拠点（支店）の位置 */
+  branchPos?: (id: BranchId) => LatLng | null;
   /** 共有 Supabase の fsm_vehicle_day（その日の車・バイクの使い方）。読めなければ null・無し（今までどおり reservations で決める） */
   vehicleUses?: VehicleUse[] | null;
+  /** 交通込み（渋滞込み）の車の所要時間（utils/trafficTravel）。分からない区間は null */
+  trafficMin?: (a: LatLng, b: LatLng) => number | null;
 }
 
 export const useDayPlanContext = (schedules: Schedule[], staff: Staff[], date: string, feEvents: FeEvent[]): DayPlanContext => {
@@ -320,11 +358,23 @@ export const useDayPlanContext = (schedules: Schedule[], staff: Staff[], date: s
   const reservations = useFunnaviReservations(date);
   const vehicleUses = useVehicleDay(date, staff);
   const knownSurnames = useMemo(() => staff.map(st => st.name.trim().split(/\s+/)[0]).filter(n => n.length >= 1), [staff]);
-  return useMemo(() => ({ date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses }), [date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses]);
+  const placeOf = usePlaceLabel(schedules);
+  const branchPos = useBranchBase();
+  const trafficMin = useTrafficMin(date);
+  // 場所のバッジは物件マスタの住所が届くたびに変わるので、そのときだけ作り直す
+  const prefKey = schedules.map(s => `${s.id}:${prefNameOfPlace(placeOf(s))}`).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const prefOf = useMemo(() => (s: Schedule) => prefNameOfPlace(placeOf(s)), [prefKey]);
+  return useMemo(
+    () => ({ date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses, prefOf, branchPos, trafficMin }),
+    [date, feEvents, sitePos, homeBase, reservations, knownSurnames, vehicleUses, prefOf, branchPos, trafficMin]
+  );
 };
 
 export interface PersonDayPlan extends DayPlan {
   base: LatLng | null;
+  /** 出る場所の名前（「仙台支店」など。出動の記録の場所・拠点が分からないときは空） */
+  baseName: string;
   posOf: (s: Schedule) => LatLng | null;
   mode: TravelMode;
   departRec: number | undefined;
@@ -339,13 +389,27 @@ export const planPersonDay = (name: string, member: Staff | undefined, items: Sc
         .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))[0]
     : undefined;
   const departRec = shiftEv ? hmToMin(jstHm(shiftEv.occurred_at)) ?? undefined : undefined;
-  // 出発地: 出動を押した場所。記録が無ければその人の拠点（既定は岩本町、北新横浜の人もいる）から
-  const base: LatLng | null = shiftEv?.lat != null && shiftEv?.lng != null ? { lat: shiftEv.lat, lng: shiftEv.lng } : ctx.homeBase(name);
+  // 出発地: 出動を押した場所。記録が無ければ、1 件目の訪問先の県を受け持つ拠点（仙台支店・大阪支店など。utils/branchArea）から。
+  //   県が分からなければ、今までどおりその人の拠点（既定は岩本町、北新横浜の人もいる）から
+  //   2 つ以上の拠点が受け持つ県（静岡）は、その人の拠点が入っていればその人の拠点、入っていなければ訪問先に近い拠点
+  const firstVisit = items.find(x => !isInOffice(x) && !!ctx.prefOf?.(x));
+  const firstPref = firstVisit ? ctx.prefOf?.(firstVisit) ?? '' : '';
+  const ownBranch: BranchId = member && resolveStaffBranch(member) === 'osaka' ? 'osaka' : homeBranchIdOf(name);
+  const firstPos = firstVisit ? ctx.sitePos[(firstVisit.unit_number || '').trim()] ?? null : null;
+  const areaBranch = pickBranch(branchesOfPref(firstPref), ownBranch, b => {
+    const p = ctx.branchPos?.(b.id) ?? null;
+    return p && firstPos ? travelLeg(p, firstPos, 'car').min : null;
+  });
+  const areaPos = areaBranch ? ctx.branchPos?.(areaBranch.id) ?? null : null;
+  const shiftPos = shiftEv?.lat != null && shiftEv?.lng != null ? { lat: shiftEv.lat, lng: shiftEv.lng } : null;
+  const base: LatLng | null = shiftPos ?? areaPos ?? ctx.homeBase(name);
+  const baseName = shiftPos ? '出動を押した場所' : areaPos && areaBranch ? areaBranch.name : '';
   // 物件名・号機の無い予定は社内（拠点にいる）。1 件目なら移動なし、現場からなら拠点まで移動する
   const posOf = (x: Schedule) => (isInOffice(x) ? base : ctx.sitePos[(x.unit_number || '').trim()] ?? null);
   // 移動の手段: 車両の基本利用者（または交通手段が車）なら車、それ以外は電車・徒歩
   // Fun-navi の車・専用車・専用バイクが分かれば（東京の人）それで決め、分からなければ今までどおり
-  const fromFunnavi = member && resolveStaffBranch(member) === 'tokyo' ? transportOf(name, ctx.vehicleUses ?? null, ctx.date, todayJst()) : null;
+  //   委託の人は Fun-navi では分からないので使わない（同じ苗字の社員の車を取り違えるため）
+  const fromFunnavi = member && resolveStaffBranch(member) === 'tokyo' && !isOutsourceStaff(member) ? transportOf(name, ctx.vehicleUses ?? null, ctx.date, todayJst()) : null;
   const mode = travelModeOf(items, fromFunnavi ? fromFunnavi.kind !== 'train' : usesVehicle(name, ctx.reservations, ctx.knownSurnames));
-  return { ...planStaffDay({ items, posOf, base, mode, departRec, atBase: isInOffice }), base, posOf, mode, departRec };
+  return { ...planStaffDay({ items, posOf, base, mode, departRec, atBase: isInOffice, trafficMin: ctx.trafficMin }), base, baseName, posOf, mode, departRec };
 };

@@ -52,6 +52,22 @@ describe('LrtDetailModal（LRT の工事予定の詳細）', () => {
     expect(link).toHaveAttribute('target', '_blank')
   })
 
+  it('住所に県が無ければ LRT の元の県名を前に付ける（予定の県別「23」などは付けない）', () => {
+    const osaka = makeSchedule({
+      ...lrt,
+      prefecture: '大阪府',
+      area: '阿倍野区',
+      lrt_detail: { ...lrt.lrt_detail!, address: '大阪市阿倍野区天王寺町北2丁目', prefecture: '大阪府' },
+    })
+    const { unmount } = render(<LrtDetailModal schedule={osaka} onClose={() => {}} />)
+    expect(screen.getByText('大阪府 大阪市阿倍野区天王寺町北2丁目')).toBeInTheDocument()
+    unmount()
+    const tokyo = makeSchedule({ ...lrt, prefecture: '23', area: '江東区', lrt_detail: { ...lrt.lrt_detail!, prefecture: '東京都' } })
+    render(<LrtDetailModal schedule={tokyo} onClose={() => {}} />)
+    expect(screen.getByText('東京都江東区1-1')).toBeInTheDocument()
+    expect(screen.queryByText(/^23 /)).toBeNull()
+  })
+
   it('閉じるボタン・背景・Esc で閉じる。中を押しても閉じない', () => {
     const onClose = vi.fn()
     render(<LrtDetailModal schedule={lrt} onClose={onClose} />)

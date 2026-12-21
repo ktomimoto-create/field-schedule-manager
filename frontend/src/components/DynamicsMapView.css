@@ -352,12 +352,19 @@
   background: none;
   border: none;
 }
-.dm-map-note {
+/* 地図の左下（地理院地図に切り替えた注記・気象防災情報）。右下の拡大縮小ボタンは空けておく */
+.dm-map-bl {
   position: absolute;
   left: 10px;
   bottom: 10px;
   z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   max-width: calc(100% - 80px);
+}
+.dm-map-note {
   padding: 4px 10px;
   border-radius: 6px;
   background: var(--bg-secondary);
@@ -582,13 +589,17 @@
 .dm-head-extra {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  /* 位置・遅れ・注意・目の列が見出しの幅に収まるよう、すき間は詰める（2026-12-21 遅れの列を足したとき） */
+  gap: 4px;
   margin-left: auto;
   /* 名前の右の残りの幅をバーに使う */
   flex: 1 1 auto;
   min-width: 0;
 }
 /* 名前の幅をそろえて、バーの始まりを全員で同じ位置にする */
+.dm-board .board-column-header {
+  gap: 8px;
+}
 .dm-board .board-staff-name {
   flex: 0 0 3.5em;
   overflow-wrap: anywhere;
@@ -602,7 +613,7 @@
   align-items: stretch;
   gap: 2px;
   flex: 1 1 auto;
-  min-width: 40px;
+  min-width: 28px;
   height: 8px;
 }
 .dark-theme .dm-progress {
@@ -672,7 +683,7 @@
 /* 位置の最終更新（アイコン＋「◯分」）。数字の桁が全員で縦にそろうよう固定の幅にする */
 .dm-board .dm-pos {
   /* 「12時間」まで入る固定の幅（中身で幅が変わると、全員の列の位置がずれる） */
-  flex: 0 0 4.8em;
+  flex: 0 0 4.1em;
   align-items: center;
   justify-content: flex-start;
   gap: 2px;
@@ -688,6 +699,28 @@
 .dm-pos.is-stale,
 .dm-pos.is-stale .dm-pos-ago {
   color: #d97706;
+}
+/* いまの遅れ「+15分」（無い人も同じ幅を取る）。1〜9 分は黄、10 分以上は赤 */
+.dm-board .dm-delay {
+  /* 「+360分」まで入る固定の幅 */
+  flex: 0 0 3.3em;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: right;
+  white-space: nowrap;
+}
+.dm-delay.is-warning,
+.dm-card-delay.is-warning {
+  color: #d97706;
+}
+.dm-delay.is-danger,
+.dm-card-delay.is-danger {
+  color: #dc2626;
+}
+.dm-card-delay {
+  font-weight: 700;
 }
 /* 注意（無い人も同じ幅を取る） */
 .dm-alert {
@@ -707,4 +740,504 @@
 }
 .dm-card-alert svg {
   vertical-align: -1px;
+}
+
+/* 一覧を閉じたときは地図だけにする */
+.dm-view.is-list-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* .dm-side の display: flex が hidden を打ち消すので、ここで消す */
+.dm-view.is-list-closed .dm-side {
+  display: none;
+}
+
+/* 地図の操作（地図の左上）。右上は人のカード */
+.dm-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 550;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+.dm-tool-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+.dm-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dm-tool:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-tool[aria-pressed="true"],
+.dm-tool[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.dm-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dm-tool:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* 地図の種類のメニュー（ボタンの下に開く） */
+.dm-tool-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+}
+.dm-tool-menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dm-tool-menu-item:hover {
+  background: var(--bg-tertiary);
+}
+.dm-tool-menu-item[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+}
+/* 位置を調べている札は、操作ボタンの下に出す */
+.dm-map-badge {
+  top: 56px;
+}
+
+/* 一覧の検索と、地図に出す人の一括切替 */
+.dm-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.dm-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dm-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.dm-search input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 30px 0 30px;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.dm-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.dm-search input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+.dm-search-clear {
+  position: absolute;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dm-search-clear:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-eye-all .dm-num {
+  font-size: 0.75rem;
+}
+/* 見出しの目のアイコン（地図に出す・出さない） */
+.dm-eye {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.dm-eye:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.dm-eye.is-off {
+  color: var(--text-muted);
+}
+/* 地図から隠している人の見出しは薄くする */
+.dm-board .staff-board-column:has(.dm-eye.is-off) .board-column-header > :not(.dm-head-extra),
+.dm-board .staff-board-column:has(.dm-eye.is-off) .dm-head-extra > :not(.dm-eye) {
+  opacity: 0.45;
+}
+
+/* 拠点から近い FE（FE動態のピン留め一覧）。地図の左上、操作ボタンの下に開く */
+.dm-places {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  z-index: 560;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 76px);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+.dm-places-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--border-glass);
+}
+.dm-places-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+}
+.dm-places-list {
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+.dm-place-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.dm-place-main:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+}
+.dm-place-main:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dm-place.is-active .dm-place-main {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+}
+.dm-place-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-place-near {
+  padding: 4px 4px 8px 32px;
+}
+.dm-place-near-title,
+.dm-place-empty {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dm-place-fe {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 4.5em;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.dm-place-fe:hover {
+  background: var(--bg-tertiary);
+}
+.dm-place-fe-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-place-fe-dist {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* 地図の上の拠点のピン（名札＋矢印。矢印の先が地点） */
+.dm-office {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.dm-office-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 8px;
+  border: 2px solid #475569;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dm-office-arrow {
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid #475569;
+}
+.dm-office.is-selected .dm-office-tag {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.dm-office.is-selected .dm-office-arrow {
+  border-top-color: var(--primary);
+}
+
+/* 気象防災情報（地図の左下。FE動態の WeatherPanel を移したもの） */
+.dm-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dm-weather-head,
+.dm-weather-typhoons,
+.dm-weather-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.dm-weather-title {
+  font-weight: 700;
+}
+.dm-weather-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.dm-weather-kind {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  line-height: 1;
+}
+.dm-weather-kind.is-analysis,
+.dm-weather-kind.is-observed {
+  color: var(--text-secondary);
+}
+.dm-weather-kind.is-nowcast,
+.dm-weather-kind.is-forecast {
+  color: var(--primary);
+}
+.dm-weather-rel {
+  color: var(--text-secondary);
+}
+.dm-weather-note {
+  color: var(--text-secondary);
+}
+.dm-weather-controls {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+}
+.dm-weather-now {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.dm-weather-slider input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary);
+}
+.dm-weather-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.dm-weather-scale {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  column-gap: 2px;
+}
+.dm-weather-swatch {
+  height: 8px;
+  border-radius: 2px;
+}
+.dm-weather-num {
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.dm-weather-typhoon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dm-weather-typhoon:hover {
+  filter: brightness(1.12);
+}
+.dm-weather-foot {
+  justify-content: space-between;
+}
+.dm-weather-foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* 地図の上の台風の中心（名札＋点。点が中心） */
+.dm-typhoon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  transform: translate(-50%, calc(-100% + 6px));
+  pointer-events: auto;
+}
+.dm-typhoon-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  border: 2px solid #ef4444;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dm-typhoon-dot {
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #ef4444;
+  box-sizing: border-box;
 }

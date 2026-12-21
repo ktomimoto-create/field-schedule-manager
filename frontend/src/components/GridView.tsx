@@ -8,7 +8,9 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
+import { PersonBlockIcon } from './icons/PersonBlockIcon';
+import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -16,24 +18,41 @@ import { StaffTimelineBoard } from './StaffTimelineBoard';
 import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
-import { type Progress } from '../utils/scheduleDisplay';
+import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
+import { placeTone, placeToneTitle } from '../utils/placeTone';
+import { orderPlaces } from '../utils/areaOrder';
+import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
+import { distanceM } from '../utils/feEvents';
 import { rowToneClass } from '../utils/rowTone';
 import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
+import { progressSegments } from '../utils/progressSegments';
+import { isFinishedSchedule } from '../utils/finishedOrder';
+import { SegmentProgressBar } from './shared/SegmentProgressBar';
 import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
 import { boxText } from '../utils/addedSchedule';
-import { countRemaining, DIVISION_FILTER_OPTIONS, matchesDivisionFilter } from '../utils/remainingCount';
+import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
+import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
-import { dayNoticesOf, isOfficeNotice } from '../utils/dayNotices';
+import { dayNoticesOf, isOfficeNotice, noticesByPerson, type PersonNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
 import { ResultMenu } from './shared/ResultMenu';
+import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { personBlocks, type PersonBlock } from '../utils/personBlocks';
+import { fcPropertyUrl, fcRequestUrl } from '../utils/fcLink';
+import { completedByOf, useResultAudits } from '../utils/completedBy';
+import {
+  applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
+  editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
+} from '../utils/cellEdits';
+import { dayCloseHm, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from '../utils/dayClose';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -54,6 +73,9 @@ const resultTone = (result: string | null | undefined): 'done' | 'ng' | 'cancel'
 
 
 
+// 人ごとにまとめる表示で隠す列（区分・対応者・移動。人の枠に出す）
+const BLOCK_HIDDEN_COLS = new Set([0, 9, 11]);
+
 const GRID_COLUMNS: (keyof Schedule)[] = [
   'division',
   'request_number',
@@ -73,6 +95,13 @@ const GRID_COLUMNS: (keyof Schedule)[] = [
 ];
 
 interface GridViewProps {
+  /** 見ている日・拠点の予定完了確定（確定していなければ null、DB の準備がまだなら undefined） */
+  dayClose?: DayClose | null;
+  /** 予定完了確定・取り消し（予定管理者だけ渡す） */
+  onCloseDay?: (date: string) => Promise<void>;
+  onReopenDay?: (date: string) => Promise<void>;
+  /** 通知などから「この予定の結果のセルへ」移る依頼（seq が変わるたびに 1 回だけ移る。表のときだけ） */
+  focusRequest?: { id: number; seq: number } | null;
   /** 表示（カード一覧 / 時間軸 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'timeline' | 'table';
   /** 開いたときに「自分の予定だけ」にする（作業者・FE 画面の「予定の詳細」から開いたとき） */
@@ -109,6 +138,10 @@ interface GridViewProps {
 
 export const GridView: React.FC<GridViewProps> = ({
   viewMode: viewModeProp,
+  focusRequest,
+  dayClose,
+  onCloseDay,
+  onReopenDay,
   initialMyScheduleOnly = false,
   schedules,
   staff,
@@ -259,6 +292,13 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
   const [showFullText, setShowFullText] = useState(false);
+  // 人ごとにまとめる表示（人は左端の 1 枠、予定はその枠の中に並ぶ。2026-12-21 上田さん）。この端末に覚える
+  const [personBlockView, setPersonBlockView] = useState<boolean>(() => {
+    try { return localStorage.getItem('field_app_grid_person_block') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_grid_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
+  }, [personBlockView]);
   const [myScheduleOnly, setMyScheduleOnly] = useState(initialMyScheduleOnly);
   // 権限の読み込みが終わって作業者／管理者が分かったとき・FE 画面から開いたときに、既定の絞り込みを付け直す
   useEffect(() => {
@@ -373,13 +413,49 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
-  // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の人だけ自動で出す（2026-12-18 上田さん）
+  // FTS の予定で担当が決まらないまま 10 分たったものを目立たせるため、今の時刻を 30 秒ごとに進める（2026-12-21 上田さん）
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(t);
+  }, []);
+  // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の FTS の人だけ自動で出す（2026-12-18 上田さん）。
+  // 委託（名簿の委託・区分が委託の予定）は Fun-navi では分からないので出さない（同じ苗字の社員の車を取り違えていた）
   const vehicleUses = useVehicleDay(selectedDate, staff);
   const autoTransportOf = (s: Schedule): DayTransport | null => {
     if ((s.transport || '').trim()) return null;
+    if (isConsignment(s)) return null;
     const st = staff.find(x => x.id === s.staff_id);
-    if (!st || resolveStaffBranch(st) !== 'tokyo') return null;
+    if (!st || resolveStaffBranch(st) !== 'tokyo' || isOutsourceStaff(st)) return null;
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
+  };
+  // エリアのバッジ（カードと同じ、県ごとの色の丸・枠・薄い地。utils/placeTone.ts）。2026-12-21 上田さん「エリアはカードの時の色と合わせて」
+  const placeChipOf = (s: Pick<Schedule, 'prefecture' | 'area'>): React.ReactNode => {
+    const place = placeTone(s.prefecture || '', s.area || '');
+    if (!place) return null;
+    return (
+      <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+        <span className="grid-place-dot" aria-hidden="true" />
+        <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
+      </span>
+    );
+  };
+  // 移動のバッジ（手で入れた「移動」はそのまま、空なら Fun-navi から自動）。人ごとにまとめる表示では人の枠のバーの下に出す
+  const transportBadgeOf = (s: Schedule): { key: string; node: React.ReactNode } | null => {
+    const manual = (s.transport || '').trim();
+    if (manual) return { key: `m:${manual}`, node: <span className="auto-transport is-manual" title={`移動: ${manual}`}>{manual}</span> };
+    const t = autoTransportOf(s);
+    if (!t) return null;
+    const Icon = t.kind === 'car' ? Car : t.kind === 'bike' ? Bike : TrainFront;
+    return {
+      key: `a:${t.kind}:${t.label}`,
+      node: (
+        <span className={`auto-transport is-${t.kind}`} title={t.fixed ? t.title : `${t.title}（Fun-navi から自動）`}>
+          <Icon size={12} aria-hidden />
+          {t.label}
+        </span>
+      ),
+    };
   };
   // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
   const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
@@ -567,11 +643,16 @@ export const GridView: React.FC<GridViewProps> = ({
     return sortOrder === 'asc' ? cmp : -cmp;
   });
   // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
-  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(sortedRaw) : sortedRaw;
+  // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
+  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(gatherByStaff(sortedRaw)) : sortedRaw;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
   const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  // エリアの区役所・市役所あたりの位置（人の枠の「回るエリア」を拠点から近い順に並べる）
+  const areaPos = useAreaPositions(sortedSchedules);
+  // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
+  const resultAudits = useResultAudits(sortedSchedules);
 
   const handleSortToggle = (column: 'unit_number' | 'property_name' | 'target_time' | 'staff_name') => {
     clearSelectionOverlay();
@@ -592,11 +673,468 @@ export const GridView: React.FC<GridViewProps> = ({
   // 表の「結果」のボタン。押すと 完了・NG・キャンセル・未対応に戻す の選択肢を出す（ResultMenu）。
   // 完了・NG は完了の時刻（開始が空なら開始も）を記録し、キャンセル・未対応は時刻を消す（utils/result.ts の resultChange）
   const [resultMenu, setResultMenu] = useState<{ schedule: Schedule; at: { x: number; y: number } } | null>(null);
+  // 「要入力」（障害で依頼番号が空）から開く、FC の依頼の候補（RefnoPicker）
+  const [refnoPicker, setRefnoPicker] = useState<{ schedule: Schedule; rowIndex: number; at: { x: number; y: number } } | null>(null);
   // 結果を変える前に必ず確認のポップを出す（誤操作防止・2026-12-17 上田さん）
   const [confirm, confirmElement, ask] = useConfirm();
+
+  // 予定完了確定（見ている日・今の拠点）。押す前に、まだ結果が無い予定・管理者未確認の数を見せて確かめる
+  const [dayCloseBusy, setDayCloseBusy] = useState(false);
+  const handleCloseDay = async () => {
+    if (!onCloseDay || dayCloseBusy) return;
+    // まだの件数は、上の「本日の残件数」と同じ数え方（委託を数えるかの切り替えも同じ）にする
+    const notFinished = remainingCount;
+    const notChecked = uncheckedDone.length + uncheckedNg.length;
+    const ok = await confirm({
+      title: `${Number(selectedDate.slice(5, 7))}月${Number(selectedDate.slice(8, 10))}日の予定を完了確定しますか？`,
+      body: (
+        <div className="day-close-confirm">
+          <p>確定すると、この日の予定は誰も変更できなくなります（結果・時刻・内容の変更、管理者確認、追加・削除、FE画面の到着・作業完了、シートからの取り込み）。管理者も、直すときは確定を取り消してから直します。</p>
+          {(notFinished > 0 || notChecked > 0) && (
+            <ul>
+              {notFinished > 0 && <li>まだ終わっていない予定が <strong>{notFinished}</strong> 件あります（本日の残件数）。</li>}
+              {notChecked > 0 && <li>管理者が未確認の予定が <strong>{notChecked}</strong> 件あります。</li>}
+            </ul>
+          )}
+        </div>
+      ),
+      confirmLabel: '完了確定する',
+    });
+    if (!ok) return;
+    setDayCloseBusy(true);
+    try { await onCloseDay(selectedDate); } finally { setDayCloseBusy(false); }
+  };
+  const handleReopenDay = async () => {
+    if (!onReopenDay || dayCloseBusy) return;
+    const ok = await confirm({
+      title: '完了確定を取り消しますか？',
+      body: <p>取り消すと、この日の予定をだれでも変更できるようになります。</p>,
+      confirmLabel: '取り消す',
+    });
+    if (!ok) return;
+    setDayCloseBusy(true);
+    try { await onReopenDay(selectedDate); } finally { setDayCloseBusy(false); }
+  };
+  // ── セルの変更（貼り付け・セルの中での書き換え）と、戻す・進む（2026-12-18 上田さん） ──
+  // 貼り付けはすぐには保存しない。まだ保存していない分（draft）として黄色の点線で出し、
+  // そのセルを出るとき（ほかのセルや画面を押す・矢印キー・Enter）に確認のポップを出して「更新する」で保存する。Esc で取り消し。
+  // セルの中での書き換え（ダブルクリック・F2）は、書き終えてセルを出るとき（Enter・Tab・外を押す）に確認のポップを出す。
+  // 保存したセルの変更は履歴に積み、Ctrl+Z／Ctrl+Y（表の上のボタン）で戻す・進む。保存は今までどおり onSave
+  // 完了確定した日は、管理者もセルを直せない（確定を取り消してから直す。2026-12-21 上田さん）
+  const dayLocked = !!dayClose;
+  const canEditCells = canManageSchedules(currentUserRole) && !dayLocked;
+  const warnDayLocked = () => alert(DAY_CLOSED_MESSAGE_ADMIN);
+  const [draft, setDraftState] = useState<CellChange[]>([]);
+  const draftRef = useRef<CellChange[]>([]);
+  const setDraft = (next: CellChange[]) => { draftRef.current = next; setDraftState(next); };
+  const [cellHistory, setCellHistoryState] = useState<CellHistory>(emptyHistory);
+  const cellHistoryRef = useRef<CellHistory>(emptyHistory());
+  const setCellHistory = (h: CellHistory) => { cellHistoryRef.current = h; setCellHistoryState(h); };
+  const committingRef = useRef(false);
+  // 画面に出す行（まだ保存していない分を重ねる）。並び・行の番号は sortedSchedules と同じ
+  const viewSchedules = draft.length ? sortedSchedules.map(s => applyDraft(s, draft)) : sortedSchedules;
+  // 人ごとにまとめる表示は、表・いつもの順のときだけ（号機・物件名などで並べ替えると人がばらけるので、1 行ずつの表示に戻す）。
+  // 対応者の列（9 列目）は隠し、左端に人の枠を出す。行・列の番号（選択・コピー・貼り付け）は変えない
+  const blockMode = personBlockView && viewMode === 'table' && sortColumn === 'default';
+  const blocks: PersonBlock[] = blockMode ? personBlocks(viewSchedules) : [];
+  const blockAt = new Map(blocks.map(b => [b.start, b]));
+  // 人の付いた全体事項（帰社後面談：浅沼 など）は、その人の枠のバーの下にも出す（上の帯には全部残す）
+  const blockKeyOf = (b: PersonBlock): string | null =>
+    b.kind === 'staff' && b.staffId !== null ? `id:${b.staffId}` : b.kind === 'name' && b.name ? `name:${b.name}` : null;
+  const personNotices = noticesByPerson(
+    dayNotices,
+    new Set(blocks.map(blockKeyOf).filter((k): k is string => !!k)),
+  );
+  // 同じ人の枠が 2 つに分かれたときは、最初の枠にだけ出す
+  const personNoticeBlock = new Map<string, number>();
+  for (const b of blocks) {
+    const k = blockKeyOf(b);
+    if (k && personNotices.has(k) && !personNoticeBlock.has(k)) personNoticeBlock.set(k, b.start);
+  }
+  const blockEnds = new Set(blocks.map(b => b.start + b.size - 1));
+
+  const flash = (msg: string) => {
+    setCopyToast(msg);
+    if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+    copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
+  };
+
+  // 1 つのセルの値を、保存する形にそろえて payload に入れる（貼り付けとセルの中での書き換えで共通）。
+  // 備考は、もとの備考の同行のつながり・シートに送らない印を残す（sched の備考から）
+  const putCellValue = (payload: Partial<Schedule>, field: keyof Schedule, raw: string, sched?: Schedule) => {
+    let val = raw;
+    if (field === 'notes') val = keepNoteMarkers(val, sched?.notes);
+    if (field === 'target_time') val = normalizeTargetTime(val);
+    if (field === 'time_limit') val = toHalfWidth(val);
+    if (field === 'staff_name') {
+      const matchedStaff = val ? findStaffByName(staff, val) : undefined;
+      if (matchedStaff) {
+        payload.staff_id = matchedStaff.id;
+        val = matchedStaff.name;
+      } else if (!val.trim()) {
+        payload.staff_id = null as unknown as number;
+      }
+    }
+    (payload as Record<string, unknown>)[field] = val;
+  };
+
+  // 予定 1 件の変更にする。依頼番号を入れたときは FC の自動補完も一緒に（今までの貼り付けと同じ）
+  const changeFor = async (sched: Schedule, payload: Partial<Schedule>): Promise<CellChange> => {
+    if (payload.request_number) {
+      const patch = await buildFcAutofillPatch(payload.request_number, { ...sched, ...payload });
+      if (patch) Object.assign(payload, patch);
+    }
+    const after = { ...payload };
+    delete after.id;
+    return { id: sched.id as number, name: sched.property_name || '（物件名なし）', before: beforeOf(sched, after), after };
+  };
+
+  // 保存する（side: after＝変えたあとの値、before＝戻す）。保存できた分を返す
+  const saveChanges = async (changes: CellChange[], side: 'before' | 'after'): Promise<CellChange[]> => {
+    const saved: CellChange[] = [];
+    const failed: string[] = [];
+    for (const c of changes) {
+      try {
+        await onSave({ id: c.id, ...(side === 'after' ? c.after : c.before) });
+        saved.push(c);
+      } catch (err) {
+        console.error('Failed to save cell change in GridView:', err);
+        failed.push(c.name);
+      }
+    }
+    if (failed.length) alert(`保存できなかった予定があります：${failed.join('、')}`);
+    return saved;
+  };
+
+  const countCells = (changes: CellChange[]) => changes.reduce((n, c) => n + cellDiffs(c.before, c.after).length, 0);
+
+  // 確認のポップの本文：物件名・列・前 → 後（多いときは 8 か所まで）
+  const diffBody = (changes: CellChange[]) => {
+    const rows = changes.flatMap(c => cellDiffs(c.before, c.after).map(d => ({ ...d, id: c.id, name: c.name })));
+    const shown = rows.slice(0, 8);
+    const cut = (v: string) => (v.length > 40 ? `${v.slice(0, 40)}…` : v);
+    return (
+      <ul className="cell-diff-list">
+        {shown.map(d => (
+          <li key={`${d.id}-${String(d.field)}`}>
+            <span className="cell-diff-where">{d.name}・{FIELD_LABELS[d.field] ?? String(d.field)}</span>
+            <span className="cell-diff-values">
+              <span className={`cell-diff-from${d.from ? '' : ' is-empty'}`}>{d.from ? cut(d.from) : '（空）'}</span>
+              <span className="cell-diff-arrow">→</span>
+              <span className={`cell-diff-to${d.to ? '' : ' is-empty'}`}>{d.to ? cut(d.to) : '（空）'}</span>
+            </span>
+          </li>
+        ))}
+        {rows.length > shown.length && <li className="cell-diff-more">ほか {rows.length - shown.length} か所</li>}
+      </ul>
+    );
+  };
+
+  // まだ保存していない分を確かめて保存する。extra はセルの中で書き換えた分（今の draft に重ねる）
+  const commitDraft = async (extra: CellChange[] = [], kind = '貼り付け') => {
+    if (committingRef.current) return;
+    const label = draftRef.current.length > 0 && extra.length > 0 ? '貼り付け・書き換え' : kind;
+    const merged = extra.length ? mergeDraft(draftRef.current, extra) : draftRef.current;
+    const changes = effectiveChanges(merged);
+    if (changes.length === 0) {
+      if (draftRef.current.length) setDraft([]);
+      return;
+    }
+    setDraft(merged);
+    committingRef.current = true;
+    try {
+      const cells = countCells(changes);
+      const ok = await confirm({
+        title: `${cells} か所のセルを更新しますか？`,
+        body: diffBody(changes),
+        confirmLabel: '更新する',
+        cancelLabel: `${label}を取り消す`,
+        dismissOnBackdrop: false,
+        wide: true,
+      });
+      if (!ok) {
+        flash(`${label}を取り消しました`);
+        return;
+      }
+      const saved = await saveChanges(changes, 'after');
+      if (saved.length) setCellHistory(pushHistory(cellHistoryRef.current, { label, changes: saved }));
+      if (saved.length === changes.length) flash(`更新しました（${label}・${cells} か所）。Ctrl+Z で戻せます`);
+    } finally {
+      setDraft([]);
+      committingRef.current = false;
+    }
+  };
+
+  // 候補から選んだ依頼番号を入れる。選ぶこと自体が確かめになるので、確認のポップは出さない（Ctrl+Z で戻せる）
+  const pickRequestNumber = async (sched: Schedule, refno: string) => {
+    const change = await changeFor(sched, { request_number: refno });
+    const saved = await saveChanges([change], 'after');
+    if (saved.length) {
+      setCellHistory(pushHistory(cellHistoryRef.current, { label: '依頼番号の選択', changes: saved }));
+      flash(`依頼番号 ${refno} を入れました。Ctrl+Z で戻せます`);
+    }
+  };
+
+  const discardDraft = () => {
+    if (!draftRef.current.length) return;
+    setDraft([]);
+    flash('貼り付けを取り消しました');
+  };
+
+  // 戻す・進む。その後ほかで変わっていたら、上書きしてよいか確かめる
+  const runHistory = async (dir: 'undo' | 'redo') => {
+    if (!canEditCells || committingRef.current) return;
+    // 貼り付けたばかり（まだ保存していない）なら、Ctrl+Z はその貼り付けの取り消し
+    if (dir === 'undo' && draftRef.current.length) {
+      discardDraft();
+      return;
+    }
+    const step = dir === 'undo' ? undoStep(cellHistoryRef.current) : redoStep(cellHistoryRef.current);
+    if (!step) {
+      flash(dir === 'undo' ? '戻せる変更はありません' : 'やり直せる変更はありません');
+      return;
+    }
+    const verb = dir === 'undo' ? '元に戻す' : 'やり直す';
+    const conflicts = conflictsOf(step.entry, schedules, dir);
+    committingRef.current = true;
+    try {
+      if (conflicts.length) {
+        const ok = await confirm({
+          title: `${verb}前に確かめてください`,
+          body: `${conflicts.map(c => c.name).join('、')} は、そのあとほかの操作で変わっています。${verb}と、その変更を上書きします。`,
+          confirmLabel: verb,
+        });
+        if (!ok) return;
+      }
+      const saved = await saveChanges(step.entry.changes, dir === 'undo' ? 'before' : 'after');
+      if (saved.length === step.entry.changes.length) {
+        setCellHistory(step.history);
+        flash(`${dir === 'undo' ? '元に戻しました' : 'やり直しました'}（${step.entry.label}・${countCells(step.entry.changes)} か所）`);
+      }
+    } finally {
+      committingRef.current = false;
+    }
+  };
+
+  // セルの中での書き換え（ダブルクリック・F2・Enter）。文字の列だけ。区分・種別・結果は今までどおり
+  type InlineEdit = {
+    id: number; col: number; field: keyof Schedule; value: string; original: string;
+    left: number; top: number; width: number; height: number;
+  };
+  const [inlineEdit, setInlineEditState] = useState<InlineEdit | null>(null);
+  const inlineEditRef = useRef<InlineEdit | null>(null);
+  const setInlineEdit = (v: InlineEdit | null) => { inlineEditRef.current = v; setInlineEditState(v); };
+  const inlineDoneRef = useRef(false);
+
+  // 書き換えを始めたら true（行のダブルクリックで編集画面を開かないように）
+  const startInlineEdit = (rowIndex: number, col: number): boolean => {
+    // 完了確定した日に管理者が書き換えようとしたら知らせる（true を返して、編集画面も開かない）
+    if (dayLocked && canManageSchedules(currentUserRole) && viewMode === 'table') {
+      const f = GRID_COLUMNS[col];
+      if (f && isInlineEditableField(f)) { warnDayLocked(); return true; }
+    }
+    if (!canEditCells || viewMode !== 'table' || committingRef.current) return false;
+    const field = GRID_COLUMNS[col];
+    if (!field || !isInlineEditableField(field)) return false;
+    const raw = sortedSchedules[rowIndex];
+    if (!raw || typeof raw.id !== 'number' || isLrtSchedule(raw)) return false;
+    if (activeLocks[raw.id]) {
+      alert(`現在、${activeLocks[raw.id].userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+      return true;
+    }
+    const td = document.getElementById(`grid-cell-${rowIndex}-${col}`);
+    const container = tableContainerRef.current;
+    if (!td || !container) return false;
+    const cr = container.getBoundingClientRect();
+    const r = td.getBoundingClientRect();
+    const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
+    const shown = applyDraft(raw, draftRef.current) as unknown as Record<string, unknown>;
+    const value = editableText(field, shown[field]);
+    inlineDoneRef.current = false;
+    setInlineEdit({
+      id: raw.id, col, field, value, original: value,
+      left: (r.left - cr.left) / scale, top: (r.top - cr.top) / scale, width: r.width / scale, height: r.height / scale,
+    });
+    return true;
+  };
+
+  // 書き換えを終える。save なら、変わっていれば確認のポップを出す
+  const finishInlineEdit = async (save: boolean) => {
+    const ed = inlineEditRef.current;
+    if (!ed || inlineDoneRef.current) return;
+    inlineDoneRef.current = true;
+    setInlineEdit(null);
+    if (!save || ed.value === ed.original) return;
+    const raw = sortedSchedules.find(s => s.id === ed.id) ?? schedules.find(s => s.id === ed.id);
+    if (!raw) return;
+    const payload: Partial<Schedule> = {};
+    putCellValue(payload, ed.field, ed.value, raw);
+    const change = await changeFor(raw, payload);
+    await commitDraft([change], 'セルの書き換え');
+  };
+
+  // まだ保存していない分があるとき、そのセルの外を押したら確かめる（確認のポップ・書き換え中の欄の中は除く）
+  useEffect(() => {
+    if (draft.length === 0) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest('.cd-backdrop') || t.closest('.cell-inline-editor')) return;
+      const td = t.closest('td[id^="grid-cell-"]');
+      const m = td?.id.match(/^grid-cell-(\d+)-(\d+)$/);
+      if (m) {
+        const sched = sortedSchedules[Number(m[1])];
+        if (sched && draftHas(draftRef.current, sched.id, GRID_COLUMNS[Number(m[2])])) return;
+      }
+      void commitDraft();
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  });
   // 人の列・行から、その人（と時刻）を入れた新規予定を開く
   const addForStaff = (staffName: string, targetTime?: string) => {
     onOpenAddModal(selectedDate, { staffName, targetTime });
+  };
+
+  // 全体事項の札を押すと、その予定の画面を開いて直せる（2026-12-21 上田さん「表から直せるように」）。
+  // シートから来た分も、取り込みは 3 者比較なので、シートの同じ項目が変わらない限りアプリで直した値が残る
+  const canOpenNotice = canManageSchedules(currentUserRole) || currentUserRole === 'viewer';
+  const noticeOpenProps = (s: Schedule | undefined, label: string) => !s || !canOpenNotice ? {} : {
+    role: 'button' as const,
+    tabIndex: 0,
+    'aria-label': `${label}を開いて直す`,
+    'data-open': '',
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); onOpenEditModal(s); },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenEditModal(s); }
+    },
+  };
+
+  // 人ごとにまとめる表示の、左端の人の枠（顔写真と名前・進み具合のバー・残りの件数・予定の追加）
+  const renderPersonBlockCell = (b: PersonBlock) => {
+    const member = b.staffId !== null ? staff.find(st => st.id === b.staffId) : undefined;
+    const name = member?.name || b.name;
+    const short = name ? getShortName(name) : '';
+    const left = b.total - b.done;
+    // 動態マップと同じ、予定 1 件 = 1 枠のバー（キャンセルを除く。完了・NG は済み、ほかは移動中・作業中・未着手）
+    const segments = progressSegments(
+      viewSchedules.slice(b.start, b.start + b.size)
+        .filter(s => s.status !== 'cancelled' && (s.result || '').trim() !== 'キャンセル')
+        .map(s => {
+          const st = stageOf(s, feEvents);
+          return { stage: isFinishedSchedule(s) ? 'done' as const : st === 'done' ? 'todo' as const : st, label: s.property_name || s.work_type || '予定' };
+        }),
+    );
+    const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
+    const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
+    // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
+    const transports = new Map<string, React.ReactNode>();
+    // 回るエリア（同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
+    // 並びは拠点（東は本社・西は大阪支店）から近い順（utils/areaOrder.ts）
+    const placeItems = new Map<string, { key: string; node: React.ReactNode; prefLabel: string; dist: number | null }>();
+    const blockBranch = member ? resolveStaffBranch(member) : (viewSchedules[b.start]?.branch === 'osaka' ? 'osaka' : 'tokyo');
+    const basePos = planCtx.branchPos?.(blockBranch === 'osaka' ? 'osaka' : 'honsha') ?? null;
+    // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
+    const divisions = [...new Set(viewSchedules.slice(b.start, b.start + b.size).map(s => (s.division || '').trim()).filter(Boolean))];
+    if (b.kind !== 'cancel') {
+      for (const s of viewSchedules.slice(b.start, b.start + b.size)) {
+        if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
+        const t = transportBadgeOf(s);
+        if (t && !transports.has(t.key)) transports.set(t.key, t.node);
+        const pk = areaKeyOf(s);
+        if (pk === '|' || placeItems.has(pk)) continue;
+        const at = areaPos[pk] ?? null;
+        const dist = basePos && at ? distanceM(basePos, at) : null;
+        const chip = placeChipOf(s);
+        if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: placeTone(s.prefecture || '', s.area || '')?.prefLabel || '', dist });
+      }
+    }
+    // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
+    const overdue = b.kind === 'none'
+      ? viewSchedules.slice(b.start, b.start + b.size).map(s => unassignedMinutes(s, nowMs, today)).filter((m): m is number => m !== null)
+      : [];
+    const noticeKey = blockKeyOf(b);
+    const notices: PersonNotice[] = noticeKey && personNoticeBlock.get(noticeKey) === b.start ? personNotices.get(noticeKey) ?? [] : [];
+    return (
+      <td rowSpan={b.size} className={`person-block-cell is-${b.kind}`}>
+        <div className="person-block-inner">
+          <div className="person-block-head">
+            {member ? (
+              <PersonHover {...personHoverProps(member, member.name)}>
+                <span className="person-block-name">
+                  {member.avatar_url ? (
+                    <img className="name-badge-face" src={member.avatar_url} alt="" />
+                  ) : (
+                    <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
+                  )}
+                  <span className="person-block-name-text">{short}</span>
+                </span>
+              </PersonHover>
+            ) : b.kind === 'name' ? (
+              <PersonHover {...personHoverProps(undefined, name)}>
+                <span className="person-block-name is-text"><span className="person-block-name-text">{short}</span></span>
+              </PersonHover>
+            ) : (
+              <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
+            )}
+            {divisions.map(d => (
+              <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : ''}`} title={`区分: ${d}`}>{d}</span>
+            ))}
+            {canAdd && (
+              <button
+                type="button"
+                className="grid-add-same"
+                title={`${short} さんの予定を追加`}
+                aria-label={`${short} さんの予定を追加`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); addForStaff(name); }}
+              >
+                <Plus size={12} />
+              </button>
+            )}
+          </div>
+          {b.kind !== 'cancel' && b.total > 0 && (
+            <div className="person-block-progress">
+              <SegmentProgressBar segments={segments} done={b.done} />
+              <span className={`person-block-left${left === 0 ? ' is-done' : ''}`} title={`${b.total} 件中 ${b.done} 件が終わった（完了・NG）`}>
+                {left === 0 ? '終了' : <>残り<b className="person-block-num">{left}</b></>}
+              </span>
+            </div>
+          )}
+          {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
+          {transports.size > 0 && (
+            <div className="person-block-transport" aria-label="移動">
+              {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+            </div>
+          )}
+          {placeItems.size > 0 && (
+            <div className="person-block-places" aria-label="回るエリア">
+              {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
+            </div>
+          )}
+          {overdue.length > 0 && (
+            <span
+              className="unassigned-alert is-block"
+              title={`FTS の予定 ${overdue.length} 件が、担当が決まらないまま ${UNASSIGNED_ALERT_MINUTES} 分以上たっています（長いもので ${formatElapsed(Math.max(...overdue))}）`}
+            >
+              <AlertTriangle size={12} aria-hidden />
+              <span className="unassigned-alert-time">{overdue.length}件</span>
+              <span className="unassigned-alert-time">{formatElapsed(Math.max(...overdue))}</span>
+            </span>
+          )}
+          {notices.length > 0 && (
+            <ul className="person-block-notices" aria-label={`${short} さんの全体事項`}>
+              {notices.map(n => (
+                <li key={n.key} className="person-block-notice" title={`全体事項：${n.title}${n.extra}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, `${n.title}${n.extra}`)}>
+                  <Megaphone size={12} className="person-block-notice-icon" aria-hidden />
+                  <span className="person-block-notice-text">{n.title}{n.extra}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </td>
+    );
   };
 
   const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
@@ -736,6 +1274,42 @@ export const GridView: React.FC<GridViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowIdsKey]);
 
+  // 通知から来たとき: その予定の行の「結果」のセルに選択の枠を合わせ、画面の中ほどまで動かす。
+  // 絞り込み（担当者・状況・区分・未確認・自分の予定だけ）で隠れていたら、1 回だけ絞り込みを外してから探す。
+  // 上の「行が入れ替わったら枠を消す」のあとに置く（日付が変わって行が入れ替わった回でも、枠が残るように）
+  const handledFocusSeqRef = useRef<number | null>(null);
+  const focusFilterResetSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest || viewMode !== 'table') return;
+    if (handledFocusSeqRef.current === focusRequest.seq) return;
+    const rowIndex = sortedSchedules.findIndex(s => Number(s.id) === focusRequest.id);
+    if (rowIndex < 0) {
+      const target = schedules.find(s => Number(s.id) === focusRequest.id);
+      // まだ日付が変わっていない（読み込み待ち）なら次の描画で探す
+      if (!target || target.date !== selectedDate) return;
+      if (focusFilterResetSeqRef.current !== focusRequest.seq) {
+        focusFilterResetSeqRef.current = focusRequest.seq;
+        setFilterStaff('all');
+        setFilterStatus('all');
+        setFilterDivision('all');
+        setUncheckedFilter('');
+        setMyScheduleOnly(false);
+      }
+      return;
+    }
+    handledFocusSeqRef.current = focusRequest.seq;
+    const col = GRID_COLUMNS.indexOf('result');
+    selectionStartCoordRef.current = { rowIndex, colIndex: col };
+    updateSelectionOverlayDom(rowIndex, col, rowIndex, col);
+    const cell = document.getElementById(`grid-cell-${rowIndex}-${col}`);
+    cell?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    // 行を少しのあいだ光らせる（描き直しを起こさないよう、クラスを直接付け外しする）
+    const row = cell?.closest('tr');
+    row?.classList.add('focus-flash');
+    window.setTimeout(() => row?.classList.remove('focus-flash'), 2400);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.seq, rowIdsKey, viewMode, selectedDate]);
+
   // スクロールコンテナ監視および表示倍率変更時の中央位置維持（Center-anchored Zoom）
   useEffect(() => {
     const wrapper = tableWrapperRef.current;
@@ -823,7 +1397,11 @@ export const GridView: React.FC<GridViewProps> = ({
   }, [zoomLevel]);
 
   // セル描画の超軽量化: クラス計算を全廃し、テーブル再描画コストを完全ゼロ化
-  const getCellClassName = (_rowIndex: number, _colIndex: number, extraClass: string = '') => extraClass;
+  // まだ保存していない（貼り付けた・書き換えた）セルは黄色の点線
+  const getCellClassName = (rowIndex: number, colIndex: number, extraClass: string = '') => {
+    const s = draft.length ? sortedSchedules[rowIndex] : undefined;
+    return s && draftHas(draft, s.id, GRID_COLUMNS[colIndex]) ? `${extraClass} cell-draft`.trim() : extraClass;
+  };
   const isBottomRightSelectedCell = (_rowIndex: number, _colIndex: number) => false;
 
   const handleCellMouseDown = (e: React.MouseEvent, rowIndex: number, colIndex: number) => {
@@ -878,6 +1456,16 @@ export const GridView: React.FC<GridViewProps> = ({
     );
   };
 
+  // 人ごとにまとめる表示に切り替えると列の位置が変わるので、選択・コピーの枠を描き直す
+  useLayoutEffect(() => {
+    if (selectionRangeRef.current) {
+      const { startRow, startCol, endRow, endCol } = selectionRangeRef.current;
+      updateSelectionOverlayDom(startRow, startCol, endRow, endCol);
+    }
+    if (copiedRangeRef.current) updateCopyOverlayDom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockMode]);
+
   React.useEffect(() => {
     const handleMouseUpGlobal = () => {
       isSelectingRef.current = false;
@@ -908,6 +1496,24 @@ export const GridView: React.FC<GridViewProps> = ({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      // 確認のポップ・予定の編集画面が開いているときは、表のキー操作をしない
+      if (document.querySelector('.cd-backdrop, .schedule-sidebar-overlay, .modal-overlay')) return;
+
+      if (viewMode === 'table' && canEditCells) {
+        const mod = e.ctrlKey || e.metaKey;
+        const k = e.key.toLowerCase();
+        // 戻す（Ctrl+Z）・やり直す（Ctrl+Y / Ctrl+Shift+Z）
+        if (mod && !e.altKey && k === 'z' && !e.shiftKey) { e.preventDefault(); void runHistory('undo'); return; }
+        if (mod && !e.altKey && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); void runHistory('redo'); return; }
+        // 貼り付けてまだ保存していない分: Esc で取り消し、Enter で確かめて保存
+        if (draftRef.current.length && e.key === 'Escape') { e.preventDefault(); discardDraft(); return; }
+        if (draftRef.current.length && e.key === 'Enter') { e.preventDefault(); void commitDraft(); return; }
+        // F2・Enter で、選んでいる 1 マスをセルの中で書き換える
+        const sel = selectionRangeRef.current;
+        if ((e.key === 'F2' || e.key === 'Enter') && sel && sel.minRow === sel.maxRow && sel.minCol === sel.maxCol) {
+          if (startInlineEdit(sel.minRow, sel.minCol)) { e.preventDefault(); return; }
+        }
+      }
 
       // 矢印キー移動（0.001ms・React再レンダリング0回）
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
@@ -929,6 +1535,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (e.key === 'ArrowDown') nextRow = Math.min(sortedSchedules.length - 1, nextRow + 1);
         if (e.key === 'ArrowLeft') nextCol = Math.max(0, nextCol - 1);
         if (e.key === 'ArrowRight') nextCol = Math.min(GRID_COLUMNS.length - 1, nextCol + 1);
+        // 人ごとにまとめる表示では、区分（0 列目）・対応者（9 列目）・移動（11 列目）の列は隠れているので飛ばす
+        if (blockMode && BLOCK_HIDDEN_COLS.has(nextCol)) {
+          const step = e.key === 'ArrowLeft' ? -1 : 1;
+          let c = nextCol;
+          while (BLOCK_HIDDEN_COLS.has(c) && c + step >= 0 && c + step < GRID_COLUMNS.length) c += step;
+          nextCol = BLOCK_HIDDEN_COLS.has(c) ? selectionRangeRef.current.startCol : c;
+        }
+
+        // 貼り付けてまだ保存していないセルから出るときは確かめる
+        if (draftRef.current.length) {
+          const nextSched = sortedSchedules[nextRow];
+          if (!nextSched || !draftHas(draftRef.current, nextSched.id, GRID_COLUMNS[nextCol])) void commitDraft();
+        }
 
         updateSelectionOverlayDom(nextRow, nextCol, nextRow, nextCol);
 
@@ -999,6 +1618,12 @@ export const GridView: React.FC<GridViewProps> = ({
       }
       const text = e.clipboardData?.getData('text/plain');
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
+      if (dayLocked && canManageSchedules(currentUserRole) && viewMode === 'table') {
+        e.preventDefault();
+        warnDayLocked();
+        return;
+      }
+      if (!canEditCells || viewMode !== 'table') return;
 
       e.preventDefault();
       // この表で 1 マスだけコピーした文字なら、改行があっても 1 マスとして貼る
@@ -1014,50 +1639,33 @@ export const GridView: React.FC<GridViewProps> = ({
       const startRow = selectionRangeRef.current.minRow;
       const startCol = isFullRowPaste ? 0 : selectionRangeRef.current.minCol;
 
+      // すぐには保存しない。まだ保存していない分（黄色の点線）にして、セルを出るときに確かめる
+      const added: CellChange[] = [];
       for (let rOffset = 0; rOffset < parsedRows.length; rOffset++) {
         const targetRow = startRow + rOffset;
         if (targetRow >= sortedSchedules.length) break;
         const targetSched = sortedSchedules[targetRow];
-        if (!targetSched || typeof targetSched.id !== 'number') continue;
+        if (!targetSched || typeof targetSched.id !== 'number' || isLrtSchedule(targetSched)) continue;
 
         const cols = parsedRows[rOffset];
-        const updatePayload: Partial<Schedule> = { id: targetSched.id };
+        const updatePayload: Partial<Schedule> = {};
 
         for (let cOffset = 0; cOffset < cols.length; cOffset++) {
           const targetCol = startCol + cOffset;
           if (targetCol >= GRID_COLUMNS.length) break;
-          const field = GRID_COLUMNS[targetCol];
-          let val = cols[cOffset];
-
-          if (field === 'target_time') val = normalizeTargetTime(val);
-          if (field === 'time_limit') val = toHalfWidth(val);
-          if (field === 'staff_name' && val) {
-            const matchedStaff = findStaffByName(staff, val);
-            if (matchedStaff) {
-              (updatePayload as any).staff_id = matchedStaff.id;
-              val = matchedStaff.name;
-            }
-          }
-
-          (updatePayload as any)[field] = val;
+          putCellValue(updatePayload, GRID_COLUMNS[targetCol], cols[cOffset], targetSched);
         }
-
-        // ミス防止: 依頼番号入力時はFC自動補完
-        if (updatePayload.request_number) {
-          const patch = await buildFcAutofillPatch(updatePayload.request_number, { ...targetSched, ...updatePayload });
-          if (patch) Object.assign(updatePayload, patch);
-        }
-
-        try {
-          await onSave(updatePayload);
-        } catch (err) {
-          console.error('Failed to paste schedule in GridView:', err);
-        }
+        // ミス防止: 依頼番号入力時はFC自動補完（changeFor の中）
+        added.push(await changeFor(targetSched, updatePayload));
       }
 
-      setCopyToast('📋 貼り付けが完了しました');
-      if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
-      copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2000);
+      const next = effectiveChanges(mergeDraft(draftRef.current, added));
+      setDraft(next);
+      if (next.length === 0) {
+        flash('貼り付けても変わるセルはありませんでした');
+        return;
+      }
+      flash('貼り付けました（まだ保存していません）。セルを出ると確認します。Esc で取り消し');
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -1066,7 +1674,9 @@ export const GridView: React.FC<GridViewProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePaste);
     };
-  }, [sortedSchedules, staff, onSave]);
+  // セルの変更・戻す・進むの関数は毎回作り直すので、描くたびに付け直す
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
 
   const formatJapaneseDate = (dateStr: string) => {
     const d = new Date(dateStr);
@@ -1168,6 +1778,43 @@ export const GridView: React.FC<GridViewProps> = ({
                 ))}
               </div>
             )}
+            {dayClose ? (
+              <div
+                className="day-close-chip"
+                role="status"
+                title={`${dayClose.closed_by ?? '管理者'} が ${dayCloseHm(dayClose)} に予定完了確定。確定を取り消すまで、この日の予定は誰も変更できません（管理者も同じ）`}
+              >
+                <Lock size={16} />
+                <span className="day-close-label">完了確定</span>
+                <span className="day-close-time">{dayCloseHm(dayClose)}</span>
+                <span className="day-close-by">{dayClose.closed_by ?? ''}</span>
+                {onReopenDay && (
+                  <button
+                    type="button"
+                    className="day-close-undo"
+                    onClick={() => void handleReopenDay()}
+                    disabled={dayCloseBusy}
+                    title="確定を取り消す（ロックを外して、だれでも変更できるようにする）"
+                    aria-label="確定を取り消す"
+                  >
+                    <LockOpen size={16} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              dayClose === null && onCloseDay && selectedDate <= today && (
+                <button
+                  type="button"
+                  className="day-close-btn"
+                  onClick={() => void handleCloseDay()}
+                  disabled={dayCloseBusy}
+                  title="この日の予定を完了確定する（確定を取り消すまで、この日の予定は誰も変更できなくなる）"
+                >
+                  <Lock size={16} />
+                  完了確定
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -1219,6 +1866,23 @@ export const GridView: React.FC<GridViewProps> = ({
                 aria-label="区分で絞り込み"
               />
             </div>
+
+            {/* 人ごとにまとめる（人は左端の 1 枠、予定はその枠の中に並ぶ）。表のときだけ。
+                区分の右に置く（2026-12-21 上田さん「まとめて表示のボタンの位置がここだと遠いな、区分の右くらいにほしい」） */}
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                className={`btn btn-my-schedule ${personBlockView ? 'active' : ''}`}
+                onClick={() => setPersonBlockView(v => !v)}
+                title={personBlockView
+                  ? (sortColumn === 'default' ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめる表示は、いつもの順のときだけ（並べ替えを戻すとまとまる）')
+                  : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
+                aria-label="人ごとにまとめる"
+                aria-pressed={personBlockView}
+              >
+                <PersonBlockIcon size={16} />
+              </button>
+            )}
 
             {currentStaffId !== null && (
               <button 
@@ -1288,6 +1952,38 @@ export const GridView: React.FC<GridViewProps> = ({
               </button>
             )}
 
+            {/* セルの変更を戻す・やり直す（表で、予定を変えられる人だけ） */}
+            {viewMode === 'table' && canEditCells && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-toggle-view btn-icon-only"
+                  onClick={() => { void runHistory('undo'); }}
+                  disabled={!draft.length && cellHistory.past.length === 0}
+                  title={draft.length
+                    ? '貼り付けを取り消す（Ctrl+Z）'
+                    : cellHistory.past.length
+                      ? `元に戻す（Ctrl+Z）：${cellHistory.past[cellHistory.past.length - 1].label}`
+                      : '元に戻す（Ctrl+Z）：戻せる変更はありません'}
+                  aria-label="元に戻す"
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-toggle-view btn-icon-only"
+                  onClick={() => { void runHistory('redo'); }}
+                  disabled={cellHistory.future.length === 0}
+                  title={cellHistory.future.length
+                    ? `やり直す（Ctrl+Y）：${cellHistory.future[0].label}`
+                    : 'やり直す（Ctrl+Y）：やり直せる変更はありません'}
+                  aria-label="やり直す"
+                >
+                  <Redo2 size={16} />
+                </button>
+              </>
+            )}
+
             {/* 全文表示（表のときだけ使える。ボタンの位置がずれないよう、表以外でも場所は取っておく） */}
             <button
               type="button"
@@ -1339,7 +2035,7 @@ export const GridView: React.FC<GridViewProps> = ({
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
               {dayNotices.map(n => (
-                <span key={n.key} className={`day-notice is-${n.kind}`} title={n.text}>
+                <span key={n.key} className={`day-notice is-${n.kind}`} title={`${n.text}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...(n.kind === 'event' ? noticeOpenProps(n.schedule, n.text) : {})}>
                   {n.kind === 'event' && <CalendarDays size={16} className="day-notice-icon" />}
                   <span className="day-notice-title">{n.title}</span>
                   {n.kind === 'task' ? (
@@ -1348,7 +2044,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {n.people.map((p, i) => {
                         const member = staff.find(x => x.id === p.schedule.staff_id) ?? findStaffByName(staff, p.schedule.staff_name);
                         return (
-                          <span key={p.schedule.id} className="day-notice-person">
+                          <span key={p.schedule.id} className="day-notice-person" {...noticeOpenProps(p.schedule, `${n.title}：${p.name}${p.extra}`)}>
                             {i > 0 && <span className="day-notice-sep">・</span>}
                             <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name)}>
                               <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
@@ -1446,14 +2142,39 @@ export const GridView: React.FC<GridViewProps> = ({
             <div className="selection-overlay-handle" />
           </div>
           <div ref={copyOverlayRef} id="grid-copy-overlay" className="copy-overlay" />
+          {inlineEdit && (
+            <textarea
+              className="cell-inline-editor"
+              autoFocus
+              value={inlineEdit.value}
+              aria-label={`${FIELD_LABELS[inlineEdit.field] ?? ''}を書き換える`}
+              title="Enter で確定（Shift+Enter で改行）・Esc で取り消し"
+              style={{
+                transform: `translate3d(${inlineEdit.left}px, ${inlineEdit.top}px, 0)`,
+                width: `${Math.max(inlineEdit.width, 160)}px`,
+                minHeight: `${inlineEdit.height}px`,
+              }}
+              onFocus={e => { const v = e.currentTarget; v.setSelectionRange(v.value.length, v.value.length); }}
+              onChange={e => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape') { e.preventDefault(); void finishInlineEdit(false); }
+                else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); void finishInlineEdit(true); }
+              }}
+              onBlur={() => { void finishInlineEdit(true); }}
+              onMouseDown={e => e.stopPropagation()}
+              onDoubleClick={e => e.stopPropagation()}
+            />
+          )}
 
-          <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}`}>
+          <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}${blockMode ? ' person-block-mode' : ''}`}>
           <thead>
             <tr>
-              <th style={{ width: '42px', textAlign: 'center' }}>区分</th>
+              {blockMode && <th className="person-block-th" style={{ width: '132px' }}>対応者</th>}
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '42px', textAlign: 'center' }}>区分</th>
               <th style={{ width: '100px' }}>依頼番号</th>
-              <th style={{ width: '40px' }}>タイプ</th>
-              <th style={{ width: '42px' }}>BOX</th>
+              <th style={{ width: '80px', textAlign: 'center' }}>タイプ</th>
+              <th style={{ width: '56px', textAlign: 'center' }}>BOX</th>
               <th 
                 style={{ width: '65px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('unit_number')}
@@ -1474,8 +2195,9 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'property_name' ? 1 : 0.35, color: sortColumn === 'property_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '58px' }}>種別</th>
-              <th style={{ width: '340px' }}>作業内容</th>
+              <th style={{ width: '104px', textAlign: 'center' }}>種別</th>
+              {/* 作業内容は広め（2026-12-21 上田さん「作業内容はワイド広くてもいい」） */}
+              <th style={{ width: '404px' }}>作業内容</th>
               <th 
                 style={{ width: '68px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('target_time')}
@@ -1487,6 +2209,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th 
+                className={blockMode ? 'col-hidden' : undefined}
                 style={{ width: '110px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('staff_name')}
                 title="クリックで対応者順に並び替え"
@@ -1496,10 +2219,11 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'staff_name' ? 1 : 0.35, color: sortColumn === 'staff_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '75px' }}>エリア</th>
-              <th style={{ width: '72px' }}>移動</th>
+              <th style={{ width: '96px', textAlign: 'center' }}>エリア</th>
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '92px', textAlign: 'center' }}>移動</th>
               <th style={{ width: '85px' }}>同行者</th>
-              <th style={{ width: '80px', textAlign: 'center' }}>結果</th>
+              {/* 結果は「✓完了 10:33 シート」（約 110px）が 1 行に入る幅まで詰める（2026-12-21 上田さん「結果が列長いのでもうちょい短く」） */}
+              <th style={{ width: '128px', textAlign: 'center' }}>結果</th>
               <th style={{ width: '130px' }}>備考</th>
             </tr>
           </thead>
@@ -1511,7 +2235,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </td>
               </tr>
             ) : (
-              sortedSchedules.map((schedule, rowIndex) => {
+              viewSchedules.map((schedule, rowIndex) => {
                 const staffMember = staff.find(st => st.id === schedule.staff_id);
                 // 行の色: 完了＝緑、作業中＝黄、移動中＝青（動態マップと同じ色。文字は薄くしない）
                 const rowStage = stageOf(schedule, feEvents);
@@ -1522,11 +2246,14 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 結果がまだで、FE 画面で出発・到着が押されているときは、結果のボタンに「移動中」「作業中」と時刻を出す（2026-12-18 上田さん「表でも作業中とわかるように」）
                 const liveStage = !rowCancelled && ['', '作業中'].includes((schedule.result || '').trim()) && (rowStage === 'moving' || rowStage === 'working') ? rowStage : null;
                 const liveSince = liveStage ? stageSince(schedule, feEvents) : null;
+                const doneBy = isResultClosed(schedule.result) ? completedByOf(schedule, feEvents, resultAudits, staff) : null;
+                const doneByTitle = doneBy ? `${doneBy.via === 'fe' ? 'FE 画面で' : doneBy.via === 'sheet' ? '行動予定表（シート）で' : '表で'}${doneBy.name === 'シート' ? '' : `${doneBy.name}さんが`}${(schedule.result || '').trim()}にした` : '';
 
                 const isAdmin = canManageSchedules(currentUserRole);
                 // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
+                const unassignedFor = rowCancelled ? null : unassignedMinutes(schedule, nowMs, today);
                 const isLrt = isLrtSchedule(schedule);
                 // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
                 const isViewer = currentUserRole === 'viewer';
@@ -1564,14 +2291,16 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${unassignedFor !== null ? ' row-unassigned-alert' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
                   >
+                    {blockAt.has(rowIndex) && renderPersonBlockCell(blockAt.get(rowIndex)!)}
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
-                      className={getCellClassName(rowIndex, 0, '')}
+                      className={getCellClassName(rowIndex, 0, blockMode ? 'col-hidden' : '')}
                       style={{ textAlign: 'center', fontWeight: '500' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 0)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 0)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 0)) e.stopPropagation(); }}
                     >
                       {schedule.division}
                       {isBottomRightSelectedCell(rowIndex, 0) && <div className="cell-fill-handle" />}
@@ -1581,26 +2310,66 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 1, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 1)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 1)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 1)) e.stopPropagation(); }}
                     >
-                      {schedule.request_number}
+                      {(() => {
+                        // 依頼番号を押すと FC の依頼の画面を別のタブで開く（社内ネットのみ）。セルの選択・編集はリンクの外を押す
+                        const fcUrl = fcRequestUrl(schedule.request_number, schedule.unit_number);
+                        return fcUrl ? (
+                          <a
+                            className="fc-request-link"
+                            href={fcUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="FC でこの依頼を開く（社内ネットのみ）"
+                            onMouseDown={e => e.stopPropagation()}
+                            onDoubleClick={e => e.stopPropagation()}
+                          >
+                            {schedule.request_number}
+                          </a>
+                        ) : schedule.work_type === '障害' && !rowCancelled && !isLrt && !(schedule.request_number || '').trim() ? (
+                          // 障害で依頼番号が空なら「要入力」の印（シートの依頼番号が空のまま取り込まれた行など。2026-12-21 上田さん）
+                          <button
+                            type="button"
+                            className="request-missing"
+                            title="障害の予定に依頼番号が入っていません。押すと FC の依頼から候補を選べます"
+                            aria-haspopup="menu"
+                            onMouseDown={e => e.stopPropagation()}
+                            onDoubleClick={e => e.stopPropagation()}
+                            onClick={e => {
+                              e.stopPropagation();
+                              // 完了確定した日は開かずに知らせる（確定を取り消してから直す）
+                              if (dayLocked) { warnDayLocked(); return; }
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setRefnoPicker({ schedule, rowIndex, at: { x: r.left, y: r.bottom + 4 } });
+                            }}
+                          >
+                            要入力
+                          </button>
+                        ) : (
+                          schedule.request_number
+                        );
+                      })()}
                       {isBottomRightSelectedCell(rowIndex, 1) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-2`}
-                      className={getCellClassName(rowIndex, 2, '')}
+                      className={getCellClassName(rowIndex, 2, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 2)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
-                      {schedule.type}
+                      {(schedule.type || '').trim() && <span className="grid-chip" title={`タイプ: ${schedule.type}`}>{schedule.type}</span>}
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-3`}
-                      className={getCellClassName(rowIndex, 3, '')}
+                      className={getCellClassName(rowIndex, 3, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 3)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
-                      {boxText(schedule.box)}
+                      {boxText(schedule.box) && <span className="grid-chip is-box" title={`BOX: ${boxText(schedule.box)}`}>{boxText(schedule.box)}</span>}
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1608,6 +2377,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 4, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 4)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 4)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 4)) e.stopPropagation(); }}
                     >
                       {schedule.unit_number}
                       {isBottomRightSelectedCell(rowIndex, 4) && <div className="cell-fill-handle" />}
@@ -1618,18 +2388,39 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={schedule.property_name}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 5)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 5)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 5)) e.stopPropagation(); }}
                     >
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
-                        <div className="cell-clamp-2" style={{ flex: 1 }}>
-                          {isLrt && <span className="lrt-badge">LRT</span>}{schedule.property_name}
-                          <AddedBadge schedule={schedule} />
-                          {isLocked && (
-                            <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ marginLeft: '6px' }}>
-                              <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
-                              {getShortName(lockInfo?.userName || '')}編集中
-                            </span>
-                          )}
+                        <div className="cell-clamp-2" style={{ flex: 1, minWidth: 0 }}>
+                          {isLrt && <span className="lrt-badge">LRT</span>}
+                          {(() => {
+                            // 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん）
+                            const url = !isLrt ? fcPropertyUrl(schedule.unit_number) : null;
+                            return url && schedule.property_name ? (
+                              <a
+                                className="fc-property-link"
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`FC でこの物件（号機 ${schedule.unit_number}）を開く（社内ネットのみ）`}
+                                onMouseDown={e => e.stopPropagation()}
+                                onDoubleClick={e => e.stopPropagation()}
+                              >
+                                {schedule.property_name}
+                              </a>
+                            ) : (
+                              schedule.property_name
+                            );
+                          })()}
                         </div>
+                        {/* 追加・編集中のバッジは、2 行で切る物件名の枠の外（右）に置く。長い物件名でも 3 行目に押し出されて切れない（2026-12-21 上田さん） */}
+                        <AddedBadge schedule={schedule} />
+                        {isLocked && (
+                          <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ flexShrink: 0 }}>
+                            <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
+                            {getShortName(lockInfo?.userName || '')}編集中
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="cell-edit-modal-btn"
@@ -1650,11 +2441,14 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-6`}
-                      className={getCellClassName(rowIndex, 6, '')}
+                      className={getCellClassName(rowIndex, 6, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 6)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 6)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 6)) e.stopPropagation(); }}
                     >
-                      {schedule.work_type}
+                      {(schedule.work_type || '').trim() && (
+                        <span className={`grid-chip wt-chip wt-${workTypeKey(schedule.work_type)}`} title={`種別: ${schedule.work_type}`}>{schedule.work_type}</span>
+                      )}
                       {isBottomRightSelectedCell(rowIndex, 6) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1663,6 +2457,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={schedule.description || ''}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 7)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 7)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 7)) e.stopPropagation(); }}
                     >
                       <div className="cell-clamp-3">
                         {schedule.description}
@@ -1674,46 +2469,31 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 8, 'time-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 8)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 8)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 8)) e.stopPropagation(); }}
                     >
                       {normalizeTargetTime(schedule.target_time)}
                       {isBottomRightSelectedCell(rowIndex, 8) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-9`}
-                      className={getCellClassName(rowIndex, 9, 'staff-add-cell')}
+                      className={getCellClassName(rowIndex, 9, blockMode ? 'staff-add-cell col-hidden' : 'staff-add-cell')}
                       style={{ verticalAlign: 'middle', position: 'relative' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 9)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 9)) e.stopPropagation(); }}
                     >
                       {/* 名前は 1 行で省かずに出す。列に入らない長い名前は文字を小さくする（--len＝名前の文字数。アバター 22px＋すき間・札の余白の分を引く） */}
                       {staffMember ? (
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
-                          {staffMember.avatar_url ? (
-                            <img 
-                              src={staffMember.avatar_url} 
-                              alt={staffMember.name} 
-                              style={{ width: '22px', height: '22px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} 
-                            />
-                          ) : (
-                            <div style={{ 
-                              width: '22px', 
-                              height: '22px', 
-                              borderRadius: '50%', 
-                              backgroundColor: 'var(--primary, #4f46e5)', 
-                              color: 'white', 
-                              display: 'flex', 
-                              alignItems: 'center', 
-                              justifyContent: 'center', 
-                              fontSize: '0.65rem', 
-                              fontWeight: 'bold',
-                              flexShrink: 0
-                            }}>
-                              {getShortName(staffMember.name).substring(0, 1)}
-                            </div>
-                          )}
-                          <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
-                            {getShortName(staffMember.name)}
+                          {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
+                          <span className="name-badge" style={{ fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
+                            {staffMember.avatar_url ? (
+                              <img className="name-badge-face" src={staffMember.avatar_url} alt="" />
+                            ) : (
+                              <span className="name-badge-face is-initial" aria-hidden>{getShortName(staffMember.name).substring(0, 1)}</span>
+                            )}
+                            <span className="name-badge-text">{getShortName(staffMember.name)}</span>
                           </span>
                           {addSameBtn}
                         </div>
@@ -1728,7 +2508,18 @@ export const GridView: React.FC<GridViewProps> = ({
                             {addSameBtn}
                           </div>
                           </PersonHover>
+                        ) : rowCancelled ? null : unassignedFor !== null ? (
+                          // FTS で担当が決まらないまま 10 分たったら、赤い札で時間を出す（2026-12-21 上田さん）
+                          <span
+                            className="unassigned-alert"
+                            title={`担当が決まらないまま ${formatElapsed(unassignedFor)}たっています（FTS の予定は ${UNASSIGNED_ALERT_MINUTES} 分で知らせる）`}
+                          >
+                            <AlertTriangle size={12} aria-hidden />
+                            <span>未設定</span>
+                            <span className="unassigned-alert-time">{formatElapsed(unassignedFor)}</span>
+                          </span>
                         ) : (
+                          // キャンセルの行は担当を外して下にまとめているので「未設定」は出さない
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
                       )}
@@ -1736,30 +2527,22 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-10`}
-                      className={getCellClassName(rowIndex, 10, '')}
+                      className={getCellClassName(rowIndex, 10, 'chip-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 10)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 10)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 10)) e.stopPropagation(); }}
                     >
-                      {schedule.area}
+                      {placeChipOf(schedule) ?? schedule.area}
                       {isBottomRightSelectedCell(rowIndex, 10) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-11`}
-                      className={getCellClassName(rowIndex, 11, '')}
+                      className={getCellClassName(rowIndex, 11, blockMode ? 'transport-cell col-hidden' : 'transport-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 11)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 11)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 11)) e.stopPropagation(); }}
                     >
-                      {schedule.transport || (() => {
-                        const t = autoTransportOf(schedule);
-                        if (!t) return null;
-                        const Icon = t.kind === 'car' ? Car : t.kind === 'bike' ? Bike : TrainFront;
-                        return (
-                          <span className={`auto-transport is-${t.kind}`} title={`${t.title}（Fun-navi から自動）`}>
-                            <Icon size={12} aria-hidden />
-                            {t.label}
-                          </span>
-                        );
-                      })()}
+                      {schedule.transport || (autoTransportOf(schedule) ? transportBadgeOf(schedule)?.node : null)}
                       {isBottomRightSelectedCell(rowIndex, 11) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -1767,6 +2550,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       className={getCellClassName(rowIndex, 12, '')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 12)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 12)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 12)) e.stopPropagation(); }}
                     >
                       {(() => {
                         const coWorkersStr = schedule.co_worker || '';
@@ -1779,15 +2563,13 @@ export const GridView: React.FC<GridViewProps> = ({
                               const shortName = getShortName(name);
                               return (
                                 <PersonHover key={idx} {...personHoverProps(member, name)}>
-                                  {member?.avatar_url ? (
-                                    <img src={member.avatar_url} alt={shortName} style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-                                  ) : (
-                                    <span style={{ width: '18px', height: '18px', borderRadius: '50%', backgroundColor: 'var(--primary, #4f46e5)', color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.6rem', fontWeight: 'bold', flexShrink: 0 }}>
-                                      {shortName.substring(0, 1)}
-                                    </span>
-                                  )}
-                                  <span className="staff-indicator-tag" style={{ borderLeft: '3px solid var(--primary)' }}>
-                                    {shortName}
+                                  <span className="name-badge">
+                                    {member?.avatar_url ? (
+                                      <img className="name-badge-face" src={member.avatar_url} alt="" />
+                                    ) : (
+                                      <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
+                                    )}
+                                    <span className="name-badge-text">{shortName}</span>
                                   </span>
                                 </PersonHover>
                               );
@@ -1803,6 +2585,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       style={{ textAlign: 'center', verticalAlign: 'middle' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 13)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 13)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 13)) e.stopPropagation(); }}
                     >
                       {/* 結果のボタンと、その下の管理者確認（未確認・確認した人と時刻）を縦に並べ、行の高さ（58px）に収める */}
                       <div className="result-cell-stack">
@@ -1812,6 +2595,8 @@ export const GridView: React.FC<GridViewProps> = ({
                           className={`btn-result btn-result-${resultTone(shownResult)}${unchecked ? ' is-unchecked' : ''}${liveStage ? ` is-${liveStage}` : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
+                            // 完了確定した日は、結果のメニューを開かずに知らせる（確定を取り消してから直す）
+                            if (dayLocked && !isLrt) { warnDayLocked(); return; }
                             const r = e.currentTarget.getBoundingClientRect();
                             setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
                           }}
@@ -1822,33 +2607,39 @@ export const GridView: React.FC<GridViewProps> = ({
                             <>
                               <span className="btn-result-label">
                                 {liveStage === 'moving' ? <Navigation size={12} /> : <Wrench size={12} />}
-                                {STAGE_TEXT[liveStage]}
+                                <span className="btn-result-text">{STAGE_TEXT[liveStage]}</span>
                               </span>
-                              {liveSince && <span className="btn-result-time">{liveSince}〜</span>}
+                              {liveSince && <span className="btn-result-time"><span className="btn-result-hm">{liveSince}</span>〜</span>}
                             </>
                           ) : (
                             <>
                               <span className="btn-result-label">
                                 {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
-                                {resultLabel(shownResult)}
+                                <span className="btn-result-text">{resultLabel(shownResult)}</span>
                               </span>
-                              {isResultClosed(schedule.result) && schedule.completed_at && (
-                                <span className="btn-result-time">{schedule.completed_at}</span>
+                              {isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
+                                <span className="btn-result-time" title={doneByTitle || undefined}>
+                                  {schedule.completed_at && <span className="btn-result-hm">{schedule.completed_at}</span>}
+                                  {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
+                                </span>
                               )}
                             </>
                           )}
                         </button>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: '6px' }}>
                           <span className={`status-badge-cell result-badge-${liveStage ?? resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
                             {liveStage ? STAGE_TEXT[liveStage] : resultLabel(shownResult)}
                           </span>
                           {liveStage ? (
                             liveSince && <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{liveSince}〜</span>
                           ) : (
-                            isResultClosed(schedule.result) && schedule.completed_at && (
-                              <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{schedule.completed_at}</span>
+                            isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
+                              <span className="btn-result-time" style={{ color: 'var(--text-muted)' }} title={doneByTitle || undefined}>
+                                {schedule.completed_at && <span className="btn-result-hm">{schedule.completed_at}</span>}
+                                {doneBy && <span className="btn-result-by">{doneBy.name}</span>}
+                              </span>
                             )
                           )}
                         </div>
@@ -1877,6 +2668,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       title={cleanMetadata(schedule.notes)}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 14)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 14)}
+                      onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 14)) e.stopPropagation(); }}
                     >
                       <div className="cell-clamp-2">
                         {cleanMetadata(schedule.notes)}
@@ -1943,6 +2735,16 @@ export const GridView: React.FC<GridViewProps> = ({
             if (saved && onAdminCheck && (choice === '完了' || choice === 'NG')) await onAdminCheck(target.id, true).catch(() => {});
           }}
           onClose={() => setResultMenu(null)}
+        />
+      )}
+
+      {refnoPicker && (
+        <RefnoPicker
+          at={refnoPicker.at}
+          schedule={refnoPicker.schedule}
+          onPick={refno => pickRequestNumber(refnoPicker.schedule, refno)}
+          onManual={() => startInlineEdit(refnoPicker.rowIndex, 1)}
+          onClose={() => setRefnoPicker(null)}
         />
       )}
 

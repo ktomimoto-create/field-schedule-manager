@@ -1,0 +1,101 @@
+/* いまオンラインの人（東・西）。行動予定の表示の切り替えの段の右に置く */
+.online-people {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  line-height: 1.5;
+}
+.online-group {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.online-group.is-empty { opacity: 0.55; }
+.online-group-label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-glass, rgba(148, 163, 184, 0.4));
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.online-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+.online-group.is-empty .online-dot { background: #94a3b8; }
+.online-count {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.online-faces {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  padding-left: 6px;
+}
+.online-faces > * { margin-left: -6px; }
+.online-face {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--bg-secondary, #fff);
+  background: var(--primary, #4f46e5);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.online-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.online-face.is-me { border-color: #16a34a; }
+.online-face-initial {
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.online-more {
+  background: var(--bg-tertiary, #e2e8f0);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+}
+
+/* 行動予定の表示の切り替えの段: 左に切り替え、右にオンラインの人 */
+.day-view-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.day-view-bar > .online-people { padding-right: 4px; }
+/* 狭い画面では顔を隠して数だけにする（切り替えの段を 2 行にしない） */
+@media (max-width: 640px) {
+  .online-faces { display: none; }
+  .online-people { gap: 8px; }
+}

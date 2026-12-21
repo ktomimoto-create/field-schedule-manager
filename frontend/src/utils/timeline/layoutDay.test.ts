@@ -77,6 +77,29 @@ describe('完了した訪問は前に寄せる', () => {
     const order = [...placed].sort((a, b) => a.start - b.start).map(p => Number(p.schedule.id))
     expect(order).toEqual([3, 2, 1])
   })
+  it('完了の時刻が入っている訪問は、カードをその時刻までにする（見込みの 60 分ではなく）', () => {
+    // 9:00 の出動から移動して 9:00+M に着き、10:10 に完了
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '10:10' }), visit(2)])
+    expect(placed.find(p => p.schedule.id === 1)).toMatchObject({ start: 540 + M, end: 610 })
+    // 次の訪問は、完了した時刻のあとに移動してから
+    expect(placed.find(p => p.schedule.id === 2)!.start).toBe(610 + M)
+  })
+
+  it('見込みより早く終わったときも、カードは完了の時刻まで（短くなる）', () => {
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '9:45' })])
+    expect(placed[0]).toMatchObject({ start: 540 + M, end: 585 })
+  })
+
+  it('時刻指定の訪問も、完了の時刻が入っていればその時刻まで', () => {
+    const { placed } = plan([visit(1, { result: '完了', target_time: '10:00', completed_at: '11:20' })])
+    expect(placed[0]).toMatchObject({ start: 600, end: 680 })
+  })
+
+  it('完了の時刻が置いた位置より前（記録の食い違い）なら、今までどおり見込みの長さ', () => {
+    const { placed } = plan([visit(1, { result: '完了', completed_at: '9:00' })])
+    expect(placed[0]).toMatchObject({ start: 540 + M, end: 600 + M })
+  })
+
   it('時刻指定の訪問は完了していてもその時刻のまま', () => {
     const { placed } = plan([visit(1, { result: '完了', target_time: '14:00' }), visit(2)])
     expect(placed.find(p => p.schedule.id === 1)!.start).toBe(840)
@@ -159,5 +182,31 @@ describe('layoutFromPlan（ガントの帯・段・移動）', () => {
     const { bars, laneCount } = layout([visit(1, { property_name: '同じ棟' }), visit(2, { property_name: '同じ棟' })])
     expect(laneCount).toBe(2)
     expect(bars.map(b => b.lane).sort()).toEqual([0, 1])
+  })
+})
+
+describe('交通込みの移動時間（trafficMin）', () => {
+  const P = { home: { lat: 35.69, lng: 139.775 }, a: { lat: 35.72, lng: 139.74 }, b: { lat: 35.786, lng: 139.716 } }
+  const pos: Record<number, { lat: number; lng: number }> = { 1: P.a, 2: P.b }
+  const items = [visit(1), visit(2)]
+  const posOf = (s: Schedule) => pos[Number(s.id)] ?? null
+  it('車の区間は、分かった所要時間に余裕の 10 分を足して使い、traffic を立てる', () => {
+    const { placed } = planStaffDay({ items, posOf, base: P.home, mode: 'car', trafficMin: () => 40 })
+    expect(placed.map(p => [p.move, p.traffic])).toEqual([[50, true], [50, true]])
+    expect(placed[1].start - placed[0].end).toBeGreaterThanOrEqual(50)
+  })
+  it('分からない区間（null）は今までどおり直線距離からの見込み', () => {
+    const plain = planStaffDay({ items, posOf, base: P.home, mode: 'car' })
+    const withNull = planStaffDay({ items, posOf, base: P.home, mode: 'car', trafficMin: () => null })
+    expect(withNull.placed.map(p => p.move)).toEqual(plain.placed.map(p => p.move))
+    expect(withNull.placed.every(p => !p.traffic)).toBe(true)
+  })
+  it('電車の人には使わない', () => {
+    const { placed } = planStaffDay({ items, posOf, base: P.home, mode: 'transit', trafficMin: () => 40 })
+    expect(placed.every(p => !p.traffic)).toBe(true)
+  })
+  it('とても短い所要時間でも最低 5 分＋余裕 10 分', () => {
+    const { placed } = planStaffDay({ items, posOf, base: P.home, mode: 'car', trafficMin: () => 1 })
+    expect(placed[1].move).toBe(15)
   })
 })

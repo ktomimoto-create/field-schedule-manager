@@ -39,6 +39,8 @@ export interface DayNotice {
   detail: string
   /** 「営業対応：吉沼」「健康診断：下田 8:30・池宮 10:00」「賞与授与式 9:00（本社3F）」 */
   text: string
+  /** event のときの元の予定（押して直すため）。task は people の各予定 */
+  schedule?: Schedule
 }
 
 /**
@@ -56,13 +58,14 @@ export const dayNoticesOf = (
     if (!isOfficeNotice(s) || s.status === 'cancelled') continue
     const desc = (s.description || '').trim() || '社内用務'
     const note = cleanMetadata(s.notes)
-    const time = timeOf(s)
-    // 担当の欄が時刻だけ（前の取り込みで「9:00」を人として読んだもの）は人がいない扱い
+    // 担当の欄が時刻だけ（前の取り込みで「9:00」を人として読んだもの）は人がいない扱い。時間が空ならその時刻を時間にする
     const rawStaff = (s.staff_name || '').trim()
-    const name = s.staff_id || (rawStaff && !TIME_ONLY.test(rawStaff)) ? nameOf(s) : ''
+    const staffIsTime = !s.staff_id && TIME_ONLY.test(rawStaff)
+    const time = timeOf(s) || (staffIsTime ? rawStaff.replace(/：/g, ':') : '')
+    const name = s.staff_id || (rawStaff && !staffIsTime) ? nameOf(s) : ''
     if (!name) {
       const detail = `${time}${note ? `（${note}）` : ''}`
-      events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}` })
+      events.push({ key: `event-${s.id}`, kind: 'event', title: desc, people: [], detail, text: `${desc}${detail ? ` ${detail}` : ''}`, schedule: s })
       continue
     }
     const task = taskLabel(desc)
@@ -77,4 +80,41 @@ export const dayNoticesOf = (
     return { key: `task-${task}`, kind: 'task', title: task, people, detail: '', text: `${task}：${people.map(p => p.name + p.extra).join('・')}` }
   })
   return [...tasks, ...events]
+}
+
+/** 人の付いた全体事項を、表の人の枠と結び付けるときの鍵（表の人ごとの枠と同じ決め方: 担当の ID → 担当の名前） */
+export const noticePersonKey = (s: Pick<Schedule, 'staff_id' | 'staff_name'>): string =>
+  s.staff_id !== null && s.staff_id !== undefined ? `id:${s.staff_id}` : `name:${(s.staff_name || '').trim()}`
+
+export interface PersonNotice {
+  key: string
+  /** 「帰社後面談」「今井モータース」 */
+  title: string
+  /** 時刻・場所（「 15:00」「（本社）」） */
+  extra: string
+  /** 元の予定（押して直すため） */
+  schedule: Schedule
+}
+
+/**
+ * 人の付いた全体事項を、表の人の枠（進み具合のバーの下）に出す分として、その人ごとに分ける
+ * （2026-12-21 上田さん「その人の備考や全体事項はバーの下に」「上にも残して」）。
+ * 上の帯には今までどおり全部出すので、ここでは枠に出す分だけを返す。
+ * - 人の用務で、その人の枠が表にあるもの → 人の枠へ
+ * - 枠の無い人の用務と、全員の行事 → 返さない（上の帯にだけ出る）
+ * placed: 表にある人の枠の鍵（noticePersonKey と同じ形）
+ */
+export const noticesByPerson = (notices: DayNotice[], placed: Set<string>): Map<string, PersonNotice[]> => {
+  const byPerson = new Map<string, PersonNotice[]>()
+  for (const n of notices) {
+    if (n.kind !== 'task') continue
+    for (const p of n.people) {
+      const key = noticePersonKey(p.schedule)
+      if (!placed.has(key)) continue
+      const list = byPerson.get(key) ?? []
+      list.push({ key: `${n.key}-${p.schedule.id}`, title: n.title, extra: p.extra, schedule: p.schedule })
+      byPerson.set(key, list)
+    }
+  }
+  return byPerson
 }
