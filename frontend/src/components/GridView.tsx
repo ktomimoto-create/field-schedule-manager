@@ -2487,7 +2487,7 @@ export const GridView: React.FC<GridViewProps> = ({
                             <>
                               <span className="btn-result-label">
                                 {liveStage === 'moving' ? <Navigation size={12} /> : <Wrench size={12} />}
-                                {STAGE_TEXT[liveStage]}
+                                <span className="btn-result-text">{STAGE_TEXT[liveStage]}</span>
                               </span>
                               {liveSince && <span className="btn-result-time"><span className="btn-result-hm">{liveSince}</span>〜</span>}
                             </>
@@ -2496,7 +2496,7 @@ export const GridView: React.FC<GridViewProps> = ({
                               <span className="btn-result-label">
                                 {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
-                                {resultLabel(shownResult)}
+                                <span className="btn-result-text">{resultLabel(shownResult)}</span>
                               </span>
                               {isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
                                 <span className="btn-result-time" title={doneByTitle || undefined}>
