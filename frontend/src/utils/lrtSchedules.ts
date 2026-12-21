@@ -1,6 +1,7 @@
 import { supabase } from '../supabaseClient';
 import { resolveStaffBranch, type Schedule, type Staff } from '../types';
 import { resolvePlace } from './addressResolver';
+import { PREF47, prefFullName } from './placeTone';
 import { jstHm } from './feEvents';
 
 /**
@@ -88,11 +89,27 @@ export const syncLrtDoneTimes = async (items: LrtExternalSchedule[], today: stri
  * 政令市は区だけ（大阪市城東区 → 城東区）、関東は手入力の予定と同じ値（23・中央区T など）。県が抜けた住所は県を前に足して読む。
  * 読めないときは今までどおり県だけ。
  */
+/**
+ * LRT の住所を「県名から始まる住所」にそろえる。LRT の住所は「大阪 〒545-0001 大阪府大阪市阿倍野区…」のように
+ * 頭に県の略と郵便番号が付くことがあるので、郵便番号と空白を外し、本当の県名（大阪府・滋賀県…）が出てくればそこから読む。
+ * 県名が無ければ、頭の県の略を外して県別の正式名を前に付ける
+ */
+export const normalizeLrtAddress = (rawAddress: string | null | undefined, rawPref: string | null | undefined): string => {
+  const pref = (rawPref || '').trim();
+  let a = (rawAddress || '').replace(/〒?\s*\d{3}[-－‐ー]?\d{4}/g, ' ').replace(/[\s\u3000]+/g, ' ').trim();
+  if (!a) return '';
+  const hits = PREF47.map(p => ({ p, i: a.indexOf(p) })).filter(h => h.i >= 0).sort((x, y) => x.i - y.i);
+  if (hits.length) return a.slice(hits[0].i).replace(/ /g, '');
+  const short = pref.replace(/[都道府県]$/, '');
+  if (short && (a.startsWith(`${short} `) || a.startsWith(`${pref} `))) a = a.slice(a.indexOf(' ') + 1);
+  a = a.replace(/ /g, '');
+  const full = pref ? prefFullName(pref) : '';
+  return full && !a.startsWith(full) ? `${full}${a}` : a;
+};
+
 const lrtPlaceOf = (item: Pick<LrtExternalSchedule, 'prefecture' | 'address'>): { prefecture: string | null; area: string | null } => {
-  const pref = (item.prefecture || '').trim();
-  const address = (item.address || '').trim();
-  if (!address) return { prefecture: item.prefecture, area: null };
-  const full = pref && !address.startsWith(pref) ? `${pref}${address}` : address;
+  const full = normalizeLrtAddress(item.address, item.prefecture);
+  if (!full) return { prefecture: item.prefecture, area: null };
   const r = resolvePlace(full);
   if (!r.area) return { prefecture: item.prefecture, area: null };
   return { prefecture: r.prefecture || item.prefecture, area: r.area };

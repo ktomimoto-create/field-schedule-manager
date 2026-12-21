@@ -67,6 +67,11 @@ describe('toLrtSchedules（LRT の予定を予定表の形にする）', () => {
     expect(area({ prefecture: '東京都', address: '東京都江東区1-1' })).toEqual(['23', '江東区'])
     expect(area({ prefecture: '東京都', address: '東京都中央区晴海1-1' })).toEqual(['23', '中央区T'])
     // 住所が無い・読めないときは今までどおり県だけ
+    // 頭に県の略と郵便番号が付いた住所（2026-12-21 上田さん「住所が阿倍野区なのに大阪府って出てるし、郵便番号からエリアに出てる」）
+    expect(area({ prefecture: '大阪', address: '大阪 〒545-0001 大阪府大阪市阿倍野区天王寺町北2丁目17-14' })).toEqual(['大阪府', '阿倍野区'])
+    expect(area({ prefecture: '滋賀', address: '〒520-0842 滋賀県大津市大萱1丁目' })).toEqual(['滋賀県', '大津市'])
+    expect(area({ prefecture: '福岡', address: '福岡　〒812-0011　福岡市博多区博多駅前1-1' })).toEqual(['福岡県', '博多区'])
+    expect(area({ prefecture: '東京都', address: '〒135-0016 東京都江東区東陽1-1' })).toEqual(['23', '江東区'])
     expect(area({ prefecture: '福岡県', address: null })).toEqual(['福岡県', null])
     expect(area({ prefecture: '福岡県', address: '' })).toEqual(['福岡県', null])
   })
