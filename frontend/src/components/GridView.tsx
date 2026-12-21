@@ -2471,7 +2471,7 @@ export const GridView: React.FC<GridViewProps> = ({
                           )}
                         </button>
                       ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: '6px' }}>
                           <span className={`status-badge-cell result-badge-${liveStage ?? resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
                             {liveStage ? STAGE_TEXT[liveStage] : resultLabel(shownResult)}
                           </span>

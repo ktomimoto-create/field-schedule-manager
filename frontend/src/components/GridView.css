@@ -656,10 +656,16 @@
 /* 結果のボタン（押すと選択肢が出る）。色は今の結果で決め、マウスを合わせても色を変えない（未対応が緑に見えて完了と紛らわしかったため） */
 .btn-result {
   --c: var(--text-secondary);
+  /* 「✓完了 10:33 シート」を 1 行に横並びで、縦・横の真ん中に（2026-12-21 上田さん）。入りきらないときだけ折り返す */
   display: inline-flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 2px;
+  column-gap: 6px;
+  row-gap: 0;
+  font-family: inherit;
+  line-height: 1.4;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -695,7 +701,7 @@
 /* 時刻（数字は等幅の BIZ UDゴシック）と、完了・NG にした人を同じ高さの中央で横に並べる */
 .btn-result-hm,
 .btn-result-by { display: inline-block; line-height: 1.4; }
-.btn-result-hm { font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif; font-variant-numeric: tabular-nums; }
+.btn-result-hm { font-family: inherit; font-variant-numeric: tabular-nums; }
 /* 完了・NG にした人（時刻の右）。名前は省かない */
 .btn-result-by { font-weight: 700; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
