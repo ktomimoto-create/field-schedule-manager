@@ -2005,3 +2005,51 @@ tr:hover .cell-edit-modal-btn {
 .person-block-mode .row-ng > td[id$="-0"] { box-shadow: inset 3px 0 0 #dc2626; }
 .person-block-mode .row-unchecked > td[id$="-0"] { box-shadow: inset 3px 0 0 #ea580c; }
 .person-block-mode .row-cancelled > td[id$="-0"] { box-shadow: inset 3px 0 0 #94a3b8; }
+
+/* FTS の予定で担当が決まらないまま 10 分たった行（2026-12-21 上田さん「FTSで名前未設定が10分継続したら気づけるようにわかりやすくして」）。
+   行は赤の薄い地＋左端に赤の線、対応者のセルは赤い札に「未設定 12分」 */
+.spreadsheet-row.row-unassigned-alert {
+  background: rgba(220, 38, 38, 0.08) !important;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+.dark-theme .spreadsheet-row.row-unassigned-alert {
+  background: rgba(239, 68, 68, 0.14) !important;
+}
+.spreadsheet-row.row-unassigned-alert:hover {
+  background: rgba(220, 38, 38, 0.16) !important;
+}
+.dark-theme .spreadsheet-row.row-unassigned-alert:hover {
+  background: rgba(239, 68, 68, 0.22) !important;
+}
+.unassigned-alert {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-height: 24px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(220, 38, 38, 0.55);
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow: hidden;
+}
+/* 列が狭くて 1 行に入らなければ、時間を 2 段目に折り返す（文字は切らない） */
+.unassigned-alert > span { white-space: nowrap; }
+.dark-theme .unassigned-alert {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+.unassigned-alert svg { flex: none; }
+.unassigned-alert-time {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.unassigned-alert.is-block { align-self: flex-start; margin-top: 4px; }
