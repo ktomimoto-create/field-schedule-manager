@@ -37,6 +37,9 @@ export default function TooltipLayer() {
   const current = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    // 指で触る端末（スマホ・タブレット）では出さない。押したときにマウスが乗った扱いになり、
+    // 押したボタンの下に説明が残ってしまうため（2026-12-21 iPhone の下のタブで「通知」が出ていた）
+    if (typeof window.matchMedia === 'function' && !window.matchMedia('(hover: hover)').matches) return;
     const clear = () => {
       if (timer.current) window.clearTimeout(timer.current);
       timer.current = null;
