@@ -2305,7 +2305,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                       onChange={setDayView}
                       iconOnly
                     />
-                    <OnlinePeople groups={onlineGroups} />
+                    <OnlinePeople groups={onlineGroups} branch={currentBranch} />
                   </div>
                 )}
                 {activeTab === 'month' && canViewAll && (

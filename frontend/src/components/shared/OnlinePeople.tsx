@@ -4,7 +4,7 @@ import { PersonHover } from './PersonHover';
 import './OnlinePeople.css';
 
 /**
- * いま Waypoint を開いている人の顔のアイコン（東・西に分ける）。行動予定の表示の切り替えの段の右（本日の残件数の上）に置く。
+ * いま Waypoint を開いている人の顔のアイコン（見ている拠点の側だけ。東＝東京・西＝大阪）。行動予定の表示の切り替えの段の右（本日の残件数の上）に置く。
  * 顔にカーソルを乗せると、人の情報カード（PersonHover）が出る。並びきらない分は「+3」にまとめ、乗せると名前を出す
  */
 const MAX_FACES = 8;
@@ -43,9 +43,11 @@ const Group: React.FC<{ label: string; title: string; people: OnlinePerson[] }> 
   );
 };
 
-export const OnlinePeople: React.FC<{ groups: OnlineGroups }> = ({ groups }) => (
+/** 見ている拠点の側だけを出す（東京を見ているときは東だけ、大阪は西だけ。2026-12-21 上田さん「東開いてるときは西見えなくて良い」） */
+export const OnlinePeople: React.FC<{ groups: OnlineGroups; branch: 'tokyo' | 'osaka' }> = ({ groups, branch }) => (
   <div className="online-people" aria-label="いまオンラインの人">
-    <Group label="東" title="東京" people={groups.east} />
-    <Group label="西" title="大阪" people={groups.west} />
+    {branch === 'osaka'
+      ? <Group label="西" title="大阪" people={groups.west} />
+      : <Group label="東" title="東京" people={groups.east} />}
   </div>
 );
