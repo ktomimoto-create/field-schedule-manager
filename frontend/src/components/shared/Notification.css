@@ -55,6 +55,17 @@
   color: var(--pg-done);
 }
 
+/* FTS の予定で担当が決まらないまま 10 分たった知らせ（2026-12-21）。赤 */
+.nt-toast.nt-unassigned {
+  border-left-color: #dc2626;
+}
+.nt-unassigned .nt-toast-body svg {
+  color: #dc2626;
+}
+.dark-theme .nt-unassigned .nt-toast-body svg {
+  color: #f87171;
+}
+
 .nt-icon-btn {
   display: inline-flex;
   align-items: center;

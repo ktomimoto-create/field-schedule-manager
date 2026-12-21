@@ -2053,3 +2053,14 @@ tr:hover .cell-edit-modal-btn {
   font-variant-numeric: tabular-nums;
 }
 .unassigned-alert.is-block { align-self: flex-start; margin-top: 4px; }
+
+/* 人ごとにまとめる表示: 移動の列は隠し、人の枠のバーの下に移動方法のバッジを並べる（2026-12-21） */
+.person-block-transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.person-block-transport .auto-transport { max-width: 100%; }
+.auto-transport.is-manual { --c: #64748b; }
+.dark-theme .auto-transport.is-manual { --c: #a3aec2; }
