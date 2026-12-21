@@ -34,11 +34,14 @@ export const isAppInBackground = (): boolean =>
 export const showOsNotice = (notice: ProgressNotice, onOpen: (scheduleId: number) => void): boolean => {
   if (!supported() || Notification.permission !== 'granted' || !isAppInBackground()) return false
   try {
-    const n = new Notification(notice.kind === 'start' ? '現地の開始' : '現地の完了', {
+    const title = notice.kind === 'start' ? '現地の開始' : notice.kind === 'complete' ? '現地の完了' : '担当が決まっていない予定'
+    const n = new Notification(title, {
       body: noticeText(notice),
       icon: '/favicon.svg',
       // 同じ予定の同じ知らせは 1 つにまとめる
       tag: `waypoint-${notice.scheduleId}-${notice.kind}`,
+      // 担当が決まっていない知らせは、押すまで出しておく
+      requireInteraction: notice.kind === 'unassigned',
     })
     n.onclick = () => {
       window.focus()
