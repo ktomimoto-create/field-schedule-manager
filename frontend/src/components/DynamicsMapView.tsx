@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
-import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
+import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
+import { buildTrail } from '../utils/trail';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
@@ -393,9 +394,30 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
   // 位置が分からない訪問は飛ばし、同じ場所が続くときは 1 点にする
+  // 通った道（選んだ人だけ）: その日の位置の履歴（fe_positions）。表が無ければ空で、ボタンを押した地点だけで描く。
+  // 新しい位置が届くたび（位置の時刻が変わったとき）に読み直す
+  const [trailPositions, setTrailPositions] = useState<{ key: string; rows: FePosition[] }>({ key: '', rows: [] });
+  const trailPerson = shown.find(x => x.key === selectedKey) || null;
+  const trailStaffId = trailPerson?.member?.id ?? null;
+  const trailReloadKey = `${trailStaffId ?? ''}|${today}|${trailPerson?.pos?.at ?? ''}|${isSandbox ? 's' : ''}`;
+  useEffect(() => {
+    if (trailStaffId == null) return;
+    let cancelled = false;
+    void listPositionTrail(trailStaffId, today, isSandbox).then(rows => {
+      if (!cancelled) setTrailPositions({ key: `${trailStaffId}|${today}`, rows });
+    });
+    return () => { cancelled = true; };
+    // trailReloadKey に staff・日・最新の位置の時刻・お試しモードをまとめている
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trailReloadKey]);
+
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
     if (!p) return [];
+    // 通った道: ボタンを押した地点と位置の履歴を時刻の順に（予定の順路の青と重ならないマゼンタ＋白いふち。FE動態と同じ色）
+    const histRows = p.member && trailPositions.key === `${p.member.id}|${today}` ? trailPositions.rows : [];
+    const trail = buildTrail(p.events, [...histRows, ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng, recorded_at: p.pos.at }] : [])]);
+    const trailLine: MapLine[] = trail.length >= 2 ? [{ id: `trail-${p.key}`, path: trail.map(t => ({ lat: t.lat, lng: t.lng })), color: '#ff2d95', weight: 4, casing: '#ffffff' }] : [];
     const path: LatLng[] = [];
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
@@ -404,8 +426,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       if (isSameSite(path[path.length - 1], ll)) continue;
       path.push(ll);
     }
-    return path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
-  }, [shown, sitePos, selectedKey]);
+    const route: MapLine[] = path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
+    // 予定の順路の上に、実際に通った道を重ねる
+    return [...route, ...trailLine];
+  }, [shown, sitePos, selectedKey, trailPositions, today]);
 
   // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
   const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
