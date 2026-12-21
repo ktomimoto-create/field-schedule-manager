@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-21n',
+    date: '2026-12-21',
+    sections: [
+      {
+        heading: '車の移動時間を渋滞込みで見積もる',
+        items: [
+          '今日と明日の予定の車の移動を、Google の渋滞込みの所要時間（＋余裕 10 分）で見積もります。分からない区間は今までどおり距離からの見込みです。時間軸の移動にマウスを乗せると、どちらで見積もったかが分かります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-21m',
     date: '2026-12-21',
     sections: [
