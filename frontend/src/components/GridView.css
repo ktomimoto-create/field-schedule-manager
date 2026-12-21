@@ -2064,3 +2064,44 @@ tr:hover .cell-edit-modal-btn {
 .person-block-transport .auto-transport { max-width: 100%; }
 .auto-transport.is-manual { --c: #64748b; }
 .dark-theme .auto-transport.is-manual { --c: #a3aec2; }
+
+/* スマホ（768px 以下）の表の上（2026-12-21 上田さん）
+   - 日付の行と残件数を縦に積む（横に並べると、日付が 3 行に折れ「予定を追加」が「定を追」に潰れ、残件数が右にはみ出していた）
+   - 日付の送り・今日・予定を追加は、指で押せる 44px の高さ。「予定を追加」は日付の下の行に幅いっぱいで出す */
+@media (max-width: 768px) {
+  .grid-header-top-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .grid-header-top-right {
+    width: 100%;
+  }
+  .date-nav-controls {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+  .date-nav-controls .btn-sm-nav,
+  .date-nav-controls .grid-date-trigger {
+    height: 44px;
+    min-width: 44px;
+  }
+  .date-nav-controls .grid-date-trigger {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+  }
+  .current-date-display {
+    white-space: nowrap;
+    font-size: 1rem;
+  }
+  .date-nav-controls .btn-add-inline {
+    flex: 1 1 100%;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .remaining-counter-badge {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+}

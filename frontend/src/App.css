@@ -1098,3 +1098,18 @@
   background: #ea580c;
   flex-shrink: 0;
 }
+
+/* スマホでは上のアイコン（行動予定・月間・動態マップ・FE画面・通知・⋯）を指で押せる 44px にする（2026-12-21 上田さん。32〜36px だった） */
+@media (max-width: 767px) {
+  .nav-tabs .tab-btn.tab-icon-only {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .btn-fe-screen,
+  header > .header-actions .tl-root > .btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+}

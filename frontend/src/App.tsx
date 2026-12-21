@@ -319,6 +319,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     };
   }, [showUserMenu]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff');
+  // ロールを決めたログイン（user.id）。決まるまでは null
+  const [roleReadyFor, setRoleReadyFor] = useState<string | null>(null);
 
   // 予定完了確定（sql/day_close.sql）。確定した日・拠点の予定は、確定を取り消すまで誰も変更できない（管理者も同じ。DB のトリガーでも止める）。
   // 表がまだ無い（SQL を流す前）あいだは unavailable で、確定のボタンを出さない
@@ -415,19 +417,21 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // ユーザーとスタッフマスタの突合でロール・IDを自動決定
   useEffect(() => {
+    // ロールを決めたログインを覚える（決まる前の既定 'staff' で、スマホの作業者向けの開き方をしないように）
+    const applyRole = (role: UserRole) => { setCurrentUserRole(role); setRoleReadyFor(user?.id ?? null); };
     if (user && staff.length > 0) {
       if (user.id === 'demo-admin-id') {
-        setCurrentUserRole('developer');
+        applyRole('developer');
         setCurrentStaffId(8); // 佐藤さん (管理者)
         return;
       }
       if (user.id === 'demo-manager-id') {
-        setCurrentUserRole('manager');
+        applyRole('manager');
         setCurrentStaffId(null); // 配車担当（スタッフ行なし）
         return;
       }
       if (user.id === 'demo-user-id') {
-        setCurrentUserRole('staff');
+        applyRole('staff');
         setCurrentStaffId(4); // 神崎さん (一般ユーザー)
         return;
       }
@@ -441,7 +445,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         'h_kurokawa@fts.co.jp'
       ];
       if (developerEmails.includes(loginEmail)) {
-        setCurrentUserRole('developer');
+        applyRole('developer');
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
@@ -455,7 +459,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
       const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
       if (matched) {
-        setCurrentUserRole(normalizeRole(matched.role));
+        applyRole(normalizeRole(matched.role));
         // 閲覧者は自分の予定を持たない（自分の予定として結果を変えられないようにする）
         setCurrentStaffId(normalizeRole(matched.role) === 'viewer' ? null : matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
@@ -466,7 +470,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
       } else {
-        setCurrentUserRole('staff');
+        applyRole('staff');
         setCurrentStaffId(null);
       }
     } else {
@@ -474,6 +478,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       setCurrentStaffId(null);
     }
   }, [user, staff]);
+
+  // スマホで入った現地対応者は、最初は FE画面（出発・到着・作業完了を押すカード）で開く。
+  // 横に広い表から始めない。開いたあとに「行動予定（表）」へ切り替えるのは自由（ログインごとに 1 回だけ。2026-12-21 上田さん）
+  const phoneLandingFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!roleReadyFor || phoneLandingFor.current === roleReadyFor) return;
+    phoneLandingFor.current = roleReadyFor;
+    if (isMobile && !canViewSchedules(currentUserRole)) setActiveTab('fe');
+  }, [roleReadyFor, currentUserRole, isMobile]);
+  // スマホでは月間予定を出さない（人×日の大きな表で、携帯の幅では 1 日しか見えない。2026-12-21 上田さん）
+  useEffect(() => {
+    if (isMobile && activeTab === 'month') setActiveTab('action');
+  }, [isMobile, activeTab]);
 
   useEffect(() => {
     // 現地対応者は「行動予定」と FE画面だけ（他のタブは出さない）
@@ -2012,7 +2029,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               >
                 <ListChecks size={18} />
               </button>
-              {canViewAll && (
+              {canViewAll && !isMobile && (
                 <button
                   className={`tab-btn tab-icon-only tab-month ${activeTab === 'month' ? 'active' : ''}`}
                   onClick={() => setActiveTab('month')}
