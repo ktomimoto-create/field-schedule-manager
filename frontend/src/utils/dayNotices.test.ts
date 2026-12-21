@@ -27,6 +27,10 @@ describe('全体事項（行動予定表の 1 行目の社内予定）', () => {
     expect(event).toMatchObject({ kind: 'event', title: '賞与授与式', detail: '9:00（本社3F）', people: [] })
   })
 
+  it('担当が「18:00」で時間が「指定なし」の行事は、担当の時刻を時間として出す（12/18 の忘年会）', () => {
+    const old = office({ id: 4, staff_id: null, staff_name: '18:00', description: 'E事業部忘年会', target_time: '指定なし', notes: '不参加者赤字' })
+    expect(dayNoticesOf([old], s => s.staff_name || '').map(n => n.text)).toEqual(['E事業部忘年会 18:00（不参加者赤字）'])
+  })
   it('前の取り込みで担当が「9:00」になった全員の行事も、人のいない行事として出す', () => {
     const old = office({ id: 3, staff_id: null, staff_name: '9:00', description: '賞与授与式', target_time: '9:00', notes: '本社3F' })
     expect(dayNoticesOf([old], s => s.staff_name || '').map(n => n.text)).toEqual(['賞与授与式 9:00（本社3F）'])
