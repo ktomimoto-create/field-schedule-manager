@@ -447,7 +447,7 @@ export const GridView: React.FC<GridViewProps> = ({
     return {
       key: `a:${t.kind}:${t.label}`,
       node: (
-        <span className={`auto-transport is-${t.kind}`} title={`${t.title}（Fun-navi から自動）`}>
+        <span className={`auto-transport is-${t.kind}`} title={t.fixed ? t.title : `${t.title}（Fun-navi から自動）`}>
           <Icon size={12} aria-hidden />
           {t.label}
         </span>
