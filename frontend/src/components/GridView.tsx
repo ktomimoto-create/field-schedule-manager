@@ -8,7 +8,7 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, UsersRound } from 'lucide-react';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -36,6 +36,7 @@ import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
 import {
@@ -279,6 +280,13 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
   const [showFullText, setShowFullText] = useState(false);
+  // 人ごとにまとめる表示（人は左端の 1 枠、予定はその枠の中に並ぶ。2026-12-21 上田さん）。この端末に覚える
+  const [personBlockView, setPersonBlockView] = useState<boolean>(() => {
+    try { return localStorage.getItem('field_app_grid_person_block') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_grid_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
+  }, [personBlockView]);
   const [myScheduleOnly, setMyScheduleOnly] = useState(initialMyScheduleOnly);
   // 権限の読み込みが終わって作業者／管理者が分かったとき・FE 画面から開いたときに、既定の絞り込みを付け直す
   useEffect(() => {
@@ -677,6 +685,12 @@ export const GridView: React.FC<GridViewProps> = ({
   const committingRef = useRef(false);
   // 画面に出す行（まだ保存していない分を重ねる）。並び・行の番号は sortedSchedules と同じ
   const viewSchedules = draft.length ? sortedSchedules.map(s => applyDraft(s, draft)) : sortedSchedules;
+  // 人ごとにまとめる表示は、表・いつもの順のときだけ（号機・物件名などで並べ替えると人がばらけるので、1 行ずつの表示に戻す）。
+  // 対応者の列（9 列目）は隠し、左端に人の枠を出す。行・列の番号（選択・コピー・貼り付け）は変えない
+  const blockMode = personBlockView && viewMode === 'table' && sortColumn === 'default';
+  const blocks: PersonBlock[] = blockMode ? personBlocks(viewSchedules) : [];
+  const blockAt = new Map(blocks.map(b => [b.start, b]));
+  const blockEnds = new Set(blocks.map(b => b.start + b.size - 1));
 
   const flash = (msg: string) => {
     setCopyToast(msg);
@@ -918,6 +932,65 @@ export const GridView: React.FC<GridViewProps> = ({
   // 人の列・行から、その人（と時刻）を入れた新規予定を開く
   const addForStaff = (staffName: string, targetTime?: string) => {
     onOpenAddModal(selectedDate, { staffName, targetTime });
+  };
+
+  // 人ごとにまとめる表示の、左端の人の枠（顔写真と名前・進み具合のバー・残りの件数・予定の追加）
+  const renderPersonBlockCell = (b: PersonBlock) => {
+    const member = b.staffId !== null ? staff.find(st => st.id === b.staffId) : undefined;
+    const name = member?.name || b.name;
+    const short = name ? getShortName(name) : '';
+    const left = b.total - b.done;
+    const pct = b.total ? Math.round((b.done / b.total) * 100) : 0;
+    const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
+    const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
+    return (
+      <td rowSpan={b.size} className={`person-block-cell is-${b.kind}`}>
+        <div className="person-block-inner">
+          <div className="person-block-head">
+            {member ? (
+              <PersonHover {...personHoverProps(member, member.name)}>
+                <span className="person-block-name">
+                  {member.avatar_url ? (
+                    <img className="name-badge-face" src={member.avatar_url} alt="" />
+                  ) : (
+                    <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
+                  )}
+                  <span className="person-block-name-text">{short}</span>
+                </span>
+              </PersonHover>
+            ) : b.kind === 'name' ? (
+              <PersonHover {...personHoverProps(undefined, name)}>
+                <span className="person-block-name is-text"><span className="person-block-name-text">{short}</span></span>
+              </PersonHover>
+            ) : (
+              <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
+            )}
+            {canAdd && (
+              <button
+                type="button"
+                className="grid-add-same"
+                title={`${short} さんの予定を追加`}
+                aria-label={`${short} さんの予定を追加`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); addForStaff(name); }}
+              >
+                <Plus size={12} />
+              </button>
+            )}
+          </div>
+          {b.kind !== 'cancel' && b.total > 0 && (
+            <div className="person-block-progress" title={`${b.total} 件中 ${b.done} 件が終わった（完了・NG）`}>
+              <div className="person-block-bar"><i style={{ width: `${pct}%` }} /></div>
+              <span className={`person-block-left${left === 0 ? ' is-done' : ''}`}>
+                {left === 0 ? '終了' : <>残り<span className="person-block-num">{left}</span></>}
+              </span>
+            </div>
+          )}
+          {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
+        </div>
+      </td>
+    );
   };
 
   const handleResultChoice = async (schedule: Schedule, choice: ResultChoice, notes?: string) => {
@@ -1239,6 +1312,16 @@ export const GridView: React.FC<GridViewProps> = ({
     );
   };
 
+  // 人ごとにまとめる表示に切り替えると列の位置が変わるので、選択・コピーの枠を描き直す
+  useLayoutEffect(() => {
+    if (selectionRangeRef.current) {
+      const { startRow, startCol, endRow, endCol } = selectionRangeRef.current;
+      updateSelectionOverlayDom(startRow, startCol, endRow, endCol);
+    }
+    if (copiedRangeRef.current) updateCopyOverlayDom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockMode]);
+
   React.useEffect(() => {
     const handleMouseUpGlobal = () => {
       isSelectingRef.current = false;
@@ -1308,6 +1391,8 @@ export const GridView: React.FC<GridViewProps> = ({
         if (e.key === 'ArrowDown') nextRow = Math.min(sortedSchedules.length - 1, nextRow + 1);
         if (e.key === 'ArrowLeft') nextCol = Math.max(0, nextCol - 1);
         if (e.key === 'ArrowRight') nextCol = Math.min(GRID_COLUMNS.length - 1, nextCol + 1);
+        // 人ごとにまとめる表示では、対応者の列（9 列目）は隠れているので飛ばす
+        if (blockMode && nextCol === 9) nextCol = e.key === 'ArrowLeft' ? 8 : 10;
 
         // 貼り付けてまだ保存していないセルから出るときは確かめる
         if (draftRef.current.length) {
@@ -1746,6 +1831,21 @@ export const GridView: React.FC<GridViewProps> = ({
             >
               <WrapText size={16} />
             </button>
+            {/* 人ごとにまとめる（人は左端の 1 枠、予定はその枠の中に並ぶ）。表のときだけ使える */}
+            <button
+              type="button"
+              className={`btn btn-toggle-view btn-icon-only ${personBlockView ? 'active' : ''}${viewMode !== 'table' ? ' is-placeholder' : ''}`}
+              onClick={() => setPersonBlockView(v => !v)}
+              title={personBlockView
+                ? (sortColumn === 'default' ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめる表示は、いつもの順のときだけ（並べ替えを戻すとまとまる）')
+                : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
+              aria-label="人ごとにまとめる"
+              aria-pressed={personBlockView}
+              disabled={viewMode !== 'table'}
+              tabIndex={viewMode !== 'table' ? -1 : 0}
+            >
+              <UsersRound size={16} />
+            </button>
 
             <button 
               className="btn btn-action-excel" 
@@ -1916,9 +2016,10 @@ export const GridView: React.FC<GridViewProps> = ({
             />
           )}
 
-          <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}`}>
+          <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}${blockMode ? ' person-block-mode' : ''}`}>
           <thead>
             <tr>
+              {blockMode && <th className="person-block-th" style={{ width: '132px' }}>対応者</th>}
               <th style={{ width: '42px', textAlign: 'center' }}>区分</th>
               <th style={{ width: '100px' }}>依頼番号</th>
               <th style={{ width: '40px' }}>タイプ</th>
@@ -1956,6 +2057,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th 
+                className={blockMode ? 'col-hidden' : undefined}
                 style={{ width: '110px', cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('staff_name')}
                 title="クリックで対応者順に並び替え"
@@ -2035,8 +2137,9 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
                   >
+                    {blockAt.has(rowIndex) && renderPersonBlockCell(blockAt.get(rowIndex)!)}
                     <td 
                       id={`grid-cell-${rowIndex}-0`}
                       className={getCellClassName(rowIndex, 0, '')}
@@ -2197,7 +2300,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-9`}
-                      className={getCellClassName(rowIndex, 9, 'staff-add-cell')}
+                      className={getCellClassName(rowIndex, 9, blockMode ? 'staff-add-cell col-hidden' : 'staff-add-cell')}
                       style={{ verticalAlign: 'middle', position: 'relative' }}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 9)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}

@@ -1857,3 +1857,95 @@ tr:hover .cell-edit-modal-btn {
   color: #3b82f6;
   text-decoration-color: currentColor;
 }
+
+/* 人ごとにまとめる表示（2026-12-21）: 左端の人の枠。対応者の列は隠す（行・列の番号は変えない） */
+.spreadsheet-table th.col-hidden,
+.spreadsheet-table td.col-hidden {
+  display: none;
+}
+.spreadsheet-table td.person-block-cell {
+  vertical-align: top;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  white-space: normal;
+  overflow: visible;
+  background: var(--bg-secondary, #fff);
+  border-right: 2px solid #94a3b8;
+  border-bottom: 2px solid #94a3b8;
+}
+.person-block-inner {
+  position: sticky;
+  top: 52px; /* 表の頭の高さ（固定の見出しの下に名前を貼り付ける） */
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.person-block-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.person-block-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.person-block-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.person-block-name.is-text { font-size: 12px; }
+.person-block-name.is-muted { color: var(--text-secondary); font-size: 12px; }
+.person-block-cell .grid-add-same { margin-left: auto; }
+.person-block-cell:hover .grid-add-same { opacity: 1; }
+.person-block-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.person-block-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-secondary, #64748b) 18%, transparent);
+  overflow: hidden;
+}
+.person-block-bar i {
+  display: block;
+  height: 100%;
+  background: #16a34a;
+  border-radius: 3px;
+}
+.person-block-left,
+.person-block-sub {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.person-block-left.is-done { color: #16a34a; font-weight: 700; }
+.person-block-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  margin-left: 2px;
+}
+/* 枠の切れ目（人の最後の行）の線を太く */
+.spreadsheet-row.person-block-end > td {
+  border-bottom: 2px solid #94a3b8;
+}
+/* 人ごとにまとめる表示では、行の色の左端の線を人の枠の右（区分のセル）に引く。行の左端だと人の枠の下に隠れたり出たりするため */
+.person-block-mode .spreadsheet-row { box-shadow: none; }
+.person-block-mode .row-completed > td[id$="-0"] { box-shadow: inset 3px 0 0 var(--success); }
+.person-block-mode .row-working > td[id$="-0"] { box-shadow: inset 3px 0 0 var(--warning); }
+.person-block-mode .row-moving > td[id$="-0"] { box-shadow: inset 3px 0 0 #2563eb; }
+.person-block-mode .row-ng > td[id$="-0"] { box-shadow: inset 3px 0 0 #dc2626; }
+.person-block-mode .row-unchecked > td[id$="-0"] { box-shadow: inset 3px 0 0 #ea580c; }
+.person-block-mode .row-cancelled > td[id$="-0"] { box-shadow: inset 3px 0 0 #94a3b8; }
