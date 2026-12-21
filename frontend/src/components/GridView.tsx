@@ -8,7 +8,8 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, UsersRound } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen } from 'lucide-react';
+import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -1754,6 +1755,23 @@ export const GridView: React.FC<GridViewProps> = ({
               />
             </div>
 
+            {/* 人ごとにまとめる（人は左端の 1 枠、予定はその枠の中に並ぶ）。表のときだけ。
+                区分の右に置く（2026-12-21 上田さん「まとめて表示のボタンの位置がここだと遠いな、区分の右くらいにほしい」） */}
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                className={`btn btn-my-schedule ${personBlockView ? 'active' : ''}`}
+                onClick={() => setPersonBlockView(v => !v)}
+                title={personBlockView
+                  ? (sortColumn === 'default' ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめる表示は、いつもの順のときだけ（並べ替えを戻すとまとまる）')
+                  : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
+                aria-label="人ごとにまとめる"
+                aria-pressed={personBlockView}
+              >
+                <PersonBlockIcon size={16} />
+              </button>
+            )}
+
             {currentStaffId !== null && (
               <button 
                 className={`btn btn-my-schedule ${myScheduleOnly ? 'active' : ''}`} 
@@ -1866,21 +1884,6 @@ export const GridView: React.FC<GridViewProps> = ({
               tabIndex={viewMode !== 'table' ? -1 : 0}
             >
               <WrapText size={16} />
-            </button>
-            {/* 人ごとにまとめる（人は左端の 1 枠、予定はその枠の中に並ぶ）。表のときだけ使える */}
-            <button
-              type="button"
-              className={`btn btn-toggle-view btn-icon-only ${personBlockView ? 'active' : ''}${viewMode !== 'table' ? ' is-placeholder' : ''}`}
-              onClick={() => setPersonBlockView(v => !v)}
-              title={personBlockView
-                ? (sortColumn === 'default' ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめる表示は、いつもの順のときだけ（並べ替えを戻すとまとまる）')
-                : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
-              aria-label="人ごとにまとめる"
-              aria-pressed={personBlockView}
-              disabled={viewMode !== 'table'}
-              tabIndex={viewMode !== 'table' ? -1 : 0}
-            >
-              <UsersRound size={16} />
             </button>
 
             <button 
