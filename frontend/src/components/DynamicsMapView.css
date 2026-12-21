@@ -1241,3 +1241,33 @@
   background: #ef4444;
   box-sizing: border-box;
 }
+
+/* スマホ（767px 以下）: 地図を 280px にして、一覧に残りの高さを渡す（2026-12-21 上田さん）。
+   地図が 360px 固定で、一覧は 134px（1 人ぶん）しか見えなかった。一覧を閉じれば地図が全体に広がる。
+   状態の絞り込みは 1 行で横に流す（折り返すと 2 行ぶん一覧が減る） */
+@media (max-width: 767px) {
+  .dm-view {
+    grid-template-rows: minmax(0, 1fr) 280px;
+    gap: 8px;
+    padding: 6px 8px 8px;
+  }
+  .dm-view.is-list-closed {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .dm-list {
+    max-height: none;
+  }
+  .dm-map-wrap,
+  .dm-map {
+    min-height: 0;
+  }
+  .dm-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .dm-filters .dm-chip {
+    flex: 0 0 auto;
+  }
+}

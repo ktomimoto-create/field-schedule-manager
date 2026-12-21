@@ -165,3 +165,13 @@
   text-align: center;
   color: var(--text-muted);
 }
+
+/* スマホでは、自分の予定のカードのボタン（開始・結果の報告・前の日・次の日）を指で押せる 44px の高さにする（2026-12-21 上田さん。32px だった） */
+@media (max-width: 767px) {
+  .tl-ghost-btn {
+    height: 44px;
+  }
+  .tl-ghost-btn.tl-icon-btn {
+    width: 44px;
+  }
+}
