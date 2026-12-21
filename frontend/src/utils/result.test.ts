@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isResultClosed, resultChange, resultLabel, isCancelledSchedule } from './result'
+import { isResultClosed, resultChange, resultLabel, isCancelledSchedule, markCancelledCoWorkerChildren, hideAssigneesIfCancelled } from './result'
 import { makeSchedule } from '../test/factories'
 
 describe('isResultClosed（その日の対応が済んだ結果）', () => {
@@ -55,5 +55,47 @@ describe('isCancelledSchedule', () => {
     expect(isCancelledSchedule({ status: 'confirmed', result: ' キャンセル ' })).toBe(true)
     expect(isCancelledSchedule({ status: 'confirmed', result: '完了' })).toBe(false)
     expect(isCancelledSchedule({ status: 'free', result: null })).toBe(false)
+  })
+})
+
+describe('markCancelledCoWorkerChildren（親がキャンセルなら同行者の子予定もキャンセル扱い）', () => {
+  it('親がキャンセルの子予定は status を cancelled にする（元の配列は変えない）', () => {
+    const parent = makeSchedule({ id: 10, status: 'cancelled' })
+    const child = makeSchedule({ id: 11, status: 'confirmed', notes: 'メモ\n\n[__parent_id:10__]' })
+    const list = [parent, child]
+    const out = markCancelledCoWorkerChildren(list)
+    expect(out[1].status).toBe('cancelled')
+    expect(child.status).toBe('confirmed')
+  })
+  it('親の結果がキャンセル（予定は確定）でも子はキャンセル扱い', () => {
+    const out = markCancelledCoWorkerChildren([
+      makeSchedule({ id: 10, status: 'confirmed', result: 'キャンセル' }),
+      makeSchedule({ id: 11, status: 'confirmed', notes: '[__parent_id:10__]' }),
+    ])
+    expect(isCancelledSchedule(out[1])).toBe(true)
+  })
+  it('親がキャンセルでなければ何も変えず、同じ配列を返す', () => {
+    const list = [
+      makeSchedule({ id: 10, status: 'confirmed' }),
+      makeSchedule({ id: 11, status: 'confirmed', notes: '[__parent_id:10__]' }),
+    ]
+    expect(markCancelledCoWorkerChildren(list)).toBe(list)
+  })
+})
+
+describe('hideAssigneesIfCancelled（キャンセルの予定は対応者・同行者・移動を空で見せる）', () => {
+  it('予定がキャンセルなら対応者・同行者・移動・コースを空にする', () => {
+    const s = makeSchedule({ status: 'cancelled', staff_id: 5, staff_name: '原', co_worker: '高倉', transport: '電車', course: '5' })
+    const out = hideAssigneesIfCancelled(s)
+    expect(out).toMatchObject({ staff_id: null, staff_name: '', co_worker: null, transport: null, course: '' })
+  })
+  it('結果だけキャンセル（予定は確定）でも空にする', () => {
+    const out = hideAssigneesIfCancelled(makeSchedule({ status: 'confirmed', result: 'キャンセル', staff_id: 46, staff_name: '高田' }))
+    expect(out.staff_id).toBeNull()
+    expect(out.staff_name).toBe('')
+  })
+  it('キャンセルでない予定はそのまま返す', () => {
+    const s = makeSchedule({ status: 'confirmed', result: '完了', staff_id: 5, co_worker: '高倉' })
+    expect(hideAssigneesIfCancelled(s)).toBe(s)
   })
 })
