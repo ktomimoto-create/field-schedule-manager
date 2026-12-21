@@ -37,11 +37,41 @@ export interface MapLine {
   casing?: string;
   /** 直線ではなく実際の道に沿わせる（Google のときだけ。地理院地図では直線のまま） */
   followRoads?: boolean;
+  /** 点線（台風の予報の進路など） */
+  dashed?: boolean;
+}
+
+/** 地図に描く円（台風の強風域・予報円など。半径は m） */
+export interface MapCircle {
+  id: string;
+  center: LatLngPoint;
+  radius: number;
+  color: string;
+  /** 塗りの濃さ（0 で塗らない） */
+  fillOpacity?: number;
+  dashed?: boolean;
+}
+
+/** 地図の上に重ねるタイル（雨雲など）。url は {z}/{x}/{y} を含む */
+export interface MapTileOverlay {
+  url: string;
+  opacity: number;
+  /** これより拡大したらタイルを出さない（Google）／引き伸ばす（地理院地図） */
+  maxNativeZoom: number;
+  minZoom?: number;
+  attribution?: string;
+}
+
+export interface FitPadding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
 }
 
 export interface MapCanvasHandle {
-  /** 地図がまだ準備中なら false（あとでもう一度呼ぶ） */
-  fit: (points: LatLngPoint[], maxZoom?: number) => boolean;
+  /** 地図がまだ準備中なら false（あとでもう一度呼ぶ）。pad は地図の上に重ねた枠のぶん空ける余白（px、省略時は四方 60／40） */
+  fit: (points: LatLngPoint[], maxZoom?: number, pad?: FitPadding) => boolean;
 }
 
 interface Props {
@@ -52,6 +82,10 @@ interface Props {
   onFallback?: (reason: string) => void;
   /** 地図の種類（省略時は 'map'） */
   kind?: MapKind;
+  /** 円（ピン・線より下） */
+  circles?: MapCircle[];
+  /** 重ねるタイル（雨雲など。地図の上・線とピンの下） */
+  overlay?: MapTileOverlay | null;
 }
 
 const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
@@ -142,12 +176,14 @@ const createOverlayClass = () =>
 /* ---------- Google 版 ---------- */
 
 const NO_LINES: MapLine[] = [];
+const NO_CIRCLES: MapCircle[] = [];
 /** 線の下に敷くふちの、線の左右それぞれの幅（px） */
 const CASING_PX = 3;
 
-const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map' }, ref) => {
+const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
+  const circleShapes = useRef<google.maps.Circle[]>([]);
   const overlayClass = useRef<ReturnType<typeof createOverlayClass> | null>(null);
   const overlays = useRef<google.maps.OverlayView[]>([]);
   const polylines = useRef<google.maps.Polyline[][]>([]);
@@ -157,11 +193,11 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   }, [onFail]);
 
   useImperativeHandle(ref, () => ({
-    fit: (points, maxZoom = 15) => {
+    fit: (points, maxZoom = 15, pad) => {
       if (!map || points.length === 0) return false;
       const b = new google.maps.LatLngBounds();
       points.forEach(p => b.extend(p));
-      map.fitBounds(b, 60);
+      map.fitBounds(b, pad ?? 60);
       google.maps.event.addListenerOnce(map, 'idle', () => {
         if ((map.getZoom() ?? 0) > maxZoom) map.setZoom(maxZoom);
       });
@@ -230,7 +266,9 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
             map,
             path: l.path,
             strokeColor: color,
-            strokeOpacity: 1,
+            // 点線は線そのものを消して、短い線の記号を並べる
+            strokeOpacity: l.dashed ? 0 : 1,
+            icons: l.dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: color, scale: w }, offset: '0', repeat: `${w * 4}px` }] : undefined,
             strokeWeight: w,
             clickable: false,
             zIndex,
@@ -255,6 +293,46 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
     };
   }, [map, lines]);
 
+  useEffect(() => {
+    if (!map) return;
+    circleShapes.current.forEach(c => c.setMap(null));
+    circleShapes.current = circles.map(
+      c =>
+        new google.maps.Circle({
+          map,
+          center: c.center,
+          radius: c.radius,
+          strokeColor: c.color,
+          strokeOpacity: c.dashed ? 0.7 : 1,
+          strokeWeight: 2,
+          fillColor: c.color,
+          fillOpacity: c.fillOpacity ?? 0,
+          clickable: false,
+          zIndex: 0,
+        })
+    );
+  }, [map, circles]);
+
+  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.minZoom ?? ''}` : '';
+  useEffect(() => {
+    if (!map) return;
+    map.overlayMapTypes.clear();
+    if (!overlay) return;
+    const { url, opacity, maxNativeZoom, minZoom } = overlay;
+    map.overlayMapTypes.push(
+      new google.maps.ImageMapType({
+        tileSize: new google.maps.Size(256, 256),
+        opacity,
+        maxZoom: maxNativeZoom,
+        minZoom,
+        name: 'overlay',
+        getTileUrl: (coord, zoom) => (zoom > maxNativeZoom ? '' : url.replace('{z}', String(zoom)).replace('{x}', String(coord.x)).replace('{y}', String(coord.y))),
+      })
+    );
+    // overlayKey に中身をまとめている
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, overlayKey]);
+
   return <div ref={elRef} className="map-canvas" />;
 });
 
@@ -262,7 +340,9 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map' }, ref) => {
+const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
+  const overlayRef = useRef<L.TileLayer | null>(null);
+  const circleLayerRef = useRef<L.LayerGroup | null>(null);
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
@@ -271,10 +351,11 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
   const lineLayerRef = useRef<L.LayerGroup | null>(null);
 
   useImperativeHandle(ref, () => ({
-    fit: (points, maxZoom = 15) => {
+    fit: (points, maxZoom = 15, pad) => {
       const map = mapRef.current;
       if (!map || points.length === 0) return false;
-      map.fitBounds(L.latLngBounds(points.map(p => [p.lat, p.lng] as L.LatLngTuple)), { padding: [40, 40], maxZoom });
+      const bounds = L.latLngBounds(points.map(p => [p.lat, p.lng] as L.LatLngTuple));
+      map.fitBounds(bounds, pad ? { paddingTopLeft: [pad.left, pad.top], paddingBottomRight: [pad.right, pad.bottom], maxZoom } : { padding: [40, 40], maxZoom });
       return true;
     },
   }), []);
@@ -288,7 +369,8 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       maxNativeZoom: 18,
       attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>',
     }).addTo(map);
-    // 線はピンより下に置く（先に足した層が下）
+    // 円 → 線 → ピンの順に重ねる（先に足した層が下）
+    circleLayerRef.current = L.layerGroup().addTo(map);
     lineLayerRef.current = L.layerGroup().addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -302,6 +384,7 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
+      overlayRef.current = null;
     };
   }, []);
 
@@ -335,16 +418,57 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       const latlngs = l.path.map(p => [p.lat, p.lng] as L.LatLngTuple);
       const weight = l.weight ?? 4;
       if (l.casing) L.polyline(latlngs, { color: l.casing, weight: weight + CASING_PX * 2, opacity: 1, interactive: false }).addTo(layer);
-      L.polyline(latlngs, { color: l.color, weight, opacity: 1, interactive: false }).addTo(layer);
+      L.polyline(latlngs, { color: l.color, weight, opacity: 1, interactive: false, dashArray: l.dashed ? '6 6' : undefined }).addTo(layer);
     }
   }, [lines]);
+
+  useEffect(() => {
+    const layer = circleLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    for (const c of circles) {
+      L.circle([c.center.lat, c.center.lng], {
+        radius: c.radius,
+        color: c.color,
+        weight: 2,
+        opacity: c.dashed ? 0.7 : 1,
+        fillColor: c.color,
+        fillOpacity: c.fillOpacity ?? 0,
+        dashArray: c.dashed ? '6 6' : undefined,
+        interactive: false,
+      }).addTo(layer);
+    }
+  }, [circles]);
+
+  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.minZoom ?? ''}` : '';
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!overlay) {
+      overlayRef.current?.remove();
+      overlayRef.current = null;
+    } else if (overlayRef.current) {
+      overlayRef.current.setUrl(overlay.url, false);
+    } else {
+      overlayRef.current = L.tileLayer(overlay.url, {
+        opacity: overlay.opacity,
+        minZoom: overlay.minZoom,
+        maxNativeZoom: overlay.maxNativeZoom,
+        maxZoom: 19,
+        zIndex: 5,
+        attribution: overlay.attribution,
+      }).addTo(map);
+    }
+    // overlayKey に中身をまとめている
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayKey]);
 
   return <div ref={elRef} className="map-canvas" />;
 });
 
 /* ---------- 入口 ---------- */
 
-export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind }, ref) => {
+export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind, circles, overlay }, ref) => {
   const [googleFailed, setGoogleFailed] = useState(authFailed);
   if (API_KEY && !googleFailed) {
     return (
@@ -353,6 +477,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
         pins={pins}
         lines={lines}
         kind={kind}
+        circles={circles}
+        overlay={overlay}
         onFail={reason => {
           setGoogleFailed(true);
           onFallback?.(reason);
@@ -360,5 +486,5 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
       />
     );
   }
-  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} />;
+  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} circles={circles} overlay={overlay} />;
 });

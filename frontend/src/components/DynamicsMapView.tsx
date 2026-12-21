@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -7,9 +7,11 @@ import { buildTrail } from '../utils/trail';
 import { formatDistance, nearestPeople } from '../utils/nearestPeople';
 import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
 import { useBranchBase } from '../utils/route';
+import { nearestFrame, RAIN_MAX_ZOOM, useWeather } from '../utils/weather';
+import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
-import { MapCanvas, type MapCanvasHandle, type MapLine, type MapPin } from './MapCanvas';
+import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { isOfficeNotice } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
@@ -107,15 +109,18 @@ const SETTINGS_KEY = 'fsm_dm_map_settings';
 interface MapSettings {
   kind: MapKind;
   listOpen: boolean;
+  /** 気象防災情報（雨雲・台風）を重ねるか */
+  weather: boolean;
 }
 const readSettings = (): MapSettings => {
-  const fallback: MapSettings = { kind: 'map', listOpen: true };
+  const fallback: MapSettings = { kind: 'map', listOpen: true, weather: false };
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null') as Partial<MapSettings> | null;
     if (!v || typeof v !== 'object' || Array.isArray(v)) return fallback;
     return {
       kind: MAP_KINDS.includes(v.kind as MapKind) ? (v.kind as MapKind) : fallback.kind,
       listOpen: typeof v.listOpen === 'boolean' ? v.listOpen : fallback.listOpen,
+      weather: typeof v.weather === 'boolean' ? v.weather : fallback.weather,
     };
   } catch {
     return fallback;
@@ -320,6 +325,39 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       } catch { /* 残せない環境では画面の中だけ */ }
       return next;
     });
+  // 気象防災情報（雨雲・台風。気象庁）。開いている間だけ 5 分ごとに取り直す
+  const weather = useWeather(settings.weather);
+  const [rainAt, setRainAt] = useState<number | null>(null);
+  const rainFrame = weather.now != null ? nearestFrame(weather.frames, rainAt ?? weather.now) : null;
+  const rainUrl = rainFrame?.url ?? null;
+  const rainOverlay = useMemo<MapTileOverlay | null>(
+    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
+    [rainUrl]
+  );
+  // 台風: 経路（赤）・強風域（黄の円）・予報の進路（白の点線）と予報円（白の点線の円）・中心の名札
+  const typhoonCircles = useMemo<MapCircle[]>(
+    () =>
+      weather.typhoons.flatMap(t => [
+        ...(t.gale ? [{ id: `tc-gale-${t.id}`, center: t.gale.center, radius: t.gale.radius, color: '#facc15', fillOpacity: 0.12 }] : []),
+        ...t.forecasts.map(f => ({ id: `tc-fc-${t.id}-${f.hours}`, center: f.center, radius: f.radius, color: '#ffffff', dashed: true })),
+      ]),
+    [weather.typhoons]
+  );
+  const typhoonLines = useMemo<MapLine[]>(
+    () =>
+      weather.typhoons.flatMap(t => [
+        ...(t.track.length > 1 ? [{ id: `tc-track-${t.id}`, path: t.track, color: '#ef4444', weight: 3 }] : []),
+        ...(t.forecasts.length ? [{ id: `tc-course-${t.id}`, path: [t.center, ...t.forecasts.map(f => f.center)], color: '#ffffff', weight: 2, dashed: true }] : []),
+      ]),
+    [weather.typhoons]
+  );
+  const focusTyphoon = (id: string) => {
+    const t = weather.typhoons.find(x => x.id === id);
+    if (!t) return;
+    // 左下の気象パネル・左上の操作ボタンの下に台風が隠れないよう、そのぶん余白を空ける
+    const panelH = document.querySelector('.dm-weather')?.getBoundingClientRect().height ?? 0;
+    mapRef.current?.fit([t.center, ...t.forecasts.map(f => f.center)], 7, { top: 60, right: 40, bottom: Math.round(panelH) + 30, left: 40 });
+  };
   const [kindMenuOpen, setKindMenuOpen] = useState(false);
   const kindMenuRef = useRef<HTMLDivElement>(null);
   // 地図の種類のメニューは、外を押したら閉じる
@@ -417,8 +455,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         });
       }
     }
+    // 台風の中心（気象防災情報を開いている間だけ）
+    for (const t of weather.typhoons) {
+      out.push({
+        id: `tc-${t.id}`,
+        lat: t.center.lat,
+        lng: t.center.lng,
+        zIndex: 800,
+        html: `<div class="dm-typhoon"><span class="dm-typhoon-tag">${escapeHtml(t.title)}</span><span class="dm-typhoon-dot"></span></div>`,
+        tooltip: [t.title, t.category, t.pressure ? `中心気圧 ${t.pressure}hPa` : '', t.observedAt ? `${t.observedAt.slice(11, 16)} の実況` : ''].filter(Boolean).join('\n'),
+      });
+    }
     return out;
-  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -459,6 +508,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     // 予定の順路の上に、実際に通った道を重ねる
     return [...route, ...trailLine];
   }, [shown, sitePos, selectedKey, trailPositions, today]);
+  // 台風の線（下）＋選んだ人の順路・通った道（上）
+  const mapLines = useMemo(() => [...typhoonLines, ...lines], [typhoonLines, lines]);
 
   // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
   const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
@@ -735,7 +786,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} lines={lines} kind={settings.kind} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
@@ -797,6 +848,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               aria-label="拠点から近い FE"
             >
               <Pin size={16} />
+            </button>
+            <button
+              type="button"
+              className="dm-tool"
+              aria-pressed={settings.weather}
+              onClick={() => {
+                setRainAt(null);
+                updateSettings({ weather: !settings.weather });
+              }}
+              title={settings.weather ? '気象防災情報を隠す' : '気象防災情報（雨雲 5時間前〜5時間後・台風。気象庁）'}
+              aria-label="気象防災情報"
+            >
+              <CloudRain size={16} />
             </button>
           </span>
           <span className="dm-tool-group">
@@ -938,7 +1002,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             </div>
           );
         })()}
-        {mapNote && <div className="dm-map-note">{mapNote}</div>}
+        {(mapNote || settings.weather) && (
+          <div className="dm-map-bl">
+            {mapNote && <div className="dm-map-note">{mapNote}</div>}
+            {settings.weather && (
+              <DmWeatherPanel weather={weather} frame={rainFrame} onChangeAt={at => setRainAt(at === weather.now ? null : at)} onFocusTyphoon={focusTyphoon} zoomNote={usingGoogle} />
+            )}
+          </div>
+        )}
         {geoProgress && geoProgress.done < geoProgress.total && (
           <div className="dm-map-badge">
             <Clock size={12} />
