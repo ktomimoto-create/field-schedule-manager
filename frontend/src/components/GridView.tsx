@@ -8,8 +8,9 @@ import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normal
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
+import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { StaffAvatar } from './ScheduleCards';
@@ -405,6 +406,12 @@ export const GridView: React.FC<GridViewProps> = ({
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
+  // FTS の予定で担当が決まらないまま 10 分たったものを目立たせるため、今の時刻を 30 秒ごとに進める（2026-12-21 上田さん）
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(t);
+  }, []);
   // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の FTS の人だけ自動で出す（2026-12-18 上田さん）。
   // 委託（名簿の委託・区分が委託の予定）は Fun-navi では分からないので出さない（同じ苗字の社員の車を取り違えていた）
   const vehicleUses = useVehicleDay(selectedDate, staff);
@@ -968,6 +975,10 @@ export const GridView: React.FC<GridViewProps> = ({
     );
     const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
+    // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
+    const overdue = b.kind === 'none'
+      ? viewSchedules.slice(b.start, b.start + b.size).map(s => unassignedMinutes(s, nowMs, today)).filter((m): m is number => m !== null)
+      : [];
     const noticeKey = blockKeyOf(b);
     const notices: PersonNotice[] = noticeKey && personNoticeBlock.get(noticeKey) === b.start ? personNotices.get(noticeKey) ?? [] : [];
     return (
@@ -1015,6 +1026,16 @@ export const GridView: React.FC<GridViewProps> = ({
             </div>
           )}
           {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
+          {overdue.length > 0 && (
+            <span
+              className="unassigned-alert is-block"
+              title={`FTS の予定 ${overdue.length} 件が、担当が決まらないまま ${UNASSIGNED_ALERT_MINUTES} 分以上たっています（長いもので ${formatElapsed(Math.max(...overdue))}）`}
+            >
+              <AlertTriangle size={12} aria-hidden />
+              <span className="unassigned-alert-time">{overdue.length}件</span>
+              <span className="unassigned-alert-time">{formatElapsed(Math.max(...overdue))}</span>
+            </span>
+          )}
           {notices.length > 0 && (
             <ul className="person-block-notices" aria-label={`${short} さんの全体事項`}>
               {notices.map(n => (
@@ -2139,6 +2160,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
+                const unassignedFor = rowCancelled ? null : unassignedMinutes(schedule, nowMs, today);
                 const isLrt = isLrtSchedule(schedule);
                 // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
                 const isViewer = currentUserRole === 'viewer';
@@ -2176,7 +2198,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${unassignedFor !== null ? ' row-unassigned-alert' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
                   >
                     {blockAt.has(rowIndex) && renderPersonBlockCell(blockAt.get(rowIndex)!)}
                     <td 
@@ -2390,7 +2412,17 @@ export const GridView: React.FC<GridViewProps> = ({
                             {addSameBtn}
                           </div>
                           </PersonHover>
-                        ) : rowCancelled ? null : (
+                        ) : rowCancelled ? null : unassignedFor !== null ? (
+                          // FTS で担当が決まらないまま 10 分たったら、赤い札で時間を出す（2026-12-21 上田さん）
+                          <span
+                            className="unassigned-alert"
+                            title={`担当が決まらないまま ${formatElapsed(unassignedFor)}たっています（FTS の予定は ${UNASSIGNED_ALERT_MINUTES} 分で知らせる）`}
+                          >
+                            <AlertTriangle size={12} aria-hidden />
+                            <span>未設定</span>
+                            <span className="unassigned-alert-time">{formatElapsed(unassignedFor)}</span>
+                          </span>
+                        ) : (
                           // キャンセルの行は担当を外して下にまとめているので「未設定」は出さない
                           <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                         )
