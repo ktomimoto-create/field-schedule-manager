@@ -362,7 +362,10 @@ header {
   border-radius: 4px;
   white-space: nowrap;
   vertical-align: middle;
+  flex-shrink: 0;
 }
+/* 表の物件名の列では、物件名の右に並べる（左の余白は wrapper の gap で取る） */
+.property-cell-wrapper > .added-badge { margin-left: 0; }
 
 .editing-lock-badge {
   display: inline-flex;
