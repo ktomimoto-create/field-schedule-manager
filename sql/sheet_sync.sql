@@ -738,13 +738,14 @@ begin
   -- シートに依頼番号が無い障害系の行（「追加」の行など）は、FC の依頼一覧（fc_requests）から号機で補う。
   -- 予定日の 3 日前〜当日の依頼で、ほかの予定に使われていないものが 1 件に決まるときだけ入れる（2 件以上・0 件は空のまま）。
   -- 同じ依頼に決まる予定が 2 つ以上あるときも入れない。アプリやシートで入っている番号は変えない
+  -- 引取りは補わない（2026-12-21）。引取りの依頼番号は 2 始まりで依頼が何か月も前のことが多く、同じ号機の障害の依頼番号が入ってしまうため
   if not p_dry_run then
     with blank as (
       select s.id, s.unit_number
       from schedules s
       join fsm_sheet_rows m on m.schedule_id = s.id and m.kind = 'row' and m.missing_since is null
       where s.date = p_date and coalesce(trim(s.request_number), '') = '' and coalesce(s.status, '') <> 'cancelled'
-        and s.work_type in ('障害', '2次', '依頼者承認済', '引取り') and coalesce(s.unit_number, '') <> ''
+        and s.work_type in ('障害', '2次', '依頼者承認済') and coalesce(s.unit_number, '') <> ''
     ), cand as (
       select b.id, f.refno
       from blank b

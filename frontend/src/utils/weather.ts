@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 const JMA = 'https://www.jma.go.jp/bosai';
 const REFRESH_MS = 5 * 60_000;
 export const RAIN_RANGE_MS = 5 * 3_600_000;
-/** 雨雲のタイルがあるいちばん細かい拡大（これより拡大すると Google では消える） */
+/** 雨雲のタイルがあるいちばん細かい拡大（これより拡大したら、このタイルを引き伸ばして出す） */
 export const RAIN_MAX_ZOOM = 10;
 
 export type RainFrameKind = 'analysis' | 'observed' | 'nowcast' | 'forecast';
