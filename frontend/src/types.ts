@@ -607,6 +607,17 @@ export const compareSchedules = (a: Schedule, b: Schedule): number => {
 
   // 3c. 担当者のいない予定（委託の会社名だけの行など）は、種別が「委託」の予定を「設置」などのあとにまとめる（2026-12-15 富本さん）
   if (!aHasStaff && !bHasStaff) {
+    // 区分が委託の予定は、FTS などの予定のあとにまとめる。担当の決まっていない FTS の予定が、委託の行のあいだにエリア順で混ざらないように
+    // （FTS の一番下に並べる。2026-12-21 上田さん「委託と委託に挟まれてる」）
+    const aDivItaku = (a.division || '').trim() === '委託';
+    const bDivItaku = (b.division || '').trim() === '委託';
+    if (aDivItaku !== bDivItaku) return aDivItaku ? 1 : -1;
+    // 委託でない予定の中では、名前だけ入っている予定（名簿に当たらない人）を先にし、担当未設定を一番下に
+    if (!aDivItaku) {
+      const aNamed = (a.staff_name || '').trim() !== '';
+      const bNamed = (b.staff_name || '').trim() !== '';
+      if (aNamed !== bNamed) return aNamed ? -1 : 1;
+    }
     const aItaku = a.work_type === '委託';
     const bItaku = b.work_type === '委託';
     if (aItaku !== bItaku) return aItaku ? 1 : -1;
