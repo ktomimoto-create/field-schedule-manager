@@ -4,6 +4,7 @@ import { GridView } from './components/GridView';
 import { CalendarView } from './components/CalendarView';
 import { FeActionView } from './components/FeActionView';
 import { DynamicsMapView } from './components/DynamicsMapView';
+import { MobileShell } from './components/mobile/MobileShell';
 import { TokyoIcon, OsakaIcon } from './components/BranchIcons';
 import { loadSandboxDay, sandboxImportEnabled } from './utils/sandboxImport';
 import { listFeEvents, listLatestPositions, subscribeSandboxFeEvents, jstDate, FE_EVENT_LABELS, type FeEvent, type FePosition } from './utils/feEvents';
@@ -1916,6 +1917,45 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     openPasteImport: viewerGuard(() => setIsImportOpen(true)),
   };
 
+  // 動態マップと FE画面は、PC の画面とスマホ専用の画面（MobileShell）の両方で使う
+  const renderMapView = () => (
+    <DynamicsMapView
+      schedules={branchSchedules}
+      staff={branchStaff}
+      feEvents={feEvents}
+      fePositions={fePositions}
+      isSandbox={isSandboxMode}
+      date={viewDate}
+      onDateChange={setViewDate}
+      currentUserRole={currentUserRole}
+      currentStaffId={currentStaffId}
+      onOpenEditModal={ro.handleOpenEditModal}
+      onUpdateResult={ro.handleUpdateScheduleResult}
+      onReorder={ro.handleReorderSchedules}
+    />
+  );
+  const renderFeView = () => (
+    <FeActionView
+      schedules={displaySchedules}
+      staff={staff}
+      currentStaffId={currentStaffId}
+      isSandbox={isSandboxMode}
+      isDemoLogin={typeof user?.id === 'string' && user.id.startsWith('demo-')}
+      feEvents={feEvents}
+      feUnavailable={feUnavailable}
+      onRecorded={() => void refreshFeEvents()}
+      onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
+      onReorder={ro.handleReorderSchedules}
+      closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
+      onOpenSchedules={() => {
+        // 今日の予定を表で開く（最初は自分の予定だけ）
+        setOpenedFromFe(true);
+        if (canManageDay) setDayView('table');
+        setActiveTab('action');
+      }}
+    />
+  );
+
   return (
     <div className="app-container">
       {/* 未ログイン時のログインゲートウェイ */}
@@ -1963,6 +2003,37 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         </div>
       ) : (
         <>
+          {isMobile ? (
+            // スマホは専用の画面（iOS のリキッドグラス風）。PC の画面（ヘッダー・表など）は出さない（2026-12-21 上田さん）
+            <MobileShell
+              role={currentUserRole}
+              branch={currentBranch}
+              onSwitchBranch={handleSwitchBranch}
+              date={viewDate}
+              onDateChange={setViewDate}
+              daySchedules={transferredSchedules}
+              monthSchedules={branchSchedulesWithLrt}
+              allSchedules={displaySchedules}
+              staff={branchStaff}
+              currentStaffId={currentStaffId}
+              notifications={notifications.items}
+              unread={notifications.unread}
+              onMarkAllRead={notifications.markAllRead}
+              onUpdateResult={ro.handleUpdateScheduleResult}
+              onAdminCheck={canManageDay ? ro.handleAdminCheck : undefined}
+              onOpenAdd={canManageDay ? () => ro.handleOpenAddModal(viewDate) : undefined}
+              onOpenSchedule={ro.handleOpenEditModal}
+              closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
+              onRefresh={() => fetchData(false)}
+              onLogout={handleLogout}
+              userName={selfEditorName}
+              sandbox={isSandboxMode}
+              onToggleSandbox={() => handleToggleSandboxMode(!isSandboxMode)}
+              mapView={renderMapView()}
+              feView={renderFeView()}
+            />
+          ) : (
+          <>
           {/* お試しモード中バナー */}
           {isSandboxMode && (
             <div className="sandbox-banner">
@@ -2400,41 +2471,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   />
                 )}
                 {canViewAll && activeTab === 'map' && (
-                  <DynamicsMapView
-                    schedules={branchSchedules}
-                    staff={branchStaff}
-                    feEvents={feEvents}
-                    fePositions={fePositions}
-                    isSandbox={isSandboxMode}
-                    date={viewDate}
-                    onDateChange={setViewDate}
-                    currentUserRole={currentUserRole}
-                    currentStaffId={currentStaffId}
-                    onOpenEditModal={ro.handleOpenEditModal}
-                    onUpdateResult={ro.handleUpdateScheduleResult}
-                    onReorder={ro.handleReorderSchedules}
-                  />
+                  renderMapView()
                 )}
                 {activeTab === 'fe' && (
-                  <FeActionView
-                    schedules={displaySchedules}
-                    staff={staff}
-                    currentStaffId={currentStaffId}
-                    isSandbox={isSandboxMode}
-                    isDemoLogin={typeof user?.id === 'string' && user.id.startsWith('demo-')}
-                    feEvents={feEvents}
-                    feUnavailable={feUnavailable}
-                    onRecorded={() => void refreshFeEvents()}
-                    onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
-                    onReorder={ro.handleReorderSchedules}
-                    closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
-                    onOpenSchedules={() => {
-                      // 今日の予定を表で開く（最初は自分の予定だけ）
-                      setOpenedFromFe(true);
-                      if (canManageDay) setDayView('table');
-                      setActiveTab('action');
-                    }}
-                  />
+                  renderFeView()
                 )}
                 {canViewAll && activeTab === 'month' && monthView === 'closes' && (
                   <DayCloseMonth
@@ -2493,6 +2533,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               </div>
             )}
           </main>
+          </>
+          )}
 
 
           <ScheduleModal
