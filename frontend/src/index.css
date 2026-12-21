@@ -351,8 +351,12 @@ header {
 .added-badge {
   display: inline-flex;
   align-items: center;
+  /* 「追加」の字を物件名の字の上下の真ん中に合わせる。middle だと約 1.6px 下にずれる（2026-12-21 実測）ので、ベースラインから 0.03em 上げる
+     （下の padding の上下の差とあわせて、物件名の字との差は 0.1px 以内） */
+  vertical-align: 0.03em;
   margin-left: 6px;
-  padding: 1px 6px;
+  /* 上を 0.04em 増やし下を同じだけ減らして、日本語の字を枠の上下の真ん中に（そのままだと 0.44px 上に寄る。2026-12-21 実測）。枠の高さは変えない */
+  padding: calc(1px + 0.04em) 6px calc(1px - 0.04em);
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 1.4;
@@ -361,7 +365,6 @@ header {
   background: color-mix(in srgb, var(--primary) 10%, transparent);
   border-radius: 4px;
   white-space: nowrap;
-  vertical-align: middle;
 }
 
 .editing-lock-badge {
