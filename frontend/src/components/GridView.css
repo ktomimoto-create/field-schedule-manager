@@ -704,6 +704,10 @@
 .btn-result-hm { font-family: inherit; font-variant-numeric: tabular-nums; }
 /* 完了・NG にした人（時刻の右）。名前は省かない */
 .btn-result-by { font-weight: 700; }
+/* 文字を枠の上下の真ん中に（アイコンは動かさない）。行の高さは英字の Outfit で決まり、日本語（Noto Sans JP）の字は
+   その真ん中より 0.02〜0.05em 上に乗るため、文字だけを下げる（2026-12-21 実測: 完了 −0.26px・時刻 −0.2px・シート −0.49px → ほぼ 0） */
+.btn-result-text { position: relative; top: 0.03em; }
+.btn-result-time { position: relative; top: 0.035em; }
 .result-badge-done { color: #059669; background: color-mix(in srgb, #059669 12%, transparent); }
 .result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
@@ -1979,6 +1983,16 @@ tr:hover .cell-edit-modal-btn {
 .person-block-notice-text { min-width: 0; overflow-wrap: anywhere; }
 .dark-theme .person-block-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .person-block-notice-icon { color: #fbbf24; }
+/* 押して直せる全体事項の札（予定の画面を開く）。押せると分かるように、乗せたら少し明るく */
+.person-block-notice[data-open],
+.day-notice[data-open],
+.day-notice-person[data-open] { cursor: pointer; }
+.person-block-notice[data-open]:hover,
+.day-notice[data-open]:hover { filter: brightness(1.12); }
+.day-notice-person[data-open]:hover { text-decoration: underline; text-underline-offset: 2px; }
+.person-block-notice[data-open]:focus-visible,
+.day-notice[data-open]:focus-visible,
+.day-notice-person[data-open]:focus-visible { outline: 2px solid #d97706; outline-offset: 1px; border-radius: 6px; }
 /* 枠の切れ目（人の最後の行）の線を太く */
 .spreadsheet-row.person-block-end > td {
   border-bottom: 2px solid #94a3b8;
