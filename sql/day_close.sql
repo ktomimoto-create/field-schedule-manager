@@ -1,9 +1,10 @@
--- 予定完了確定（管理者がその日・その拠点の予定を「完了確定」すると、管理者以外はその日の予定を変更できなくなる）
+-- 予定完了確定（管理者がその日・その拠点の予定を「完了確定」すると、確定を取り消すまで誰もその日の予定を変更できなくなる。管理者も同じ）
 -- 依頼: 上田さん（2026-12-18）「当日の予定で、管理者が予定完了確定を押せるようにしたい。押すと管理者以外その日の予定を更新できないようにロックする」
 -- 決めたこと（同日に上田さんが選んだもの）:
 --   - 拠点ごと（東京・大阪べつ）に確定する
 --   - 止めるのは、その日の予定の変更すべて（結果・時刻・内容・追加・削除、FE画面の到着・作業完了、シートからの取り込み）
 --   - 確定・取り消しができるのは予定管理者と開発者
+--   - 2026-12-21 上田さん「ロックしても変えられた。管理者でもロックを解除してからじゃないとダメにしたい」→ 管理者もトリガーで止める
 --
 -- 流し方: Supabase の SQL Editor でこのファイルを丸ごと実行する（何度流しても同じ結果になる）。
 --   画面（main）は、この表が無いあいだは「完了確定」のボタンを出さない（流す前に画面を出しても壊れない）。
@@ -11,11 +12,11 @@
 -- 作り:
 --   - fsm_day_closes: 確定した日（work_date = 'YYYY-MM-DD'）と拠点（tokyo / osaka）。読むのはログインした人だけ、書くのは下の関数だけ
 --   - fsm_close_day / fsm_reopen_day: 確定・取り消し（予定管理者と開発者だけ）
---   - schedules のトリガー fsm_guard_day_close: 確定した日・拠点の予定を、管理者以外が変えようとしたら断る。
+--   - schedules のトリガー fsm_guard_day_close: 確定した日・拠点の予定を、画面・アプリから変えようとしたら断る（管理者も。直すときは確定を取り消してから）。
 --       中身が変わらない書き直し（更新者・更新時刻だけ）は通す。シートの取り込みは、確定した日にシートの中身が変わったときだけ断られる
 --       （fsm_sync_runs にエラーとして残る）。FE の fe_record_event（到着・作業完了）も、予定を書くところで断られて記録ごと戻る。
---   - 管理者かどうか: ログインのメールが開発者の 3 人（画面の App.tsx と同じ）か、staff.role が manager / developer / admin。
---       SQL Editor・service_role・pg_cron（JWT の role が anon / authenticated 以外、または JWT が無い）は通す
+--   - 管理者かどうか（確定・取り消しに使う）: ログインのメールが開発者の 3 人（画面の App.tsx と同じ）か、staff.role が manager / developer / admin。
+--   - トリガーで通すのは SQL Editor・service_role・pg_cron（JWT の role が anon / authenticated 以外、または JWT が無い）だけ
 -- 既存の表・関数（schedules・sheet_sync・fe_events・admin_check）は変えない。
 
 create table if not exists public.fsm_day_closes (
@@ -85,7 +86,30 @@ begin
 end;
 $$;
 
--- 確定した日・拠点の予定を、管理者以外が変えようとしたら断る
+-- 呼び出し元が画面・アプリ（JWT の role が anon / authenticated、または JWT が読めない）か。
+-- SQL Editor・service_role・pg_cron は false（確定した日でも直せる。手作業の直しの逃げ道）
+create or replace function public.fsm_is_app_caller()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_raw text := nullif(current_setting('request.jwt.claims', true), '');
+  v_role text;
+begin
+  if v_raw is null then return false; end if;
+  begin
+    v_role := coalesce(v_raw::jsonb ->> 'role', '');
+  exception when others then
+    return true;
+  end;
+  return v_role in ('anon', 'authenticated');
+end;
+$$;
+
+-- 確定した日・拠点の予定を、画面・アプリから変えようとしたら断る（管理者も。直すときは確定を取り消してから）
 create or replace function public.fsm_guard_day_close()
 returns trigger
 language plpgsql
@@ -112,9 +136,9 @@ begin
      or (v_new is not null and c.work_date = v_new ->> 'date' and c.branch = public.fsm_schedule_branch(v_new))
   limit 1;
 
-  if v_date is not null and not public.fsm_is_schedule_admin() then
-    raise exception 'この日（%）の予定は管理者が「予定完了確定」したので、変更できません。', v_date
-      using errcode = 'P0001', hint = '直したいときは予定管理者に連絡してください。';
+  if v_date is not null and public.fsm_is_app_caller() then
+    raise exception 'この日（%）の予定は「予定完了確定」しているので、変更できません。', v_date
+      using errcode = 'P0001', hint = '直すときは、予定管理者が確定を取り消してから直してください。';
   end if;
 
   if tg_op = 'DELETE' then return old; end if;
@@ -179,6 +203,7 @@ end;
 $$;
 
 revoke all on function public.fsm_is_schedule_admin() from public, anon;
+revoke all on function public.fsm_is_app_caller() from public, anon, authenticated;
 revoke all on function public.fsm_close_day(text, text) from public, anon;
 revoke all on function public.fsm_reopen_day(text, text) from public, anon;
 grant execute on function public.fsm_is_schedule_admin() to authenticated;

@@ -1,4 +1,4 @@
-// 予定完了確定（管理者がその日・その拠点の予定を確定すると、管理者以外はその日の予定を変更できなくなる）
+// 予定完了確定（管理者がその日・その拠点の予定を確定すると、確定を取り消すまで誰もその日の予定を変更できなくなる。管理者も同じ）
 // DB: sql/day_close.sql（表 fsm_day_closes・関数 fsm_close_day / fsm_reopen_day・schedules のトリガー）
 // 表がまだ無い（SQL を流す前）ときは unavailable を返し、画面は確定のボタンを出さない。
 import { supabase } from '../supabaseClient';
@@ -14,6 +14,9 @@ export interface DayClose {
 
 export const DAY_CLOSED_MESSAGE =
   'この日の予定は管理者が「予定完了確定」したので、変更できません。直したいときは予定管理者に連絡してください。';
+/** 予定管理者向け: 管理者も、確定を取り消してからでないと変えられない */
+export const DAY_CLOSED_MESSAGE_ADMIN =
+  'この日の予定は「予定完了確定」しているので、変更できません。直すときは、表の右上の「完了確定」の札の鍵のボタンで確定を取り消してから直してください。';
 
 const SANDBOX_KEY = 'field_app_sandbox_day_closes';
 const readSandbox = (): DayClose[] => {

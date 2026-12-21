@@ -40,7 +40,7 @@ import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
 } from '../utils/cellEdits';
-import { dayCloseHm, type DayClose } from '../utils/dayClose';
+import { dayCloseHm, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from '../utils/dayClose';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -627,7 +627,7 @@ export const GridView: React.FC<GridViewProps> = ({
       title: `${Number(selectedDate.slice(5, 7))}月${Number(selectedDate.slice(8, 10))}日の予定を完了確定しますか？`,
       body: (
         <div className="day-close-confirm">
-          <p>確定すると、管理者以外はこの日の予定を変更できなくなります（結果・時刻・内容の変更、追加・削除、FE画面の到着・作業完了、シートからの取り込み）。管理者はこのあとも直せます。</p>
+          <p>確定すると、この日の予定は誰も変更できなくなります（結果・時刻・内容の変更、管理者確認、追加・削除、FE画面の到着・作業完了、シートからの取り込み）。管理者も、直すときは確定を取り消してから直します。</p>
           {(notFinished > 0 || notChecked > 0) && (
             <ul>
               {notFinished > 0 && <li>まだ終わっていない予定が <strong>{notFinished}</strong> 件あります（本日の残件数）。</li>}
@@ -658,7 +658,10 @@ export const GridView: React.FC<GridViewProps> = ({
   // そのセルを出るとき（ほかのセルや画面を押す・矢印キー・Enter）に確認のポップを出して「更新する」で保存する。Esc で取り消し。
   // セルの中での書き換え（ダブルクリック・F2）は、書き終えてセルを出るとき（Enter・Tab・外を押す）に確認のポップを出す。
   // 保存したセルの変更は履歴に積み、Ctrl+Z／Ctrl+Y（表の上のボタン）で戻す・進む。保存は今までどおり onSave
-  const canEditCells = canManageSchedules(currentUserRole);
+  // 完了確定した日は、管理者もセルを直せない（確定を取り消してから直す。2026-12-21 上田さん）
+  const dayLocked = !!dayClose;
+  const canEditCells = canManageSchedules(currentUserRole) && !dayLocked;
+  const warnDayLocked = () => alert(DAY_CLOSED_MESSAGE_ADMIN);
   const [draft, setDraftState] = useState<CellChange[]>([]);
   const draftRef = useRef<CellChange[]>([]);
   const setDraft = (next: CellChange[]) => { draftRef.current = next; setDraftState(next); };
@@ -834,6 +837,11 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 書き換えを始めたら true（行のダブルクリックで編集画面を開かないように）
   const startInlineEdit = (rowIndex: number, col: number): boolean => {
+    // 完了確定した日に管理者が書き換えようとしたら知らせる（true を返して、編集画面も開かない）
+    if (dayLocked && canManageSchedules(currentUserRole) && viewMode === 'table') {
+      const f = GRID_COLUMNS[col];
+      if (f && isInlineEditableField(f)) { warnDayLocked(); return true; }
+    }
     if (!canEditCells || viewMode !== 'table' || committingRef.current) return false;
     const field = GRID_COLUMNS[col];
     if (!field || !isInlineEditableField(field)) return false;
@@ -1360,6 +1368,11 @@ export const GridView: React.FC<GridViewProps> = ({
       }
       const text = e.clipboardData?.getData('text/plain');
       if (!text || text.trim() === '' || !selectionRangeRef.current) return;
+      if (dayLocked && canManageSchedules(currentUserRole) && viewMode === 'table') {
+        e.preventDefault();
+        warnDayLocked();
+        return;
+      }
       if (!canEditCells || viewMode !== 'table') return;
 
       e.preventDefault();
@@ -1519,7 +1532,7 @@ export const GridView: React.FC<GridViewProps> = ({
               <div
                 className="day-close-chip"
                 role="status"
-                title={`${dayClose.closed_by ?? '管理者'} が ${dayCloseHm(dayClose)} に予定完了確定。管理者以外はこの日の予定を変更できません`}
+                title={`${dayClose.closed_by ?? '管理者'} が ${dayCloseHm(dayClose)} に予定完了確定。確定を取り消すまで、この日の予定は誰も変更できません（管理者も同じ）`}
               >
                 <Lock size={16} />
                 <span className="day-close-label">完了確定</span>
@@ -1545,7 +1558,7 @@ export const GridView: React.FC<GridViewProps> = ({
                   className="day-close-btn"
                   onClick={() => void handleCloseDay()}
                   disabled={dayCloseBusy}
-                  title="この日の予定を完了確定する（管理者以外は、この日の予定を変更できなくなる）"
+                  title="この日の予定を完了確定する（確定を取り消すまで、この日の予定は誰も変更できなくなる）"
                 >
                   <Lock size={16} />
                   完了確定
@@ -2265,6 +2278,8 @@ export const GridView: React.FC<GridViewProps> = ({
                           className={`btn-result btn-result-${resultTone(shownResult)}${unchecked ? ' is-unchecked' : ''}${liveStage ? ` is-${liveStage}` : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
+                            // 完了確定した日は、結果のメニューを開かずに知らせる（確定を取り消してから直す）
+                            if (dayLocked && !isLrt) { warnDayLocked(); return; }
                             const r = e.currentTarget.getBoundingClientRect();
                             setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
                           }}
