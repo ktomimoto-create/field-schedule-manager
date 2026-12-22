@@ -52,6 +52,7 @@ import { OnlinePeople } from './components/shared/OnlinePeople';
 import { groupOnline, type OnlinePresence } from './utils/onlinePeople';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
+import { classifyGetUserError, useSessionWatch } from './hooks/useSessionWatch';
 import './styles/timeline.css';
 
 
@@ -66,6 +67,8 @@ type MonthViewKey = 'calendar' | 'heatmap' | 'card' | 'table' | 'closes';
 
 // 予定完了確定で止めたときの知らせを続けて出さないための時刻（画面の描き直しと関係ないのでモジュールに置く）
 const dayCloseDeny = { lastAt: 0 };
+// デモのログイン（Supabase のセッションを持たない）
+const DEMO_USER_IDS = new Set(['demo-user-id', 'demo-admin-id', 'demo-manager-id', 'demo-osaka-id']);
 
 const readStored = <K extends string>(key: string, allowed: readonly K[], fallback: K): K => {
   try {
@@ -315,6 +318,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const [showUserMenu, setShowUserMenu] = useState(false);
   // 2 時間操作が無くてログアウトしたとき、ログイン画面でそう知らせる
   const [idleLoggedOut, setIdleLoggedOut] = useState(false);
+  // サーバー側でログインのセッションが消えていて（ほかの端末でのログアウトなど）ログイン前に戻したとき、そう知らせる
+  const [sessionGone, setSessionGone] = useState(false);
   // アカウントのメニューは、外を押すか Esc で閉じる
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const lastViewerDenyRef = useRef(0);
@@ -689,6 +694,25 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     setIdleLoggedOut(true);
     void handleLogout();
   });
+
+  // サーバー側のセッションが消えていたら、ログインしたままに見せず、ログイン前の画面に戻す。
+  // getUser() が session_not_found を受けると、supabase-js が手元のセッションを消して SIGNED_OUT を出す
+  // （onAuthStateChange で user が null になる）。デモのログインは Supabase のセッションを持たないので確かめない
+  const isRealLogin = !!user && !DEMO_USER_IDS.has(user.id);
+  const verifySession = useCallback(async () => {
+    const { error } = await supabase.auth.getUser();
+    return classifyGetUserError(error);
+  }, []);
+  const onSessionGone = useCallback(() => {
+    setIdleLoggedOut(false);
+    setSessionGone(true);
+    setShowUserMenu(false);
+    setUser(null);
+  }, []);
+  useSessionWatch(isRealLogin, verifySession, onSessionGone);
+  useEffect(() => {
+    if (user) setSessionGone(false);
+  }, [user]);
 
   // 監査ログ保存ヘルパー
   const saveAuditLog = async (scheduleId: number | null, action: string, propertyName: string, details: string) => {
@@ -2043,6 +2067,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             <p className="login-brand-sub">現地対応予定・行動管理システム</p>
             {idleLoggedOut && (
               <p className="login-idle-note" role="status">2 時間操作が無かったため、ログアウトしました</p>
+            )}
+            {sessionGone && !idleLoggedOut && (
+              <p className="login-idle-note" role="status">ログインが切れました（ほかの端末でログアウトしたときなど）。もう一度ログインしてください</p>
             )}
             <p className="login-subtitle">続行するにはサインインしてください</p>
             
