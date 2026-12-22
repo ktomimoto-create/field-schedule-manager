@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22za',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '行動予定の表',
+        items: [
+          '委託の「ALSOK大阪」「sok福岡」など、名簿に無い名前の予定も、同じ名前ごとに 1 か所にまとめて並べるようにしました。',
+          '並びを FTS → 未定 → 委託 → キャンセルの順にしました（社員番号順・コース順のどちらでも）。',
+          'キャンセルの予定の区分は空で出すようにしました（今までは「未定」と出していました）。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22z',
     date: '2026-12-22',
     sections: [
