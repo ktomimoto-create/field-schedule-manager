@@ -41,6 +41,9 @@ import { NotificationToast } from './components/shared/NotificationToast';
 import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
 import { DayCloseMonth } from './components/month/DayCloseMonth';
+import { DayCloseReminderBar } from './components/shared/DayCloseReminderBar';
+import { useDayCloseOverdue } from './hooks/useDayCloseOverdue';
+import type { ProgressNotice } from './utils/timeline/notification';
 import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
@@ -1407,6 +1410,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       : undefined;
     return user.user_metadata?.avatar_url || user.user_metadata?.picture || fromProfile || staff.find(s => s.id === currentStaffId)?.avatar_url || undefined;
   })();
+  // 予定完了確定の押し忘れ（翌営業日 10:00 を過ぎても確定していない日・今の拠点）。表の上の帯と通知に使う（2026-12-22）
+  const dayCloseOverdue = useDayCloseOverdue(dayCloseUnavailable ? null : dayCloses, displaySchedules, currentBranch);
+  // 完了確定していない日の表へ（確定のボタンは表の右上）
+  const openDayToClose = (date: string, branch: Branch) => {
+    setViewDate(date);
+    if (branch !== currentBranch) handleSwitchBranch(branch);
+    setDayView('table');
+    setActiveTab('action');
+  };
   const notifications = useRealtimeNotifications({
     enabled: Boolean(user) && !isSandboxMode && canManageSchedules(currentUserRole),
     branch: currentBranch,
@@ -1414,6 +1426,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     staff,
     selfName: selfEditorName,
     onOpenNotice: id => handleOpenNotice(id),
+    dayCloseOverdue,
+    onOpenDay: (date, branch) => openDayToClose(date, branch),
   });
   // 予定完了確定・取り消し（今見ている拠点のその日）。確かめのポップは表の側で出す
   const handleCloseDay = async (date: string) => {
@@ -1437,7 +1451,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 通知を押したら、編集画面ではなく、行動予定の「表」でその予定の「結果」のセルに選択を合わせる（2026-12-18 上田さん）。
   // そのまま結果を押す・管理者確認ができるように。日付はその予定の日に移す
   const [focusRequest, setFocusRequest] = useState<{ id: number; seq: number } | null>(null);
-  const handleOpenNotice = (scheduleId: number) => {
+  const handleOpenNotice = (scheduleId: number, notice?: ProgressNotice) => {
+    if (notice?.kind === 'dayclose') {
+      if (notice.date) openDayToClose(notice.date, notice.branch ?? currentBranch);
+      return;
+    }
     const target = schedules.find(s => Number(s.id) === scheduleId);
     if (!target) return;
     if (isModalOpen) {
@@ -1908,7 +1926,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     { key: 'heatmap', icon: <Grid3x3 size={16} />, label: 'ヒートマップ', title: '人ごとの混み具合を見る' },
     { key: 'card', icon: <Calendar size={16} />, label: '月のマス目', title: '1 か月のマス目と、選んだ日の詳細' },
     { key: 'table', icon: <Table2 size={16} />, label: '表', title: '表で見る・編集する' },
-    { key: 'closes', icon: <Lock size={16} />, label: '完了確定', title: '日ごと・拠点ごとに、予定完了確定したかを見る' },
+    { key: 'closes', icon: <Lock size={16} />, label: '完了確定', title: '日ごと・拠点ごとに、予定完了確定したかを見る', badge: canManageDay ? dayCloseOverdue.length : undefined },
   ];
 
   // 携帯幅のヘッダーで「⋯」に入れる操作（PC 幅ではヘッダーに並ぶボタンと同じもの）
@@ -2455,6 +2473,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     />
                     <OnlinePeople groups={onlineGroups} branch={currentBranch} />
                   </div>
+                )}
+                {activeTab === 'action' && canManageDay && (
+                  <DayCloseReminderBar
+                    days={dayCloseOverdue}
+                    onJump={openDayToClose}
+                    onOpenList={() => {
+                      setMonthView('closes');
+                      setActiveTab('month');
+                    }}
+                  />
                 )}
                 {activeTab === 'month' && canViewAll && (
                   <ViewTabs

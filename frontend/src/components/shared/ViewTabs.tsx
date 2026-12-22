@@ -7,6 +7,8 @@ export interface ViewTabItem<K extends string> {
   label: string;
   /** マウスを乗せたときの説明（何が見えるか） */
   title: string;
+  /** タブの右上に出す件数（0 や未指定なら出さない）。例: 完了確定していない日の数 */
+  badge?: number;
 }
 
 interface Props<K extends string> {
@@ -35,6 +37,7 @@ export function ViewTabs<K extends string>({ items, value, onChange, ariaLabel, 
         >
           {item.icon}
           {!iconOnly && <span>{item.label}</span>}
+          {item.badge ? <span className="view-tab-badge" aria-label={`${item.badge} 件`}>{item.badge > 99 ? '99+' : item.badge}</span> : null}
         </button>
       ))}
     </div>
