@@ -8,8 +8,10 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 const SYNC = readFileSync(new URL('../../../sql/sche_role_sync.sql', import.meta.url), 'utf8')
   .replace(/^create extension if not exists pg_net;\s*$/m, '')
 const SQL = readFileSync(new URL('../../../sql/last_login.sql', import.meta.url), 'utf8')
+// 本番に入っている 2026-12-18 版（返す列が email・last_sign_in_at の 2 つ）。流し直しで壊れないかを試すためだけに使う
+const OLD_SQL = readFileSync(new URL('./fixtures/last_login_2026-12-18.sql', import.meta.url), 'utf8')
 
-async function db() {
+async function baseDb() {
   const d = new PGlite({ extensions: { pgcrypto } })
   await d.exec(`
     create role anon;
@@ -23,27 +25,83 @@ async function db() {
     create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql as $$ select 1::bigint $$;
     create schema auth;
     create table auth.users (id uuid primary key default gen_random_uuid(), email text, last_sign_in_at timestamptz);
-    insert into auth.users (email, last_sign_in_at) values
-      ('K_Ueda@fts.co.jp', '2026-12-18 07:05:00+00'),
-      ('s_kawakami@fts.co.jp', '2026-12-17 23:30:00+00'),
-      ('never@fts.co.jp', null),
-      (null, '2026-12-01 00:00:00+00');
+    -- Supabase の auth.sessions のうち使う列だけ（refreshed_at はタイムゾーンなしの UTC）
+    create table auth.sessions (
+      id uuid primary key default gen_random_uuid(),
+      user_id uuid not null references auth.users (id) on delete cascade,
+      created_at timestamptz, updated_at timestamptz, refreshed_at timestamp
+    );
+    insert into auth.users (id, email, last_sign_in_at) values
+      ('00000000-0000-0000-0000-000000000001', 'K_Ueda@fts.co.jp', '2026-12-18 07:05:00+00'),
+      ('00000000-0000-0000-0000-000000000002', 's_kawakami@fts.co.jp', '2026-12-17 23:30:00+00'),
+      ('00000000-0000-0000-0000-000000000003', 'never@fts.co.jp', null),
+      ('00000000-0000-0000-0000-000000000004', null, '2026-12-01 00:00:00+00'),
+      ('00000000-0000-0000-0000-000000000005', 't_nouyama@fts.co.jp', '2026-12-18 01:29:00+00');
+    -- 農山さん: 12/18 にサインインしたあと、開いたまま 12/22 までトークンを更新している
+    insert into auth.sessions (user_id, created_at, updated_at, refreshed_at) values
+      ('00000000-0000-0000-0000-000000000005', '2026-12-18 01:29:00+00', '2026-12-22 00:10:00+00', '2026-12-22 01:40:00');
   `)
+  return d
+}
+
+/** 2026-12-18 版（last_sign_in_at だけ）を流してから、今の版を流し直した DB（本番と同じ順番） */
+async function db() {
+  const d = await baseDb()
   await d.exec(SYNC)
+  await d.exec(OLD_SQL)
   await d.exec(SQL)
   await d.exec(SQL) // 2 回流しても壊れない
   return d
 }
 const actAs = (d, claims) => d.query(`select set_config('request.jwt.claims', $1, false)`, [claims ? JSON.stringify(claims) : ''])
-const rows = async (d) => (await d.query(`select email, last_sign_in_at from public.fsm_staff_last_logins() order by email`)).rows
+const rows = async (d) => (await d.query(`select email, last_sign_in_at, last_seen_at from public.fsm_staff_last_logins() order by email`)).rows
+const iso = (v) => (v == null ? null : new Date(v).toISOString())
+const touch = (d) => d.query(`select public.fsm_touch_last_seen()`)
 
 test('開発者のログインなら、メールと最終ログインを返す（メールは小文字、メールの無い行は出さない）', async () => {
   const d = await db()
   await actAs(d, { role: 'authenticated', email: 'k_ueda@fts.co.jp' })
   const r = await rows(d)
-  assert.deepEqual(r.map(x => x.email), ['k_ueda@fts.co.jp', 'never@fts.co.jp', 's_kawakami@fts.co.jp'])
-  assert.equal(new Date(r[0].last_sign_in_at).toISOString(), '2026-12-18T07:05:00.000Z')
+  assert.deepEqual(r.map(x => x.email), ['k_ueda@fts.co.jp', 'never@fts.co.jp', 's_kawakami@fts.co.jp', 't_nouyama@fts.co.jp'])
+  assert.equal(iso(r[0].last_sign_in_at), '2026-12-18T07:05:00.000Z')
   assert.equal(r[1].last_sign_in_at, null)
+  assert.equal(r[1].last_seen_at, null)
+})
+
+test('最後に開いていた時刻: 記録が無ければサインインの時刻、トークンを更新していればその新しい方', async () => {
+  const d = await db()
+  await actAs(d, { role: 'authenticated', email: 'k_ueda@fts.co.jp' })
+  const r = await rows(d)
+  assert.equal(iso(r[0].last_seen_at), '2026-12-18T07:05:00.000Z')
+  // 農山さん: サインインは 12/18 のままでも、12/22 10:40（日本時間）にトークンを更新している
+  assert.equal(iso(r[3].last_sign_in_at), '2026-12-18T01:29:00.000Z')
+  assert.equal(iso(r[3].last_seen_at), '2026-12-22T01:40:00.000Z')
+})
+
+test('fsm_touch_last_seen は呼んだ人の行だけを今の時刻にし、それが最後に開いていた時刻になる', async () => {
+  const d = await db()
+  await actAs(d, { role: 'authenticated', sub: '00000000-0000-0000-0000-000000000002', email: 's_kawakami@fts.co.jp' })
+  await touch(d)
+  await touch(d) // 2 回呼んでも 1 行
+  const seen = (await d.query(`select user_id::text, last_seen_at from public.fsm_last_seen`)).rows
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].user_id, '00000000-0000-0000-0000-000000000002')
+  await actAs(d, { role: 'authenticated', email: 'k_ueda@fts.co.jp' })
+  const r = await rows(d)
+  // 12/17 のサインインより新しく、呼んだ時刻（今から 1 分以内）になる
+  assert.equal(iso(r[2].last_seen_at), iso(seen[0].last_seen_at))
+  assert.ok(Date.now() - new Date(r[2].last_seen_at).getTime() < 60_000)
+})
+
+test('fsm_touch_last_seen はログインしていない・名簿に無い sub では何もしない', async () => {
+  const d = await db()
+  await actAs(d, { role: 'anon' })
+  await touch(d)
+  await actAs(d, { role: 'authenticated', sub: '99999999-0000-0000-0000-000000000000' })
+  await touch(d)
+  await actAs(d, null)
+  await touch(d)
+  assert.equal((await d.query(`select count(*)::int as n from public.fsm_last_seen`)).rows[0].n, 0)
 })
 
 test('開発者でないログイン（予定管理者・現地対応者）は止める', async () => {
@@ -63,7 +121,7 @@ test('anon とメールの無いログインは止める', async () => {
 test('SQL Editor（JWT なし）からは読める', async () => {
   const d = await db()
   await actAs(d, null)
-  assert.equal((await rows(d)).length, 3)
+  assert.equal((await rows(d)).length, 4)
 })
 
 test('anon には実行権限を渡さず、authenticated にだけ渡す', async () => {
@@ -72,4 +130,17 @@ test('anon には実行権限を渡さず、authenticated にだけ渡す', asyn
     `select has_function_privilege($1, 'public.fsm_staff_last_logins()', 'execute') as ok`, [role])).rows[0].ok
   assert.equal(await priv('anon'), false)
   assert.equal(await priv('authenticated'), true)
+  const touchPriv = async (role) => (await d.query(
+    `select has_function_privilege($1, 'public.fsm_touch_last_seen()', 'execute') as ok`, [role])).rows[0].ok
+  assert.equal(await touchPriv('anon'), false)
+  assert.equal(await touchPriv('authenticated'), true)
+})
+
+test('fsm_last_seen は画面のロールから直接読み書きできない', async () => {
+  const d = await db()
+  const tablePriv = async (role, p) => (await d.query(
+    `select has_table_privilege($1, 'public.fsm_last_seen', $2) as ok`, [role, p])).rows[0].ok
+  for (const role of ['anon', 'authenticated']) {
+    for (const p of ['select', 'insert', 'update', 'delete']) assert.equal(await tablePriv(role, p), false, `${role} ${p}`)
+  }
 })
