@@ -2572,3 +2572,15 @@
 .day-calendar-table tr.person-block-end > td {
   border-bottom: 2px solid #94a3b8;
 }
+
+/* ===== 月間予定表のカード（行動予定表のカード一覧と同じレーン。2026-12-22）===== */
+/* 同じ週のいちばん長い日に合わせて伸ばさず、中身の高さにする */
+.day-column-block.month-lane-day {
+  align-self: flex-start;
+}
+.month-lane-head.matrix-day-header-super {
+  display: block;
+}
+.month-lane-free.matrix-freespace-header {
+  display: block;
+}

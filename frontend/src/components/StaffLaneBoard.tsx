@@ -61,7 +61,7 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
       <div className="lane-card-top">
         <span className={`lane-no p-${progress}${stage ? ` s-${stage}` : ''}${s.result === 'NG' ? ' is-ng' : ''}`} title={s.result === 'NG' ? 'NG' : stage ? STAGE_TEXT[stage] : PROGRESS_LABEL[progress]}>{noLabel ?? no}</span>
         <span className="lane-unit">{s.unit_number || ''}</span>
-        {time === '必ず' ? <span className="lane-must">必ず</span> : (time || timeOverride) ? <span className={`lane-time${time ? ' is-set' : ''}`}>{time || timeOverride}</span> : null}
+        {time === '必ず' ? <span className="lane-must">必ず</span> : (time || timeOverride) ? <span className={`lane-time${time ? ' is-set' : ''}`} title={time || timeOverride || undefined}>{time || timeOverride}</span> : null}
         {lock && <Lock size={12} className="lane-lock" />}
       </div>
       <div className="lane-property-row">
@@ -111,6 +111,8 @@ interface Props {
   loadStatusHistory?: (s: Schedule) => Promise<StatusHistoryItem[]>;
   /** その人の予定を追加する（人の名前の横の ＋。予定管理者だけ） */
   onAddForStaff?: (staffName: string, targetTime?: string) => void;
+  /** エリアの読み方を外から渡す（月間予定表のように日の数だけ並べるとき、物件の住所の読み込みを 1 回にまとめる） */
+  placeOf?: (s: Schedule) => PlaceLabel;
 }
 
 interface Lane {
@@ -122,11 +124,13 @@ interface Lane {
 }
 
 const NO_EVENTS: FeEvent[] = [];
+const NO_SCHEDULES: Schedule[] = [];
 
-export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory, onAddForStaff }) => {
+export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onReorder, feEvents = NO_EVENTS, onSetProgress, loadStatusHistory, onAddForStaff, placeOf: placeOfProp }) => {
   const [drag, setDrag] = useState<{ lane: string; id: number | string } | null>(null);
   const [overId, setOverId] = useState<number | string | null>(null);
-  const placeOf = usePlaceLabel(schedules);
+  const ownPlaceOf = usePlaceLabel(placeOfProp ? NO_SCHEDULES : schedules);
+  const placeOf = placeOfProp ?? ownPlaceOf;
   // 右クリックで開く対応状況のメニュー
   const [menu, setMenu] = useState<{ s: Schedule; x: number; y: number } | null>(null);
   const menuId = menu?.s.id;
