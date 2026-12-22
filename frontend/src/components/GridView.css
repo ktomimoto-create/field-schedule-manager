@@ -1693,7 +1693,8 @@ tr:hover .cell-edit-modal-btn {
   left: 0;
   z-index: 30;
   box-sizing: border-box;
-  max-width: 520px;
+  /* 幅はセルと同じ（GridView の startInlineEdit が渡す）。上限 520px があると、広い画面で作業内容の列（約 585px）より狭くなり、
+     編集枠と選択の外枠の大きさがそろわなかった（2026-12-21 上田さん）。狭い列（時間など）だけは 160px まで広げる */
   max-height: 240px;
   padding: 6px 8px;
   border: 2px solid #2563eb;
