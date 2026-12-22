@@ -2299,3 +2299,101 @@ tr:hover .cell-edit-modal-btn {
   gap: 4px;
   margin-top: 4px;
 }
+
+/* Excel を期間でまとめて出す窓（2026-12-22 上田さん「Excelダウンロードって、期間指定で一括で取れるようになりません？」） */
+.excel-range-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.btn-action-excel.is-open {
+  background: rgba(22, 163, 74, 0.08) !important;
+  color: #16a34a !important;
+  border-color: rgba(22, 163, 74, 0.4) !important;
+}
+.excel-range-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 300;
+  box-sizing: border-box;
+  width: 340px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+.excel-range-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.excel-range-chip {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.excel-range-chip:hover { filter: brightness(1.12); border-color: rgba(22, 163, 74, 0.4); }
+.excel-range-chip.is-on {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.5);
+  color: #16a34a;
+  font-weight: 700;
+}
+.excel-range-dates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.excel-range-tilde { color: var(--text-secondary); }
+.excel-range-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.excel-range-count {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+.excel-range-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 700;
+  margin: 0 2px;
+}
+/* 出すボタンはゴースト（透明＋アクセント色の文字＋淡い枠） */
+.excel-range-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid rgba(22, 163, 74, 0.45);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #16a34a;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.excel-range-go:hover:not(:disabled) { background: rgba(22, 163, 74, 0.08); filter: brightness(1.12); }
+.excel-range-go:active:not(:disabled) { transform: translateY(1px); }
+.excel-range-go:disabled { opacity: 0.45; cursor: default; }

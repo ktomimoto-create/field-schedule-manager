@@ -1,0 +1,96 @@
+import React from 'react';
+import type { Staff } from '../../types';
+import { getFullName, getShortName } from '../../types';
+import { boxText } from '../../utils/addedSchedule';
+import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
+import { placeToneTitle } from '../../utils/placeTone';
+import { workTypeKey } from '../../utils/scheduleDisplay';
+import type { PlaceLabel } from '../../utils/usePlaceLabel';
+
+// 表の 1 行のセルの中身（行動予定表と月間予定表で同じ見た目にするための共通の部品。2026-12-22 上田さん
+// 「月間予定表は行動予定表をベースにしたい」）。見た目の CSS は GridView.css（.grid-chip・.name-badge など）。
+
+/** タイプのバッジ。空なら何も出さない */
+export const TypeChip: React.FC<{ type: string | null | undefined }> = ({ type }) => {
+  const t = (type || '').trim();
+  return t ? <span className="grid-chip" title={`タイプ: ${type}`}>{type}</span> : null;
+};
+
+/** BOX のバッジ（「追加」の印の BOX は出さない。追加は物件名の横の AddedBadge で出す） */
+export const BoxChip: React.FC<{ box: string | null | undefined }> = ({ box }) => {
+  const t = boxText(box);
+  return t ? <span className="grid-chip is-box" title={`BOX: ${t}`}>{t}</span> : null;
+};
+
+/** 種別のバッジ（障害＝橙・2 次＝紫などの色分け） */
+export const WorkTypeChip: React.FC<{ workType: string | null | undefined }> = ({ workType }) => {
+  const t = (workType || '').trim();
+  return t ? (
+    <span className={`grid-chip wt-chip wt-${workTypeKey(workType)}`} title={`種別: ${workType}`}>{workType}</span>
+  ) : null;
+};
+
+/** エリアのバッジ（県ごとの色の丸・枠・薄い地。カードと同じ色） */
+export const PlaceChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
+  place ? (
+    <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+      <span className="grid-place-dot" aria-hidden="true" />
+      <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
+    </span>
+  ) : null;
+
+/**
+ * 人の札（顔写真と名前を 1 つのバッジに。写真が無ければ頭文字）。
+ * fitReservePx を渡すと、列に入らない長い名前の文字を小さくする（親に container-type: inline-size が要る。
+ * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）。
+ * full を付けると姓名で出す（行動予定表の対応者。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」）。
+ * 姓名は 11px より小さくせず、入らなければ姓と名で 2 行にする（.name-badge-text の word-break: keep-all）
+ */
+export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean }> = ({ name, member, fitReservePx, full }) => {
+  const shortName = getShortName(name);
+  const label = full ? getFullName(name) : shortName;
+  const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...label].length}))`;
+  const style = fitReservePx === undefined
+    ? undefined
+    : { fontSize: full ? `max(11px, ${fit})` : fit };
+  return (
+    <span className="name-badge" style={style}>
+      {member?.avatar_url ? (
+        <img className="name-badge-face" src={member.avatar_url} alt="" />
+      ) : (
+        <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
+      )}
+      <span className="name-badge-text">{label}</span>
+    </span>
+  );
+};
+
+// リンクを押したときに、セルの選択・編集（mousedown・ダブルクリック）を始めない
+const stopCellEvents = {
+  onMouseDown: (e: React.MouseEvent) => e.stopPropagation(),
+  onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+};
+
+/** 依頼番号。押すと FC の依頼の画面を別のタブで開く（社内ネットのみ）。開けない番号は文字だけ */
+export const FcRequestNumber: React.FC<{ requestNumber: string | null | undefined; unitNumber?: string | null }> = ({ requestNumber, unitNumber }) => {
+  const url = fcRequestUrl(requestNumber, unitNumber);
+  return url ? (
+    <a className="fc-request-link" href={url} target="_blank" rel="noopener noreferrer" title="FC でこの依頼を開く（社内ネットのみ）" {...stopCellEvents}>
+      {requestNumber}
+    </a>
+  ) : (
+    <>{requestNumber}</>
+  );
+};
+
+/** 物件名。号機があれば押すと FC の物件情報を開く（社内ネットのみ）。LRT の予定はリンクにしない */
+export const FcPropertyName: React.FC<{ propertyName: string | null | undefined; unitNumber?: string | null; isLrt?: boolean }> = ({ propertyName, unitNumber, isLrt }) => {
+  const url = !isLrt ? fcPropertyUrl(unitNumber) : null;
+  return url && propertyName ? (
+    <a className="fc-property-link" href={url} target="_blank" rel="noopener noreferrer" title={`FC でこの物件（号機 ${unitNumber}）を開く（社内ネットのみ）`} {...stopCellEvents}>
+      {propertyName}
+    </a>
+  ) : (
+    <>{propertyName}</>
+  );
+};
