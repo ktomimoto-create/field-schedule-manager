@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Staff } from '../../types';
-import { getShortName } from '../../types';
+import { getFullName, getShortName } from '../../types';
 import { boxText } from '../../utils/addedSchedule';
 import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
 import { placeToneTitle } from '../../utils/placeTone';
@@ -42,13 +42,17 @@ export const PlaceChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
 /**
  * 人の札（顔写真と名前を 1 つのバッジに。写真が無ければ頭文字）。
  * fitReservePx を渡すと、列に入らない長い名前の文字を小さくする（親に container-type: inline-size が要る。
- * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）
+ * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）。
+ * full を付けると姓名で出す（行動予定表の対応者。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」）。
+ * 姓名は 11px より小さくせず、入らなければ姓と名で 2 行にする（.name-badge-text の word-break: keep-all）
  */
-export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number }> = ({ name, member, fitReservePx }) => {
+export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean }> = ({ name, member, fitReservePx, full }) => {
   const shortName = getShortName(name);
+  const label = full ? getFullName(name) : shortName;
+  const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...label].length}))`;
   const style = fitReservePx === undefined
     ? undefined
-    : { fontSize: `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...shortName].length}))` };
+    : { fontSize: full ? `max(11px, ${fit})` : fit };
   return (
     <span className="name-badge" style={style}>
       {member?.avatar_url ? (
@@ -56,7 +60,7 @@ export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: 
       ) : (
         <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
       )}
-      <span className="name-badge-text">{shortName}</span>
+      <span className="name-badge-text">{label}</span>
     </span>
   );
 };

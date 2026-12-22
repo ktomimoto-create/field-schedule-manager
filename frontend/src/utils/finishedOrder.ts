@@ -90,3 +90,41 @@ export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'> & 
   }
   return out;
 }
+
+/** 社員番号を並べるための数。数字でない・空なら null */
+const codeRank = (code: string | null | undefined): number | null => {
+  const t = (code || '').trim();
+  return /^\d+$/.test(t) ? Number(t) : null;
+};
+
+/**
+ * 表（行動予定の表）用: 担当者のいる予定を、担当者の社員番号の小さい順に並べ直す（東京も大阪も同じ）。
+ * - 大きな並び（FTS の担当者のいる予定 → FTS の担当者のいない予定 → 委託 → キャンセル）は変えない
+ * - 社員番号の無い人（委託の FR 宮本など）は、社員番号のある人のあとに、渡された順（コース順）のまま
+ * - 同じ社員番号どうし・担当者のいない予定どうしは渡された順のまま
+ * - 2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」
+ *   （それまではコース番号順で、コース番号の無い大阪の人は名簿に登録した順になっていた）
+ */
+export function orderStaffByEmployeeCode<
+  T extends Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null; division?: string | null },
+>(list: T[], codeOf: (staffId: number) => string | null | undefined): T[] {
+  const hasStaff = (s: T) => s.staff_id !== null && s.staff_id !== undefined;
+  const tier = (s: T): number => {
+    if (isCancelledRow(s)) return 3;
+    if ((s.division || '').trim() === '委託') return 2;
+    return hasStaff(s) ? 0 : 1;
+  };
+  const code = (s: T): number | null => (hasStaff(s) ? codeRank(codeOf(Number(s.staff_id))) : null);
+  return list
+    .map((s, i) => ({ s, i, t: tier(s), c: code(s) }))
+    .sort((a, b) => {
+      if (a.t !== b.t) return a.t - b.t;
+      if (a.t !== 3) {
+        if (a.c !== null && b.c !== null && a.c !== b.c) return a.c - b.c;
+        if (a.c !== null && b.c === null) return -1;
+        if (a.c === null && b.c !== null) return 1;
+      }
+      return a.i - b.i;
+    })
+    .map(x => x.s);
+}

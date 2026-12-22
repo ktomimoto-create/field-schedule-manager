@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gatherByStaff, orderFinishedFirst, orderFinishedFirstByStaff } from './finishedOrder'
+import { gatherByStaff, orderFinishedFirst, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from './finishedOrder'
 import type { ScheduleStatus } from '../types'
 
 const s = (id: string, result: string | null, completed_at: string | null = null) => ({ id, result, completed_at })
@@ -73,5 +73,27 @@ describe('gatherByStaff', () => {
       r('取消', 1, 'cancelled'),
     ])
     expect(out.map(x => x.id)).toEqual(['A1', 'A2', '委託', 'B', '取消'])
+  })
+})
+
+describe('orderStaffByEmployeeCode', () => {
+  const codes: Record<number, string> = { 1: '000828', 2: '000368', 63: '000373', 66: '000789', 55: '000419' }
+  const codeOf = (id: number) => codes[id]
+  const r = (id: string, staff_id: number | null, division = 'FTS', status: ScheduleStatus = 'confirmed') => ({ id, staff_id, division, status })
+  it('担当者のいる予定を社員番号の小さい順に（東京・大阪を問わず）', () => {
+    const out = orderStaffByEmployeeCode([r('平本', 1), r('築地', 2), r('米田', 66), r('有本', 55), r('森', 63)], codeOf)
+    expect(out.map(x => x.id)).toEqual(['築地', '森', '有本', '米田', '平本'])
+  })
+  it('担当者のいない FTS・委託・キャンセルの位置は変えず、社員番号の無い人は番号のある人のあと', () => {
+    const out = orderStaffByEmployeeCode([
+      r('取消', 1, 'FTS', 'cancelled'),
+      r('委託FR', 31, '委託'),
+      r('未定', null),
+      r('番号なし', 27),
+      r('米田', 66),
+      r('委託会社', null, '委託'),
+      r('築地', 2),
+    ], codeOf)
+    expect(out.map(x => x.id)).toEqual(['築地', '米田', '番号なし', '未定', '委託FR', '委託会社', '取消'])
   })
 })
