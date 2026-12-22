@@ -2851,7 +2851,7 @@ export const GridView: React.FC<GridViewProps> = ({
       {resultMenu && (
         <ResultMenu
           at={resultMenu.at}
-          current={resultMenu.schedule.result || ''}
+          current={isCancelledSchedule(resultMenu.schedule) ? 'キャンセル' : (resultMenu.schedule.result || '')}
           onCheck={
             onAdminCheck && needsAdminCheck(resultMenu.schedule, today)
               ? async () => {

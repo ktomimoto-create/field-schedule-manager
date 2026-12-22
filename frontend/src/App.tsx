@@ -33,7 +33,7 @@ import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
-import { markCancelledCoWorkerChildren } from './utils/result';
+import { markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
@@ -737,6 +737,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       const editorName = getEditorName();
 
       const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
+      // キャンセルの予定を未対応に戻したときは、区分を未定にし対応者・同行者・移動・コースを外す（utils/result.ts）
+      const revertFields = revertFromCancelFields(schedules.find(s => String(s.id) === String(scheduleId)), resultValue);
 
       // お試しモード時はローカルのschedules配列のみ更新し、本番DBには書き込まない
       if (isSandboxMode) {
@@ -758,6 +760,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               if (reportNotes !== undefined) u.report_notes = reportNotes || undefined;
               if (statusValue !== undefined) u.status = statusValue as Schedule['status'];
               if (notesValue !== undefined) u.notes = notesValue;
+              if (revertFields) Object.assign(u, revertFields);
               return u;
             }
             return s;
@@ -776,6 +779,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       if (statusValue !== undefined) payload.status = statusValue;
       // キャンセルの事由を足した備考
       if (notesValue !== undefined) payload.notes = notesValue;
+      if (revertFields) Object.assign(payload, revertFields);
 
       const { error: patchError } = await withTimeout(
         supabase.from('schedules').update(payload).eq('id', idVal),

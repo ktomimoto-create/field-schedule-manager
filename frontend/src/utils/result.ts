@@ -51,6 +51,20 @@ export const resultChange = (
   return wasCancelled ? { ...base, status: 'confirmed' } : base
 }
 
+/**
+ * キャンセルの予定を未対応に戻したときに一緒に書く値: 区分を未定にし、対応者・同行者・移動・コースを外す（担当を決め直す前提）。
+ * それ以外の変更では null（区分・対応者は変えない。キャンセルから完了・NG にしたときもそのまま）。
+ * 2026-12-22 上田さん「未対応に戻したときは未定になるよね？」→「区分を未定・対応者を空に」
+ * （それまでは、キャンセルは表で区分・対応者を空に見せるだけで、戻すとキャンセル前の区分・対応者がそのまま出ていた）
+ */
+export const revertFromCancelFields = (
+  s: { status?: string | null; result?: string | null } | undefined,
+  resultValue: string,
+): Pick<Schedule, 'division' | 'staff_id' | 'co_worker' | 'transport' | 'course'> & { staff_name: string } | null => {
+  if (!s || !isCancelledSchedule(s) || resultValue.trim() !== '') return null
+  return { division: '未定', staff_id: null, staff_name: '', co_worker: null, transport: null, course: null }
+}
+
 const PARENT_ID_RE = /\[__parent_id:(\d+)__\]/
 
 /**

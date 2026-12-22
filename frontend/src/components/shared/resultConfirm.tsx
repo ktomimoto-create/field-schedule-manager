@@ -1,4 +1,4 @@
-import { resultLabel } from '../../utils/result'
+import { isCancelledSchedule, resultLabel } from '../../utils/result'
 import type { Schedule } from '../../types'
 import type { ConfirmOptions } from './ConfirmDialog'
 
@@ -11,6 +11,8 @@ export const resultChangeNote = (from: string, to: string): string | null => {
   const f = from.trim()
   const t = to.trim()
   if (t === 'キャンセル') return '予定もキャンセルになり、開始・完了の時刻は消えます。'
+  // キャンセルから未対応に戻すと、区分は未定・対応者は空になる（utils/result.ts の revertFromCancelFields）
+  if (f === 'キャンセル' && t === '') return '予定は確定に戻り、区分は未定に、対応者・同行者は空になります。'
   if (t === '') return '開始・完了の時刻は消えます。'
   if (f === 'キャンセル') return '予定はキャンセルから確定に戻ります。'
   return null
@@ -20,11 +22,12 @@ export const resultChangeNote = (from: string, to: string): string | null => {
  * withNote: 時刻・予定のキャンセルも一緒に変わる画面（表の結果のボタン。utils/result.ts の resultChange）だけ true
  */
 export function resultConfirmOptions(
-  s: Pick<Schedule, 'property_name' | 'staff_name' | 'result'>,
+  s: Pick<Schedule, 'property_name' | 'staff_name' | 'result'> & { status?: string | null },
   to: string,
   withNote = false,
 ): ConfirmOptions {
-  const from = (s.result || '').trim()
+  // 予定だけキャンセル（行動予定表から「キャンセル」で入り、結果は空）の行も、今の結果はキャンセルとして見せる
+  const from = isCancelledSchedule(s) ? 'キャンセル' : (s.result || '').trim()
   const note = withNote ? resultChangeNote(from, to) : null
   const target = [s.property_name, s.staff_name].filter(Boolean).join('（') + (s.property_name && s.staff_name ? '）' : '')
   return {
