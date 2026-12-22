@@ -2566,7 +2566,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 {canViewAll && activeTab === 'map' && (
                   renderMapView()
                 )}
-                {canManageDay && activeTab === 'alcohol' && <AlcoholView isSandbox={isSandboxMode} />}
+                {canManageDay && activeTab === 'alcohol' && <AlcoholView isSandbox={isSandboxMode} staff={staff} />}
                 {activeTab === 'fe' && (
                   renderFeView()
                 )}

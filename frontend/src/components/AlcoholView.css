@@ -427,3 +427,302 @@ button.alc-chip:hover {
 .alc-log {
   color: var(--text-muted);
 }
+
+/* ===== 日・月・年の切り替え（第 2 段）===== */
+.alc-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  margin-right: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+}
+.alc-view-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.alc-view-item:hover {
+  filter: brightness(1.12);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.alc-view-item[aria-pressed='true'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+/* 月・年の見出しの「2026/12」「2026」。日付の欄と同じ幅の考え方で、真ん中にそろえる */
+.alc-period {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 80px;
+  height: 32px;
+  line-height: 1.4;
+}
+
+/* ===== 月・年の表（FE動態の .acm-* を移したもの）===== */
+.alcm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.alcm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.alcm-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.alcm-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+}
+.alcm-scroll {
+  /* 表の幅だけの枠にする（右に空いた枠を残さない）。画面より広い月は枠の中で横に動かす */
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+.alcm-table {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.alcm-table th,
+.alcm-table td {
+  border-bottom: 1px solid var(--border-glass);
+  padding: 0;
+}
+.alcm-table tbody tr:last-child th,
+.alcm-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+/* 氏名の列は横に動かしても残す。透ける色だと下の列が見えるので、透けない色を敷く */
+.alcm-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 128px;
+  padding: 4px 10px !important;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border-glass);
+  text-align: left;
+  font-weight: 700;
+  white-space: nowrap;
+}
+thead .alcm-name {
+  color: var(--text-muted);
+}
+.alcm-who .sc-avatar {
+  flex-shrink: 0;
+}
+.alcm-who {
+  /* inline-flex だと文字の行として置かれ、写真の下に余白ができて行が高くなる（顔写真のある行だけ 37px になった） */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alcm-day {
+  width: 30px;
+  min-width: 30px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.alcm-day-btn {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.alcm-day-btn:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.alcm-day-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.alcm-month-btn {
+  padding: 6px 0;
+  font-weight: 700;
+}
+.alcm-wd {
+  font-size: 11px;
+}
+.alcm-sat {
+  color: var(--primary);
+}
+.alcm-sun {
+  color: var(--danger);
+}
+.alcm-today {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.alcm-cell {
+  height: 34px;
+  text-align: center;
+  vertical-align: middle;
+}
+.alcm-mark {
+  display: block;
+  width: 18px;
+  height: 7px;
+  margin: 2px auto;
+  border-radius: 2px;
+}
+.alcm-ok {
+  background: var(--success);
+}
+.alcm-unconfirmed {
+  background: var(--warning);
+}
+.alcm-missing {
+  background: var(--danger);
+}
+.alcm-todo {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 45%, transparent);
+}
+.alcm-before {
+  background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border-glass) 4px 5px);
+}
+/* 休暇は表で一目で分かるよう、淡い地色の札にする */
+.alcm-leave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 20px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.alcm-flag {
+  color: var(--warning);
+  font-weight: 700;
+}
+/* 夜勤の日のマス。右上に小さく「夜」を付ける */
+.alcm-night {
+  position: relative;
+}
+.alcm-night-tag {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--primary);
+}
+.alcm-sum {
+  min-width: 56px;
+  padding: 4px 10px !important;
+  text-align: right;
+  white-space: nowrap;
+}
+th.alcm-sum {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+th.alcm-sum .alcm-day-btn {
+  align-items: flex-end;
+}
+.alcm-sum-bad {
+  color: var(--danger);
+  font-weight: 700;
+}
+.alcm-sum-ok {
+  color: var(--success);
+  font-weight: 700;
+}
+.alcm-sum-warn {
+  color: var(--warning);
+  font-weight: 700;
+}
+/* 月の表の下: スリーゼロの運転者に当たらない予約 */
+.alcm-orphans {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+.alcm-orphans-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.alcm-orphans-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.alcm-orphan {
+  display: grid;
+  grid-template-columns: 48px 112px minmax(0, 14em) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.alcm-orphan > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alcm-day-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: inherit;
+  line-height: 1.4;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.alcm-orphan-purpose {
+  color: var(--text-muted);
+}
