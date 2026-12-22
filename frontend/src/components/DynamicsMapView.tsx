@@ -12,6 +12,8 @@ import { nearestFrame, RAIN_MAX_ZOOM, useWeather } from '../utils/weather';
 import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
+import { TransportBadge } from './TransportBadge';
+import { personTransportOf, TRANSPORT_SVG, useVehicleDay } from '../utils/vehicleDay';
 import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson } from '../utils/dayNotices';
@@ -195,6 +197,13 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     };
     return [...map.values()].sort((a, b) => courseOf(a) - courseOf(b) || a.name.localeCompare(b.name, 'ja'));
   }, [schedules, staff, feEvents, fePositions, today]);
+
+  // その日の移動（Fun-navi の車・バイク・電車。表の「移動」と同じ決まり）。一覧の見出しの下・右上のカード・地図の人のピンに出す（2026-12-22 上田さん）
+  const vehicleUses = useVehicleDay(today, staff);
+  const transportByKey = useMemo(
+    () => new Map(people.map(p => [p.key, personTransportOf(p.member, p.visits, vehicleUses, today, realToday)] as const)),
+    [people, vehicleUses, today, realToday],
+  );
 
   // 注意の一文（今日だけ）: 勤務中なのに位置が 15 分以上届いていない／最初の訪問の時刻を過ぎても勤務開始が押されていない
   // 作業中の可能性（今日だけ。FE動態の fd_dwell）: 勤務中で位置が新しく、最新の位置がまだ到着していない訪問先の 150m 以内の人を候補にし、
@@ -535,6 +544,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       }
       if (p.pos) {
         const st = STATUS[p.status];
+        // 名札の右に移動の小さな印（車・バイク・電車）
+        const tr = transportByKey.get(p.key);
+        const modeHtml = tr ? `<span class="dm-fe-mode is-${tr.kind}" title="${escapeHtml(`移動: ${tr.label}`)}"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TRANSPORT_SVG[tr.kind]}</svg></span>` : '';
         const face = p.member?.avatar_url ? `<img src="${escapeHtml(p.member.avatar_url)}" alt="" />` : `<span>${escapeHtml(getShortName(p.name).slice(0, 1))}</span>`;
         // 名札（顔＋苗字）の下に矢印。矢印の先が地点
         out.push({
@@ -542,7 +554,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           lat: p.pos.lat,
           lng: p.pos.lng,
           zIndex: 1000,
-          html: `<div class="dm-fe${isSel ? ' is-selected' : ''}" style="--c:${st.color}"><div class="dm-fe-tag"><span class="dm-fe-face">${face}</span><span class="dm-fe-name">${escapeHtml(getShortName(p.name))}</span></div><div class="dm-fe-arrow"></div></div>`,
+          html: `<div class="dm-fe${isSel ? ' is-selected' : ''}" style="--c:${st.color}"><div class="dm-fe-tag"><span class="dm-fe-face">${face}</span><span class="dm-fe-name">${escapeHtml(getShortName(p.name))}</span>${modeHtml}</div><div class="dm-fe-arrow"></div></div>`,
           onHover: on => setHoverKey(on ? p.key : null),
           onClick: () => setSelectedKey(p.key),
         });
@@ -579,7 +591,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       });
     }
     return out;
-  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -817,16 +829,27 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             }}
             renderBelowHeader={m => {
               const list = personNotices.get(`id:${m.id}`);
-              if (!list?.length) return null;
+              const p = personById.get(m.id);
+              const tr = p ? transportByKey.get(p.key) : null;
+              if (!list?.length && !tr) return null;
               return (
+                <div className="dm-below-head">
+                {tr && (
+                  <div className="dm-transport-row">
+                    <TransportBadge transport={tr} />
+                  </div>
+                )}
+                {!!list?.length && (
                 <ul className="dm-notices is-person" aria-label={`${getShortName(m.name)} さんの全体事項`}>
-                  {list.map(n => (
+                  {list!.map(n => (
                     <li key={n.key} className="dm-notice" title={`全体事項：${n.title}${n.extra}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, `${n.title}${n.extra}`)}>
                       <Megaphone size={12} className="dm-notice-icon" aria-hidden />
                       <span className="dm-notice-text">{n.title}{n.extra}</span>
                     </li>
                   ))}
                 </ul>
+                )}
+                </div>
               );
             }}
             renderHeaderExtra={m => {
@@ -1091,6 +1114,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     </span>
                   </dd>
                 </div>
+                {(() => {
+                  const tr = transportByKey.get(cardPerson.key);
+                  if (!tr) return null;
+                  return (
+                    <div className="is-transport">
+                      <dt>移動</dt>
+                      <dd className="dm-card-transport">
+                        <TransportBadge transport={tr} />
+                        {!tr.manual && !tr.fixed && tr.kind !== 'train' && <span className="dm-muted">{tr.title}</span>}
+                      </dd>
+                    </div>
+                  );
+                })()}
                 <div>
                   <dt>次の訪問</dt>
                   <dd>

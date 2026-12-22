@@ -146,6 +146,15 @@
   color: var(--text-muted);
   font-size: 0.8rem;
 }
+/* 日付の右に今日の移動のバッジ（表の「移動」と同じ .auto-transport。2026-12-22） */
+.fe-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin-top: 2px;
+}
 .fe-progress {
   font-size: 1.1rem;
   font-weight: 700;
