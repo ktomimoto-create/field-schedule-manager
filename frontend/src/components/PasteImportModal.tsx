@@ -909,7 +909,8 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
                   {/* インポート予定日付 */}
                   <div className="inline-date-selector">
                     <span className="label-text">インポート日付:</span>
-                    <div style={{ width: '160px' }}>
+                    {/* 日付の欄に曜日を足したので 160px → 190px（「2026/12/22（火）」が切れないように） */}
+                    <div style={{ width: '190px' }}>
                       <DatePicker value={targetDate} onChange={setTargetDate} noClear aria-label="インポート日付" />
                     </div>
                   </div>

@@ -179,15 +179,12 @@
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
-  opacity: 0;
-  /* iPhone は透明でもぼかし（backdrop-filter）を描いてしまい、流していないのに上がぼやけて見えたので、
-     流したときだけ描く */
-  visibility: hidden;
-  transition: opacity 0.2s, visibility 0.2s;
+  /* 流している間だけ置く（MobileShell の Page）。出るときだけふわっと */
+  animation: m-edge-in 0.2s ease-out;
 }
-.m-page.is-scrolled .m-edge {
-  opacity: 1;
-  visibility: visible;
+@keyframes m-edge-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .m-lt {
@@ -1171,4 +1168,470 @@ body.is-m-shell .schedule-sidebar-content .dp-input {
   font-size: 14px;
   padding: 0 8px;
   height: 40px;
+}
+
+/* ================================================================
+   予定の画面の中身・チェックボックス・確認の入力欄・現地対応者の FE画面もガラスにする（2026-12-22）
+   上田さん「新規予定の追加もリキッドグラスモーダルではない」「チェックボックスとかもリッチに作ってほしい」
+   「現地対応者の画面もリキッドグラスモーダルになっていないね」。外枠だけガラスで、中は PC の紺の箱のままだった。
+   body.is-m-shell の間（スマホの画面）だけ効く。PC の見た目は変えない
+   ================================================================ */
+body.is-m-shell {
+  --m-field: rgba(118, 118, 128, 0.24);
+  --m-field-line: rgba(255, 255, 255, 0.12);
+  --m-tint-rgb: 140, 155, 255;
+}
+
+/* 見出しと閉じるボタン */
+body.is-m-shell .schedule-sidebar-content .modal-title {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+}
+body.is-m-shell .schedule-sidebar-content .modal-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: rgba(235, 235, 245, 0.8);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* 項目名は iOS の薄い灰色 */
+body.is-m-shell .schedule-sidebar-content label {
+  color: rgba(235, 235, 245, 0.62);
+  font-size: 12px;
+  font-weight: 700;
+}
+body.is-m-shell .schedule-sidebar-content .sm-label-note {
+  color: rgb(var(--m-tint-rgb));
+}
+
+/* 入力欄・選ぶ欄・日付・時刻・人の欄: 角の丸い半透明の面（紺の箱をやめる） */
+body.is-m-shell .schedule-sidebar-content .form-control,
+body.is-m-shell .schedule-sidebar-content .dp-input,
+body.is-m-shell .schedule-sidebar-content .pp-box,
+body.is-m-shell .schedule-sidebar-content .select-trigger,
+body.is-m-shell .schedule-sidebar-content .time-wheel-trigger,
+body.is-m-shell .cd-input textarea,
+body.is-m-shell .cd-input input {
+  background: var(--m-field);
+  border: 0.5px solid var(--m-field-line);
+  border-radius: 14px;
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+body.is-m-shell .schedule-sidebar-content .pp-box .pp-input,
+body.is-m-shell .schedule-sidebar-content .pp-box input {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+body.is-m-shell .schedule-sidebar-content .form-control:focus,
+body.is-m-shell .schedule-sidebar-content .form-control:focus-within,
+body.is-m-shell .schedule-sidebar-content .dp-input:focus-visible,
+body.is-m-shell .schedule-sidebar-content .select-trigger:focus-visible,
+body.is-m-shell .cd-input textarea:focus,
+body.is-m-shell .cd-input input:focus {
+  outline: none;
+  border-color: rgba(var(--m-tint-rgb), 0.7);
+  box-shadow: 0 0 0 3px rgba(var(--m-tint-rgb), 0.22);
+}
+body.is-m-shell .schedule-sidebar-content .form-control::placeholder,
+body.is-m-shell .schedule-sidebar-content .pp-input::placeholder,
+body.is-m-shell .schedule-sidebar-content .select-placeholder {
+  color: rgba(235, 235, 245, 0.32);
+}
+body.is-m-shell .schedule-sidebar-content .form-control:disabled,
+body.is-m-shell .schedule-sidebar-content .form-control[readonly] {
+  color: rgba(235, 235, 245, 0.45);
+  background: rgba(118, 118, 128, 0.14);
+}
+
+/* フリー・仮予定・確定予定・キャンセル: iOS の切り替え（溝の中を選んだものだけガラスの粒が乗る） */
+body.is-m-shell .status-toggle.sm-status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 14px;
+  border: none;
+  background: var(--m-field);
+}
+body.is-m-shell .status-toggle-btn {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 11px;
+  border: 0.5px solid transparent !important;
+  background: transparent !important;
+  color: rgba(235, 235, 245, 0.75) !important;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: background 0.2s, color 0.2s;
+}
+body.is-m-shell .status-toggle-btn.active {
+  color: #fff !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12)) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+body.is-m-shell .status-toggle-btn.cancelled.active {
+  color: #ff6961 !important;
+  background: linear-gradient(180deg, rgba(255, 69, 58, 0.3), rgba(255, 69, 58, 0.16)) !important;
+  border-color: rgba(255, 105, 97, 0.45) !important;
+}
+
+/* チェックボックス: iOS の丸いチェック（押すと中が色づいて白いチェックが出る） */
+body.is-m-shell input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(235, 235, 245, 0.4);
+  background: rgba(118, 118, 128, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
+}
+body.is-m-shell input[type="checkbox"]:checked {
+  border-color: rgba(190, 200, 255, 0.7);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='5 12.5 10 17.5 19 7.5'/%3E%3C/svg%3E") center / 14px no-repeat,
+    linear-gradient(180deg, rgba(var(--m-tint-rgb), 0.95), rgba(110, 125, 255, 0.8));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 10px rgba(var(--m-tint-rgb), 0.45);
+}
+body.is-m-shell input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+body.is-m-shell input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(var(--m-tint-rgb), 0.35);
+}
+body.is-m-shell .schedule-sidebar-content label:has(> input[type="checkbox"]) {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: rgba(235, 235, 245, 0.85);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 必ず・AM・PM: ガラスの粒 */
+body.is-m-shell .schedule-sidebar-content .schedule-time-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* 「詳細」を開く行 */
+body.is-m-shell .schedule-sidebar-content .sm-details-toggle {
+  border-radius: 16px;
+  border: 0.5px solid var(--m-field-line);
+  background: rgba(118, 118, 128, 0.16);
+  color: #fff;
+}
+
+/* 下のボタン: ガラスの丸いボタン。保存はアクセントの色を薄く透かす（塗りつぶさない） */
+body.is-m-shell .schedule-sidebar-content .btn {
+  height: 46px;
+  min-height: 46px;
+  border-radius: 23px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+body.is-m-shell .schedule-sidebar-content .btn.btn-primary {
+  background: linear-gradient(180deg, rgba(var(--m-tint-rgb), 0.5), rgba(110, 125, 255, 0.3));
+  border-color: rgba(190, 200, 255, 0.5);
+}
+body.is-m-shell .schedule-sidebar-content .btn:active:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+/* 確認のポップの入力欄（NG の理由など） */
+body.is-m-shell .cd-input-label {
+  color: rgba(235, 235, 245, 0.62);
+}
+
+/* ---- 現地対応者の FE画面: カードはガラスの面、ボタンは丸いガラス ---- */
+.m-fe-wrap .fe-next,
+.m-fe-wrap .fe-visit,
+.m-fe-wrap .fe-notice,
+.m-fe-wrap .fe-picker-item,
+.m-fe-wrap .fe-search {
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.m-fe-wrap .fe-next {
+  border-radius: 28px;
+  padding: 16px;
+}
+.m-fe-wrap .fe-visit,
+.m-fe-wrap .fe-notice {
+  border-radius: 20px;
+}
+.m-fe-wrap .fe-picker-item,
+.m-fe-wrap .fe-search {
+  border-radius: 16px;
+}
+.m-fe-wrap .fe-notice.is-sandbox {
+  color: #b9c2ff;
+  border-color: rgba(var(--m-tint-rgb), 0.35);
+  background: linear-gradient(180deg, rgba(var(--m-tint-rgb), 0.16), rgba(var(--m-tint-rgb), 0.06));
+}
+.m-fe-wrap .fe-notice.is-warn,
+.m-fe-wrap .fe-dwell {
+  color: #ffb340;
+  border: 0.5px solid rgba(255, 159, 10, 0.4);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 159, 10, 0.18), rgba(255, 159, 10, 0.07));
+}
+.m-fe-wrap .fe-visit.is-target {
+  border-color: rgba(var(--m-tint-rgb), 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(var(--m-tint-rgb), 0.25), 0 8px 24px rgba(var(--m-tint-rgb), 0.18);
+}
+/* 次に押す大きなボタン: その色を透かした丸いガラス */
+.m-fe-wrap .fe-big-btn {
+  min-height: 64px;
+  border-radius: 32px;
+  border: 0.5px solid color-mix(in srgb, var(--btn) 65%, white 15%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--btn) 42%, transparent), color-mix(in srgb, var(--btn) 20%, transparent));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 10px 28px color-mix(in srgb, var(--btn) 30%, transparent);
+}
+.m-fe-wrap .fe-big-btn:active:not(:disabled) {
+  transform: none;
+  filter: brightness(1.15);
+}
+.m-fe-wrap .fe-big-btn.kind-depart { --btn: #0a84ff; }
+.m-fe-wrap .fe-big-btn.kind-arrive { --btn: #64d2ff; }
+.m-fe-wrap .fe-big-btn.kind-finish { --btn: #30d158; }
+.m-fe-wrap .fe-big-btn.kind-shift_end { --btn: #8e8e93; }
+/* 小さいボタン（予定の詳細・順番の入れ替え・ナビ・取り消し）: 丸いガラス */
+.m-fe-wrap .fe-icon-btn,
+.m-fe-wrap .fe-move-btn,
+.m-fe-wrap .fe-nav,
+.m-fe-wrap .fe-dwell-btn {
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.m-fe-wrap .fe-icon-btn,
+.m-fe-wrap .fe-move-btn {
+  border-radius: 50%;
+}
+.m-fe-wrap .fe-nav,
+.m-fe-wrap .fe-dwell-btn {
+  height: 36px;
+  border-radius: 18px;
+}
+.m-fe-wrap .fe-dwell-btn {
+  color: #ffb340;
+  border-color: rgba(255, 159, 10, 0.45);
+}
+.m-fe-wrap .fe-link {
+  color: rgb(var(--m-tint-rgb));
+}
+.m-fe-wrap .fe-stage {
+  border-radius: 10px;
+  border-width: 0.5px;
+}
+.m-fe-wrap .fe-stage.stage-moving { color: #0a84ff; border-color: rgba(10, 132, 255, 0.5); background: rgba(10, 132, 255, 0.12); }
+.m-fe-wrap .fe-stage.stage-working { color: #64d2ff; border-color: rgba(100, 210, 255, 0.5); background: rgba(100, 210, 255, 0.12); }
+.m-fe-wrap .fe-stage.stage-done { color: #30d158; border-color: rgba(48, 209, 88, 0.5); background: rgba(48, 209, 88, 0.12); }
+.m-fe-wrap .fe-closed-note {
+  border-radius: 16px;
+  color: #30d158;
+  background: rgba(48, 209, 88, 0.12);
+}
+.m-fe-wrap .fe-tracking.is-on {
+  color: #30d158;
+}
+/* 予定の画面の中を流すときの紺のスクロールバーは出さない（iOS と同じく指で流すだけ） */
+body.is-m-shell .schedule-sidebar-content form > div:first-child {
+  scrollbar-width: none;
+}
+body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* ---- 地図（スマホ）をすっきりさせる（2026-12-22 上田さん「MAPはもっとシンプルに操作したい、ごちゃごちゃしてる」） ---- */
+/* 日付は上の見出しを押して選ぶ */
+.m-top-mid.is-date {
+  pointer-events: auto;
+  max-width: 190px;
+  overflow: visible;
+}
+.m-top-mid.is-date .dp-wrap {
+  display: block;
+}
+.m-map-date {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.m-map-date svg {
+  color: rgba(235, 235, 245, 0.62);
+}
+/* ＋－のボタンは出さない（指で広げる・狭める） */
+.m-shell .leaflet-control-zoom {
+  display: none;
+}
+.m-shell .dm-view.is-compact .dm-card {
+  right: 8px;
+}
+/* 人の行は「名前・進み具合のバー・残り・状態の丸」だけ（位置の時刻・遅れ・目は出さない。注意は出ているときだけ） */
+.m-shell .dm-view.is-compact .dm-head-extra .dm-pos,
+.m-shell .dm-view.is-compact .dm-head-extra .dm-delay,
+.m-shell .dm-view.is-compact .dm-head-extra .dm-eye,
+.m-shell .dm-view.is-compact .dm-head-extra .dm-alert:empty {
+  display: none;
+}
+.m-shell .dm-view.is-compact .dm-head-extra {
+  gap: 8px;
+}
+/* 地図の上のボタンと「…」のメニュー: ガラス */
+.m-shell .dm-view.is-compact .dm-tool {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: #fff;
+  border: 0.5px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(180deg, rgba(60, 60, 68, 0.6), rgba(30, 30, 36, 0.72));
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.m-shell .dm-view.is-compact .dm-tool-group {
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+.m-shell .dm-tool-menu.is-more {
+  min-width: 230px;
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 22px;
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(60, 60, 68, 0.78), rgba(36, 36, 42, 0.9));
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  z-index: 60;
+}
+.m-shell .dm-tool-menu.is-more .dm-tool-menu-h {
+  padding: 8px 10px 2px;
+  color: rgba(235, 235, 245, 0.5);
+  font-size: 11px;
+  font-weight: 700;
+}
+.m-shell .dm-tool-menu.is-more .dm-tool-menu-item {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: none;
+  color: #fff;
+  font-size: 14px;
+}
+.m-shell .dm-tool-menu.is-more .dm-tool-menu-item[aria-checked="true"] {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.m-shell .dm-tool-menu.is-more .dm-tool-menu-item svg.lucide-check {
+  color: rgb(140, 155, 255);
+}
+.m-shell .dm-tool-menu-label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.m-shell .dm-tool-menu-label b {
+  margin-left: 2px;
+  color: rgba(235, 235, 245, 0.62);
+  font-weight: 400;
+}
+/* 地図のページの上の行: 左（拠点・お試し中）と右の幅を先に取り、日付は残りの真ん中に置く（日付が「お試し中」に重なっていた） */
+.m-page.is-map .m-top {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.m-page.is-map .m-top-mid.is-date {
+  justify-self: center;
+  max-width: 100%;
+}
+/* 「…」のメニューは地図の枠で切れるので、画面の下から出るシートにする（下のタブの上） */
+.m-shell .dm-tool-menu.is-more {
+  position: fixed;
+  top: auto;
+  left: 12px;
+  right: 12px;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  min-width: 0;
+  max-height: min(62vh, 520px);
+  border-radius: 28px;
+  animation: m-sheet-in 0.35s cubic-bezier(0.2, 0.95, 0.25, 1.05);
+}
+.m-shell .dm-tool-menu.is-more {
+  z-index: 1200; /* 地図の出典（Leaflet）より上 */
+}
+/* 探す欄の横の目（全員を地図に出す・隠す）はスマホでは出さない */
+.m-shell .dm-view.is-compact .dm-eye-all {
+  display: none;
+}
+/* 日付の欄に曜日を足したので、狭いスマホではカレンダーの小さなアイコンを外して「2026/12/22（火）」を全部見せる */
+body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
+  display: none;
 }
