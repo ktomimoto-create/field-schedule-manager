@@ -15,6 +15,8 @@ import type { AcCell, AcNoticeRecord, AcRow } from '../utils/alcohol/types';
 import type { Staff } from '../types';
 import { AlcoholMonthView } from './AlcoholMonthView';
 import { AlcoholYearView } from './AlcoholYearView';
+import { StaffAvatar } from './ScheduleCards';
+import { makeDriverStaffLookup } from '../utils/alcohol/staffMatch';
 import './AlcoholView.css';
 
 const POLL_MS = 60_000;
@@ -109,6 +111,8 @@ interface Props {
 }
 
 export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
+  // 顔写真は月の表と同じく、Waypoint の staff にメール → 氏名の順で当てる（2026-12-22 上田さん「アイコンがない」）
+  const staffOf = useMemo(() => makeDriverStaffLookup(staff), [staff]);
   const [view, setView] = useState<View>('day');
   const [date, setDate] = useState(todayStr());
   const [month, setMonth] = useState(() => todayStr().slice(0, 7));
@@ -229,6 +233,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
         >
           <span className="alc-name">
             {expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+            <StaffAvatar member={staffOf(r.driver)} name={r.name} size={24} />
             <span className="alc-name-text">{r.name}</span>
           </span>
           <span className="alc-center">
