@@ -225,6 +225,20 @@ export const getShortName = (name: string | null | undefined): string => {
   return parts[0] || targetName;
 };
 
+/**
+ * 表の対応者に出す姓名。名字と名前の間は半角の空白 1 つ（空白の無い名前は既知の苗字で切る。「原口幸士」→「原口 幸士」）。
+ * 委託の呼び名（FE・FR などの付いた名前）・フーギーさんなど、姓名で出せない名前は getShortName と同じ
+ * （2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」→「全員姓名で出す」）
+ */
+export const getFullName = (name: string | null | undefined): string => {
+  if (!name) return '';
+  const trimmed = name.trim();
+  const short = getShortName(trimmed);
+  if (/^(?:FE|SF|FR|FTS)[\s\u3000]*/i.test(trimmed) || short === 'フーギー') return short;
+  const full = splitKnownSurname(trimmed).replace(/[\s\u3000]+/g, ' ');
+  return full || short;
+};
+
 export const toHalfWidth = (str: string | null | undefined): string => {
   if (!str) return '';
   return String(str)
