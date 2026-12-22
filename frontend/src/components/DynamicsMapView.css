@@ -581,7 +581,8 @@
 
 /* 左を担当ごとのカードにした分、少し広げる */
 .dm-view {
-  grid-template-columns: 420px minmax(0, 1fr);
+  /* 見出しに乗り物の枠（6em・約 65px）を足した分広げ、バーの長さを保つ（2026-12-22。420px → 490px） */
+  grid-template-columns: 490px minmax(0, 1fr);
 }
 .dm-board .timeline-container.is-embedded {
   height: auto;
@@ -1371,3 +1372,37 @@
 .dm-fe-mode.is-train { --m: #64748b; }
 /* 印があるときは右の余白を詰め、左の顔の丸と左右対称にする */
 .dm-fe-tag:has(.dm-fe-mode) { padding-right: 3px; }
+
+/* カードの高さを低くする（2026-12-22 上田さん「一つ一つのカードの高さも低くしたい」）。
+   余白を詰め、作業内容は 1 行（全文は押して開く予定の画面で見る）、同行・備考の点線を外す */
+.dm-board .board-cards-list {
+  gap: 6px;
+}
+.dm-board .schedule-item-card {
+  padding: 6px 8px;
+}
+.dm-board .card-drag-handle {
+  gap: 2px;
+  padding-right: 8px;
+}
+.dm-board .card-main-info {
+  padding: 0 8px;
+  gap: 3px;
+}
+.dm-board .card-desc-box {
+  margin-top: 0;
+  padding: 2px 6px;
+}
+.dm-board .card-desc-text {
+  -webkit-line-clamp: 1;
+}
+.dm-board .card-extra-row {
+  border-top: 0;
+  padding-top: 0;
+  gap: 0;
+}
+
+/* 閉じた人の全体事項の札が、下の人の枠に当たらないよう下にもすき間を取る（2026-12-22 上田さん「閉じた時に帰社後面談が下の枠とぶつかってるよ」） */
+.staff-board-column.is-collapsed .dm-notices.is-person {
+  padding-bottom: 8px;
+}
