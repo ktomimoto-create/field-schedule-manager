@@ -854,9 +854,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
                   {/* 名前の右に勤務の状態 → 乗り物 → バーの順（2026-12-22 上田さん「人（勤務状態）、乗り物、バーのほうが良くない？」） */}
-                  <span className="dm-head-dot" title={st.label}>
-                    <StatusDot status={p.status} />
-                  </span>
+                  <span className="dm-head-dot" title={st.label}>
+                    <StatusDot status={p.status} />
+                  </span>
                   {/* その日の移動（無い人も幅を取って、バーの始まりを全員でそろえる） */}
                   <span className="dm-head-mode">{tr && <TransportBadge transport={tr} compact />}</span>
                   <span
