@@ -47,6 +47,7 @@ import { NotificationBadge } from './components/shared/NotificationBadge';
 import { OnlinePeople } from './components/shared/OnlinePeople';
 import { groupOnline, type OnlinePresence } from './utils/onlinePeople';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
+import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
 import './styles/timeline.css';
 
 
@@ -307,6 +308,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     setOpenedFromFe(false);
   }, [user?.id]);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  // 2 時間操作が無くてログアウトしたとき、ログイン画面でそう知らせる
+  const [idleLoggedOut, setIdleLoggedOut] = useState(false);
   // アカウントのメニューは、外を押すか Esc で閉じる
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const lastViewerDenyRef = useRef(0);
@@ -583,6 +586,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     );
     if (!proceed) return;
 
+    // ログインし直したら操作の時計を戻す（前回の古い時刻のまま、入った直後に出されないように）
+    resetIdleClock();
+    setIdleLoggedOut(false);
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
@@ -600,6 +606,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDemoAdminLogin = () => {
+    resetIdleClock();
+    setIdleLoggedOut(false);
     setUser({
       id: 'demo-admin-id',
       email: 'sato@example.com',
@@ -611,6 +619,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDemoManagerLogin = () => {
+    resetIdleClock();
+    setIdleLoggedOut(false);
     setUser({
       id: 'demo-manager-id',
       email: 'haishablock@example.com',
@@ -621,6 +631,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDemoUserLogin = () => {
+    resetIdleClock();
+    setIdleLoggedOut(false);
     setUser({
       id: 'demo-user-id',
       email: 'kanzaki@example.com',
@@ -632,6 +644,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   const handleDemoOsakaLogin = () => {
+    resetIdleClock();
+    setIdleLoggedOut(false);
     setUser({
       id: 'demo-osaka-id',
       email: 'h_kurokawa@fts.co.jp',
@@ -659,6 +673,12 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       alert('ログアウトに失敗しました: ' + err.message);
     }
   };
+
+  // 操作が無いまま 2 時間たったらログアウトする（PC・スマホとも）
+  useIdleLogout(!!user, () => {
+    setIdleLoggedOut(true);
+    void handleLogout();
+  });
 
   // 監査ログ保存ヘルパー
   const saveAuditLog = async (scheduleId: number | null, action: string, propertyName: string, details: string) => {
@@ -1996,6 +2016,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               <h2>Waypoint</h2>
             </div>
             <p className="login-brand-sub">現地対応予定・行動管理システム</p>
+            {idleLoggedOut && (
+              <p className="login-idle-note" role="status">2 時間操作が無かったため、ログアウトしました</p>
+            )}
             <p className="login-subtitle">続行するにはサインインしてください</p>
             
             <button className="btn btn-primary btn-login-main" onClick={handleLogin}>

@@ -387,6 +387,17 @@
   -webkit-text-fill-color: transparent;
 }
 
+/* 2 時間操作が無くてログアウトしたときのお知らせ */
+.login-idle-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .login-subtitle {
   font-size: 0.875rem;
   color: rgba(255, 255, 255, 0.6);
