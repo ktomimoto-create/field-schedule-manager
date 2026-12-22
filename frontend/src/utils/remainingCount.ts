@@ -46,7 +46,7 @@ export const matchesDivisionFilter = (s: Pick<Schedule, 'division' | 'work_type'
   filter === 'all' || filter.split('+').includes(divisionGroupOf(s));
 
 /**
- * 月間予定（日付並列カレンダーグリッド）の区分の絞り込みで、その行を出すか。
+ * 月間予定表の区分の絞り込みで、その行を出すか。
  * - 休暇・社内予定・全体事項（isOfficeNotice）は、区分に関係なく出す（休みの人・全体事項が見えなくならないように）
  * - 画面で作るフリーの行（id が temp-）は、担当者が委託（isOutsourceStaff）なら委託、それ以外は FTS として扱う
  * - 担当未定の空き行（temp-unassigned-）は「未定」として扱う

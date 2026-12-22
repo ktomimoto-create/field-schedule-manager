@@ -6,6 +6,15 @@
   padding: 16px 20px 32px;
   min-width: 0;
   line-height: 1.5;
+  /* 外の枠（main-content）は overflow: hidden なので、この中で縦にスクロールする。
+     しないと人が多い日に下の「対象外」が見えない（2026-12-22 上田さん） */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* 中の段は縮めない（一覧の枠は横のスクロールのため overflow: auto で、縮むと一覧の中だけのスクロールになる） */
+.alc-view > * {
+  flex-shrink: 0;
 }
 .alc-num {
   font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
@@ -267,6 +276,9 @@ button.alc-chip:hover {
 .alc-name > svg {
   flex-shrink: 0;
   color: var(--text-muted);
+}
+.alc-name .sc-avatar {
+  flex-shrink: 0;
 }
 .alc-name-text {
   min-width: 0;

@@ -2669,7 +2669,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     <div className="matrix-board-container card">
       <div className="matrix-header">
         <div className="matrix-title-nav">
-          <h2>日付並列カレンダーグリッド</h2>
+          <h2>月間予定表</h2>
         </div>
         <div className="matrix-controls">
           <div className="matrix-nav-buttons date-group">
