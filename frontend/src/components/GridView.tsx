@@ -47,7 +47,7 @@ import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { gatherByStaff, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
+import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
@@ -670,9 +670,15 @@ export const GridView: React.FC<GridViewProps> = ({
   };
   const filteredSchedules = schedules.filter(s => s.date === selectedDate && passesTableFilters(s));
 
-  // キャンセルの予定（予定・結果のどちらか）は、区分を未定にし、対応者・同行者・移動・コースを空で見せる（データは変えない）
+  // キャンセルの予定（予定・結果のどちらか）は、区分・対応者・同行者・移動・コースを空で見せる（データは変えない）。
+  // キャンセルでない予定で、区分が空・担当者も名前も無いものは区分を「未定」と見せる
+  // （2026-12-22 上田さん「キャンセルにしたら、区分なしで未対応は未定」。それまではキャンセルの区分を未定と見せていた）
   const cleanseForTable = (list: Schedule[]): Schedule[] =>
-    list.map(s => (isCancelledSchedule(s) ? { ...hideAssigneesIfCancelled(s), division: '未定' } : s));
+    list.map(s => {
+      if (isCancelledSchedule(s)) return { ...hideAssigneesIfCancelled(s), division: '' };
+      if (!(s.division || '').trim() && (s.staff_id === null || s.staff_id === undefined) && !(s.staff_name || '').trim()) return { ...s, division: '未定' };
+      return s;
+    });
   const cleansedSchedules = cleanseForTable(filteredSchedules);
 
   const [sortColumn, setSortColumn] = useState<'default' | 'unit_number' | 'property_name' | 'target_time' | 'staff_name'>('default');
@@ -745,9 +751,10 @@ export const GridView: React.FC<GridViewProps> = ({
     // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
     // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
     // 担当者どうしの順は、既定は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）。
-    // 切替ボタンでコース順（compareSchedules の順）にもできる
+    // 切替ボタンでコース順（compareSchedules の順）にもできる。
+    // 大きな並びはどちらも FTS → 未定 → 委託 → キャンセル（2026-12-22 上田さん。utils/finishedOrder.ts の divisionTier）
     return sortColumn === 'default'
-      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : sortedRaw))
+      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : orderByDivisionTier(sortedRaw)))
       : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);

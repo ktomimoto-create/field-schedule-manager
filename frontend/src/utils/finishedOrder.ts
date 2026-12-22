@@ -4,6 +4,19 @@ import type { Schedule } from '../types';
 const isCancelledRow = (s: Pick<Schedule, 'status'> & { result?: string | null }): boolean =>
   s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル';
 
+/**
+ * 表で「同じ人の予定」とみなす鍵。名簿の人は担当者の番号、名簿に無い名前（委託の「ALSOK大阪」「sok福岡」など）は名前
+ * （空白の違いはそろえる）。担当者のいない予定とキャンセルは null（まとめない・並べ替えない）。
+ * 2026-12-22 上田さん「ALSOK大阪とか、sok福岡ってなんでまとまらないの？」（名簿に無い名前は担当者の番号が空で、まとめていなかった）
+ */
+type StaffKeyed = Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null; staff_name?: string | null };
+const staffKeyOf = (s: StaffKeyed): string | null => {
+  if (isCancelledRow(s)) return null;
+  if (s.staff_id !== null && s.staff_id !== undefined) return `id:${s.staff_id}`;
+  const name = (s.staff_name || '').replace(/[\s\u3000]+/g, '');
+  return name ? `name:${name}` : null;
+};
+
 /** 終わった予定（結果が完了・NG） */
 export const isFinishedSchedule = (s: Pick<Schedule, 'result'>): boolean => s.result === '完了' || s.result === 'NG';
 
@@ -37,22 +50,22 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
 /**
  * 表（行動予定の表）用: 同じ担当者の予定が続いているまとまりごとに、終わった予定を上に・終わった時刻の早い順に並べる。
  * - 担当者どうしの順、まだの予定どうしの順は渡された順（compareSchedules の順）のまま
- * - 担当者のいない予定（委託など）とキャンセルは並べ替えない
+ * - 名簿に無い名前（委託の「ALSOK大阪」など）は名前ごとに同じように並べる。担当者のいない予定とキャンセルは並べ替えない
  * - 2026-12-18 上田さん「表で上から順に終わった順に並んでない」（カード表示・動態マップと同じ並びにする）
  */
-export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'>>(list: T[]): T[] {
+export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'> & { staff_name?: string | null }>(list: T[]): T[] {
   const out: T[] = [];
   let i = 0;
   while (i < list.length) {
     const head = list[i];
-    const sid = head.staff_id;
-    if (sid === null || sid === undefined || isCancelledRow(head)) {
+    const key = staffKeyOf(head);
+    if (key === null) {
       out.push(head);
       i++;
       continue;
     }
     let j = i;
-    while (j < list.length && list[j].staff_id === sid && !isCancelledRow(list[j])) j++;
+    while (j < list.length && staffKeyOf(list[j]) === key) j++;
     out.push(...orderFinishedFirst(list.slice(i, j)));
     i = j;
   }
@@ -63,11 +76,11 @@ export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'c
  * 表（行動予定の表）用: 同じ担当者の予定を、その担当者がいちばん初めに出てくる位置にまとめる（それ以外の順はそのまま）。
  * - コースは予定ごとに入るので、同じ人でもコースが違う予定や LRT の行（名簿のコース）が離れて並んでいた
  *   （2026-12-18 上田さん「米田君がまとまっていない」）
- * - 担当者のいない予定（委託の会社名だけの行など）とキャンセルは動かさない
+ * - 名簿に無い名前（委託の「ALSOK大阪」「sok福岡」など）も名前ごとにまとめる（2026-12-22 上田さん）
+ * - 担当者のいない予定とキャンセルは動かさない
  */
-export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null }>(list: T[]): T[] {
-  const keyOf = (s: T): string | null =>
-    s.staff_id === null || s.staff_id === undefined || isCancelledRow(s) ? null : String(s.staff_id);
+export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null; staff_name?: string | null }>(list: T[]): T[] {
+  const keyOf = staffKeyOf;
   const groups = new Map<string, T[]>();
   for (const s of list) {
     const k = keyOf(s);
@@ -91,6 +104,30 @@ export function gatherByStaff<T extends Pick<Schedule, 'staff_id' | 'status'> & 
   return out;
 }
 
+type DivisionTiered = Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null; division?: string | null; staff_name?: string | null };
+
+/**
+ * 表（行動予定の表）の大きな並び: FTS（担当者のいる予定 → いない予定）→ 未定 → 委託 → キャンセル。
+ * - 区分が空で、担当者も名前も無い予定は未定として扱う（表でも「未定」と出す）
+ * - 2026-12-22 上田さん「並びは、FTS→未定→委託→キャンセルとして」（それまでは未定の行が FTS の担当者のいない予定と混ざっていた）
+ */
+export const divisionTier = (s: DivisionTiered): number => {
+  if (isCancelledRow(s)) return 4;
+  const div = (s.division || '').trim();
+  if (div === '委託') return 3;
+  const hasStaff = s.staff_id !== null && s.staff_id !== undefined;
+  if (div === '未定' || (!div && !hasStaff && !(s.staff_name || '').trim())) return 2;
+  return hasStaff ? 0 : 1;
+};
+
+/** 大きな並び（divisionTier）だけをそろえる。同じまとまりの中は渡された順のまま（コース順の表で使う） */
+export function orderByDivisionTier<T extends DivisionTiered>(list: T[]): T[] {
+  return list
+    .map((s, i) => ({ s, i, t: divisionTier(s) }))
+    .sort((a, b) => a.t - b.t || a.i - b.i)
+    .map(x => x.s);
+}
+
 /** 社員番号を並べるための数。数字でない・空なら null */
 const codeRank = (code: string | null | undefined): number | null => {
   const t = (code || '').trim();
@@ -99,27 +136,21 @@ const codeRank = (code: string | null | undefined): number | null => {
 
 /**
  * 表（行動予定の表）用: 担当者のいる予定を、担当者の社員番号の小さい順に並べ直す（東京も大阪も同じ）。
- * - 大きな並び（FTS の担当者のいる予定 → FTS の担当者のいない予定 → 委託 → キャンセル）は変えない
+ * - 大きな並び（FTS の担当者のいる予定 → FTS の担当者のいない予定 → 未定 → 委託 → キャンセル。divisionTier）でそろえる
  * - 社員番号の無い人（委託の FR 宮本など）は、社員番号のある人のあとに、渡された順（コース順）のまま
  * - 同じ社員番号どうし・担当者のいない予定どうしは渡された順のまま
  * - 2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」
  *   （それまではコース番号順で、コース番号の無い大阪の人は名簿に登録した順になっていた）
  */
-export function orderStaffByEmployeeCode<
-  T extends Pick<Schedule, 'staff_id' | 'status'> & { result?: string | null; division?: string | null },
->(list: T[], codeOf: (staffId: number) => string | null | undefined): T[] {
+export function orderStaffByEmployeeCode<T extends DivisionTiered>(list: T[], codeOf: (staffId: number) => string | null | undefined): T[] {
   const hasStaff = (s: T) => s.staff_id !== null && s.staff_id !== undefined;
-  const tier = (s: T): number => {
-    if (isCancelledRow(s)) return 3;
-    if ((s.division || '').trim() === '委託') return 2;
-    return hasStaff(s) ? 0 : 1;
-  };
+  const tier = divisionTier;
   const code = (s: T): number | null => (hasStaff(s) ? codeRank(codeOf(Number(s.staff_id))) : null);
   return list
     .map((s, i) => ({ s, i, t: tier(s), c: code(s) }))
     .sort((a, b) => {
       if (a.t !== b.t) return a.t - b.t;
-      if (a.t !== 3) {
+      if (a.t !== 4) {
         if (a.c !== null && b.c !== null && a.c !== b.c) return a.c - b.c;
         if (a.c !== null && b.c === null) return -1;
         if (a.c === null && b.c !== null) return 1;
