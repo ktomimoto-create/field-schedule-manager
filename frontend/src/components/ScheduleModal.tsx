@@ -11,6 +11,7 @@ import { supabase } from '../supabaseClient';
 import { findStaffByName, getShortName, toHalfWidth, normalizeTargetTime, splitCoWorkers, canManageSchedules } from '../types';
 import DatePicker from './shared/DatePicker';
 import { DISORDER_CATEGORIES, LEVELS, findDisorderCategory, levelOfDisorder } from '../utils/disorderLevel';
+import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 
 // 障害区分のプルダウンで、区分名の左に出す level の印
 const levelTagStyle: React.CSSProperties = {
@@ -580,7 +581,8 @@ ${description || ''}
         property_name: propertyName.trim(),
         work_type: workType.trim() || null,
         description: description.trim() || null,
-        target_time: normalizeTargetTime(targetTime.trim()) || null,
+        // 時間に入らない文字は備考の頭へ移す（utils/targetTimeSplit.ts）
+        target_time: splitTargetTime(targetTime).time || null,
         date,
         staff_id: isCancelled ? null : (matchedStaff ? matchedStaff.id : null),
         staff_name: isCancelled ? '' : (matchedStaff ? matchedStaff.name : (staffName.trim() || undefined)),
@@ -593,7 +595,7 @@ ${description || ''}
         course: isCancelled ? '' : (course.trim() || null),
         result: result.trim() || null,
         notes: (() => {
-          let finalNotes = notes.trim();
+          let finalNotes = prependTimeRest(splitTargetTime(targetTime).rest, notes.trim());
           if (!isSyncCoWorker) {
             finalNotes = finalNotes ? `${finalNotes}\n\n[__no_sync__]` : '[__no_sync__]';
           }

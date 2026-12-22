@@ -55,7 +55,7 @@ export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: 
     ? undefined
     : { fontSize: full ? `max(11px, ${fit})` : fit };
   return (
-    <span className="name-badge" style={style}>
+    <span className={`name-badge${full ? ' is-full' : ''}`} style={style}>
       {member?.avatar_url ? (
         <img className="name-badge-face" src={member.avatar_url} alt="" />
       ) : (
@@ -131,8 +131,13 @@ export const PersonBlockHead: React.FC<{
           </span>
         )
       ) : kind === 'name' ? (
+        // 名簿に無い人（委託の会社名・「トーヨー」など）も、頭文字の丸を付けて名簿の人と同じ形の札にする
+        // （2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」）
         wrap(
-          <span className="person-block-name is-text"><span className="person-block-name-text">{shown}</span></span>
+          <span className="person-block-name">
+            <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
+            <span className="person-block-name-text">{shown}</span>
+          </span>
         )
       ) : (
         <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
