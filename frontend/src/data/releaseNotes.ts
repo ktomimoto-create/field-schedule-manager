@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22x',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '行動予定表',
+        items: [
+          '「本日の公休」「全体事項」で、予定表のメンバーにいない人（シートに「近藤」のように苗字だけで入っている人など）も、同じ拠点の社員名簿で 1 人に絞れれば顔写真を出すようにしました。名前にマウスを合わせると、所属・電話・メールも見られます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22w',
     date: '2026-12-22',
     sections: [
