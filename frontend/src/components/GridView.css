@@ -1881,6 +1881,9 @@ tr:hover .cell-edit-modal-btn {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* 姓名で出す札（対応者の欄）だけ、文字を折り返す。札の nowrap を受け継ぐと長い名前（「アンドアンビエンス堀江」）が札からはみ出すため。
+   同行者の欄の名字だけの札は折り返さない（「高倉」が 1 文字ずつ縦に並ぶため） */
+.name-badge.is-full .name-badge-text { white-space: normal; }
 
 /* 依頼番号: 押すと FC の依頼の画面を開く（社内ネットのみ）。数字は等幅版の書体 */
 .fc-request-link {
@@ -1956,6 +1959,14 @@ tr:hover .cell-edit-modal-btn {
 .person-block-name.is-text { font-size: 12px; }
 .person-block-name.is-muted { color: var(--text-secondary); font-size: 12px; }
 .person-block-cell .grid-add-same { margin-left: auto; }
+/* 対応者の欄の「＋」は、ふだん見えないのに名前の横の幅を取っていたので、名前の右端に重ねて出す
+   （名簿に無い長い名前が 4 行に折れたため。2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」） */
+.staff-add-cell .grid-add-same {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  margin-top: -10px;
+}
 .person-block-cell:hover .grid-add-same { opacity: 1; }
 .person-block-progress {
   display: grid;
