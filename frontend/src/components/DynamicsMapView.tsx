@@ -829,16 +829,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             }}
             renderBelowHeader={m => {
               const list = personNotices.get(`id:${m.id}`);
-              const p = personById.get(m.id);
-              const tr = p ? transportByKey.get(p.key) : null;
-              if (!list?.length && !tr) return null;
+              if (!list?.length) return null;
               return (
                 <div className="dm-below-head">
-                {tr && (
-                  <div className="dm-transport-row">
-                    <TransportBadge transport={tr} />
-                  </div>
-                )}
                 {!!list?.length && (
                 <ul className="dm-notices is-person" aria-label={`${getShortName(m.name)} さんの全体事項`}>
                   {list!.map(n => (
@@ -857,8 +850,15 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               if (!p) return null;
               const st = STATUS[p.status];
               const left = Math.max(0, p.visits.length - p.doneCount);
+              const tr = transportByKey.get(p.key);
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
+                  {/* 名前の右に勤務の状態 → 乗り物 → バーの順（2026-12-22 上田さん「人（勤務状態）、乗り物、バーのほうが良くない？」） */}
+                  <span className="dm-head-dot" title={st.label}>
+                    <StatusDot status={p.status} />
+                  </span>
+                  {/* その日の移動（無い人も幅を取って、バーの始まりを全員でそろえる） */}
+                  <span className="dm-head-mode">{tr && <TransportBadge transport={tr} compact />}</span>
                   <span
                     className="dm-progress"
                     role="progressbar"
@@ -878,9 +878,6 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   </span>
                   <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
                     残り<b className="dm-num">{left}</b>
-                  </span>
-                  <span className="dm-head-dot" title={st.label}>
-                    <StatusDot status={p.status} />
                   </span>
                   {/* 位置の最終更新（今日は「◯分」前まで出す。勤務中で 15 分より古ければ黄色） */}
                   <span
