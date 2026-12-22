@@ -7,6 +7,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
+import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
 import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
@@ -176,36 +177,58 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
 
-  const exportToExcel = () => {
+  // 予定表の 1 行を Excel の 1 行に
+  const excelRowOf = (s: Schedule): (string | number)[] => {
+    const staffMember = staff.find(st => st.id === s.staff_id);
+    return [
+      s.division || '',
+      s.type || '',
+      s.box || '',
+      s.unit_number || '',
+      s.property_name || '',
+      s.work_type || '',
+      s.description || '',
+      s.target_time || '',
+      getShortName(staffMember ? staffMember.name : s.staff_name || ''),
+      s.area || '',
+      s.transport || '',
+      s.co_worker ? s.co_worker.split(/[,、]/).map(name => getShortName(name.trim())).filter(Boolean).join(', ') : '',
+      s.request_number || '',
+      s.result || '未対応',
+      cleanMetadata(s.notes)
+    ];
+  };
+
+  /**
+   * 期間の予定表を Excel に出す（2026-12-22 上田さん「Excelダウンロードって、期間指定で一括で取れるようになりません？」）。
+   * - 1 日だけなら、今までと同じ形（日付の列なし。貼り戻しに使うため）
+   * - 複数日なら、1 枚のシートの左端に「日付」の列を足し、日付順・日ごとに表と同じ並べ方で並べる
+   * - 表で選んでいる絞り込み（担当者・状況・区分など）はそのまま効かせる
+   * 戻り値は出した行の数（0 なら出していない）
+   */
+  const exportRangeToExcel = (from: string, to: string): number => {
+    const days = datesBetween(from, to);
+    const multi = days.length > 1;
     const headers = [
+      ...(multi ? ['日付'] : []),
       '区分', 'タイプ', 'BOX', '号機', '物件名', '種別', '作業内容', '時間', '対応者', 'エリア', '移動', '同行者', '依頼番号', '結果', '備考'
     ];
 
     // LRT（工事進行管理）の予定は予定表のデータではないので Excel には出さない（貼り戻して重複しないように）
-    const rows = sortedSchedules.filter(s => !isLrtSchedule(s)).map(s => {
-      const staffMember = staff.find(st => st.id === s.staff_id);
-      return [
-        s.division || '',
-        s.type || '',
-        s.box || '',
-        s.unit_number || '',
-        s.property_name || '',
-        s.work_type || '',
-        s.description || '',
-        s.target_time || '',
-        getShortName(staffMember ? staffMember.name : s.staff_name || ''),
-        s.area || '',
-        s.transport || '',
-        s.co_worker ? s.co_worker.split(/[,、]/).map(name => getShortName(name.trim())).filter(Boolean).join(', ') : '',
-        s.request_number || '',
-        s.result || '未対応',
-        cleanMetadata(s.notes)
-      ];
-    });
+    const rows: (string | number)[][] = [];
+    const byDate = schedulesByDateIn(days);
+    for (const d of days) {
+      // 表に出ている日は、表と同じ並び（手で並べ替えた順も）のまま
+      const dayList = d === selectedDate ? sortedSchedules : sortForTable(cleanseForTable(byDate.get(d) ?? []));
+      for (const s of dayList) {
+        if (isLrtSchedule(s)) continue;
+        rows.push(multi ? [excelDateSerial(d), ...excelRowOf(s)] : excelRowOf(s));
+      }
+    }
 
     if (rows.length === 0) {
-      alert('現在表示されている予定（データ）はありません。');
-      return;
+      alert(multi ? 'この期間の予定（データ）はありません。' : '現在表示されている予定（データ）はありません。');
+      return 0;
     }
 
     // ワークブックとワークシートの初期化
@@ -215,6 +238,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
     // 列幅の設定 (wch: 文字数単位)
     const colWidths = [
+      ...(multi ? [{ wch: 14 }] : []), // 日付
       { wch: 8 },  // 区分
       { wch: 8 },  // タイプ
       { wch: 8 },  // BOX
@@ -232,6 +256,7 @@ export const GridView: React.FC<GridViewProps> = ({
       { wch: 30 }  // 備考
     ];
     ws['!cols'] = colWidths;
+    if (multi) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: headers.length - 1 } }) };
 
     // セルのスタイル設定（游ゴシック、上揃え、折り返し表示 wrapText）
     const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
@@ -283,6 +308,13 @@ export const GridView: React.FC<GridViewProps> = ({
             left: { style: 'thin', color: { rgb: '595959' } },
             right: { style: 'thin', color: { rgb: '595959' } }
           };
+          // 日付の列は Excel の日付（曜日つきの表示。並べ替え・絞り込みが日付として効く）
+          if (multi && c === 0) {
+            ws[cellRef].t = 'n';
+            ws[cellRef].z = '[$-411]yyyy/m/d(aaa)';
+            ws[cellRef].s.numFmt = '[$-411]yyyy/m/d(aaa)';
+            ws[cellRef].s.alignment = { vertical: 'top', horizontal: 'center' };
+          }
         }
       }
     }
@@ -292,8 +324,37 @@ export const GridView: React.FC<GridViewProps> = ({
     const staffName = filterStaff !== 'all' 
       ? (staff.find(st => st.id === Number(filterStaff))?.name || '担当者')
       : '全体';
-    XLSX.writeFile(wb, `${selectedDate}_${staffName}_予定表.xlsx`);
+    XLSX.writeFile(wb, `${rangeFileLabel(from, to)}_${staffName}_予定表.xlsx`);
+    return rows.length;
   };
+
+  // 期間を選ぶ小さな窓（「Excelで開く」を押すと開く）
+  const [excelRangeOpen, setExcelRangeOpen] = useState(false);
+  const [excelFrom, setExcelFrom] = useState(selectedDate);
+  const [excelTo, setExcelTo] = useState(selectedDate);
+  const excelRangeRef = useRef<HTMLDivElement | null>(null);
+  const openExcelRange = () => {
+    setExcelFrom(selectedDate);
+    setExcelTo(selectedDate);
+    setExcelRangeOpen(true);
+  };
+  useEffect(() => {
+    if (!excelRangeOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (!excelRangeRef.current || !t || excelRangeRef.current.contains(t)) return;
+      // 日付選びのカレンダーは body に出るので、そこを押しても閉じない
+      if (t instanceof Element && t.closest('.dp-popup')) return;
+      setExcelRangeOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setExcelRangeOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [excelRangeOpen]);
 
   const [showFullText, setShowFullText] = useState(false);
   // 人ごとにまとめる表示（人は左端の 1 枠、予定はその枠の中に並ぶ。2026-12-21 上田さん）。この端末に覚える
@@ -541,11 +602,9 @@ export const GridView: React.FC<GridViewProps> = ({
     ),
   });
 
-  const filteredSchedules = schedules.filter(s => {
+  // 表の絞り込み（日付以外）。期間の Excel にも同じものを効かせる（2026-12-22 上田さん「今の絞り込みを効かせる」）
+  const passesTableFilters = (s: Schedule): boolean => {
     if (s.work_type === '休暇' || isOfficeNotice(s)) {
-      return false;
-    }
-    if (s.date !== selectedDate) {
       return false;
     }
     if (myScheduleOnly && currentStaffId !== null) {
@@ -571,12 +630,13 @@ export const GridView: React.FC<GridViewProps> = ({
       if (!courseStr) return false;
     }
     return true;
-  });
+  };
+  const filteredSchedules = schedules.filter(s => s.date === selectedDate && passesTableFilters(s));
 
   // キャンセルの予定（予定・結果のどちらか）は、区分を未定にし、対応者・同行者・移動・コースを空で見せる（データは変えない）
-  const cleansedSchedules = filteredSchedules.map(s =>
-    isCancelledSchedule(s) ? { ...hideAssigneesIfCancelled(s), division: '未定' } : s
-  );
+  const cleanseForTable = (list: Schedule[]): Schedule[] =>
+    list.map(s => (isCancelledSchedule(s) ? { ...hideAssigneesIfCancelled(s), division: '未定' } : s));
+  const cleansedSchedules = cleanseForTable(filteredSchedules);
 
   const [sortColumn, setSortColumn] = useState<'default' | 'unit_number' | 'property_name' | 'target_time' | 'staff_name'>('default');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -619,31 +679,51 @@ export const GridView: React.FC<GridViewProps> = ({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const copyToastTimerRef = useRef<any>(null);
 
-  const sortedRaw = [...cleansedSchedules].sort((a, b) => {
-    if (sortColumn === 'default') {
-      return compareSchedules(a, b);
+  // 表の並べ方（期間の Excel でも、日ごとに同じ並べ方にする）
+  const sortForTable = (list: Schedule[]): Schedule[] => {
+    const sortedRaw = [...list].sort((a, b) => {
+      if (sortColumn === 'default') {
+        return compareSchedules(a, b);
+      }
+      let valA = '';
+      let valB = '';
+      if (sortColumn === 'unit_number') {
+        valA = String(a.unit_number || '');
+        valB = String(b.unit_number || '');
+      } else if (sortColumn === 'property_name') {
+        valA = String(a.property_name || '');
+        valB = String(b.property_name || '');
+      } else if (sortColumn === 'target_time') {
+        valA = String(a.target_time || '');
+        valB = String(b.target_time || '');
+      } else if (sortColumn === 'staff_name') {
+        valA = String(a.staff_name || '');
+        valB = String(b.staff_name || '');
+      }
+      const cmp = valA.localeCompare(valB, 'ja', { numeric: true });
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+    // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
+    // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
+    return sortColumn === 'default' ? orderFinishedFirstByStaff(gatherByStaff(sortedRaw)) : sortedRaw;
+  };
+  const sortedSchedules = sortForTable(cleansedSchedules);
+
+  // 期間の予定を日ごとに（表の絞り込みを効かせ、LRT は除く）。Excel の期間の窓と出力で使う
+  const schedulesByDateIn = (days: string[]): Map<string, Schedule[]> => {
+    const want = new Set(days);
+    const map = new Map<string, Schedule[]>();
+    for (const s of schedules) {
+      if (!want.has(s.date) || isLrtSchedule(s) || !passesTableFilters(s)) continue;
+      const list = map.get(s.date);
+      if (list) list.push(s); else map.set(s.date, [s]);
     }
-    let valA = '';
-    let valB = '';
-    if (sortColumn === 'unit_number') {
-      valA = String(a.unit_number || '');
-      valB = String(b.unit_number || '');
-    } else if (sortColumn === 'property_name') {
-      valA = String(a.property_name || '');
-      valB = String(b.property_name || '');
-    } else if (sortColumn === 'target_time') {
-      valA = String(a.target_time || '');
-      valB = String(b.target_time || '');
-    } else if (sortColumn === 'staff_name') {
-      valA = String(a.staff_name || '');
-      valB = String(b.staff_name || '');
-    }
-    const cmp = valA.localeCompare(valB, 'ja', { numeric: true });
-    return sortOrder === 'asc' ? cmp : -cmp;
-  });
-  // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
-  // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
-  const sortedSchedules = sortColumn === 'default' ? orderFinishedFirstByStaff(gatherByStaff(sortedRaw)) : sortedRaw;
+    return map;
+  };
+  // 選んでいる期間に出る行の数（窓を開いているときだけ数える）
+  const excelRangeCount = excelRangeOpen
+    ? [...schedulesByDateIn(datesBetween(excelFrom, excelTo)).values()].reduce((n, l) => n + l.length, 0)
+    : 0;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
@@ -2006,14 +2086,59 @@ export const GridView: React.FC<GridViewProps> = ({
               <WrapText size={16} />
             </button>
 
-            <button 
-              className="btn btn-action-excel" 
-              onClick={exportToExcel}
-              title="Excelファイル (.xlsx) としてダウンロードします"
-            >
-              <Download size={15} />
-              <span>Excelで開く</span>
-            </button>
+            <div className="excel-range-anchor" ref={excelRangeRef}>
+              <button 
+                className={`btn btn-action-excel${excelRangeOpen ? ' is-open' : ''}`}
+                onClick={() => (excelRangeOpen ? setExcelRangeOpen(false) : openExcelRange())}
+                title="Excelファイル (.xlsx) としてダウンロードします（期間を選んでまとめて出せます）"
+                aria-expanded={excelRangeOpen}
+              >
+                <Download size={15} />
+                <span>Excelで開く</span>
+              </button>
+              {excelRangeOpen && (
+                <div className="excel-range-pop" role="dialog" aria-label="Excelに出す期間">
+                  <div className="excel-range-presets" role="group" aria-label="よく使う期間">
+                    {([['day', 'この日'], ['week', 'この週'], ['month', 'この月']] as [RangePreset, string][]).map(([k, label]) => {
+                      const r = presetRange(k, selectedDate);
+                      const on = r.from === excelFrom && r.to === excelTo;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          className={`excel-range-chip${on ? ' is-on' : ''}`}
+                          aria-pressed={on}
+                          onClick={() => { setExcelFrom(r.from); setExcelTo(r.to); }}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="excel-range-dates">
+                    <DatePicker value={excelFrom} onChange={v => v && setExcelFrom(v)} noClear aria-label="期間のはじめ" />
+                    <span className="excel-range-tilde" aria-hidden>〜</span>
+                    <DatePicker value={excelTo} onChange={v => v && setExcelTo(v)} noClear aria-label="期間のおわり" />
+                  </div>
+                  <div className="excel-range-foot">
+                    <span className="excel-range-count">
+                      <span className="excel-range-num">{datesBetween(excelFrom, excelTo).length}</span>日・
+                      <span className="excel-range-num">{excelRangeCount.toLocaleString()}</span>件
+                      {filterStaff !== 'all' || myScheduleOnly || filterStatus !== 'all' || activeDivision !== 'all' || uncheckedFilter ? '（今の絞り込みで）' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="excel-range-go"
+                      disabled={excelRangeCount === 0}
+                      onClick={() => { if (exportRangeToExcel(excelFrom, excelTo) > 0) setExcelRangeOpen(false); }}
+                    >
+                      <Download size={16} />
+                      <span>出す</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button 
               className="btn btn-action-print" 
