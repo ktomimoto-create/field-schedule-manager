@@ -8,7 +8,7 @@ import { getShortName, getFullName, cleanMetadata, splitCoWorkers, canManageSche
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -327,6 +327,13 @@ export const GridView: React.FC<GridViewProps> = ({
   useEffect(() => {
     try { localStorage.setItem('field_app_grid_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
   }, [personBlockView]);
+  // 表の人の並び: 社員番号順（既定）かコース順か。この端末に覚える（2026-12-22 上田さん「社員番号かコースかで並び替えられるようにしたい（デフォルトは社員番号）」）
+  const [staffOrder, setStaffOrder] = useState<'code' | 'course'>(() => {
+    try { return localStorage.getItem('field_app_grid_staff_order') === 'course' ? 'course' : 'code'; } catch { return 'code'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_grid_staff_order', staffOrder); } catch { /* noop */ }
+  }, [staffOrder]);
   const [myScheduleOnly, setMyScheduleOnly] = useState(initialMyScheduleOnly);
   // 権限の読み込みが終わって作業者／管理者が分かったとき・FE 画面から開いたときに、既定の絞り込みを付け直す
   useEffect(() => {
@@ -668,10 +675,11 @@ export const GridView: React.FC<GridViewProps> = ({
   });
   // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
   // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
-  // 担当者どうしの順は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）
+  // 担当者どうしの順は、既定は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）。
+  // 切替ボタンでコース順（compareSchedules の順）にもできる
   const employeeCodeOf = (staffId: number) => staff.find(st => st.id === staffId)?.employee_code;
   const sortedSchedules = sortColumn === 'default'
-    ? orderFinishedFirstByStaff(gatherByStaff(orderStaffByEmployeeCode(sortedRaw, employeeCodeOf)))
+    ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : sortedRaw))
     : sortedRaw;
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
@@ -1942,6 +1950,23 @@ export const GridView: React.FC<GridViewProps> = ({
                 aria-pressed={personBlockView}
               >
                 <PersonBlockIcon size={16} />
+              </button>
+            )}
+
+            {/* 人の並び: 社員番号順 ⇔ コース順。今の並びのアイコンを出す（社員証＝社員番号順・道＝コース順） */}
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                className="btn btn-my-schedule"
+                onClick={() => setStaffOrder(o => (o === 'code' ? 'course' : 'code'))}
+                title={sortColumn !== 'default'
+                  ? '人の並び（社員番号順・コース順）は、いつもの順のときだけ（並べ替えを戻すと効く）'
+                  : staffOrder === 'code'
+                    ? '人を社員番号順に並べています（押すとコース順）'
+                    : '人をコース順に並べています（押すと社員番号順）'}
+                aria-label={staffOrder === 'code' ? '人の並び: 社員番号順' : '人の並び: コース順'}
+              >
+                {staffOrder === 'code' ? <IdCard size={16} /> : <Route size={16} />}
               </button>
             )}
 
