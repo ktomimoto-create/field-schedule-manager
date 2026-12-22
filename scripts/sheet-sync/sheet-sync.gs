@@ -484,6 +484,7 @@ function readDay_(date, file) {
     Object.keys(colOf).forEach(function (k) { item[k] = get(k); });
     // 同行者がセルの中で改行されている（「佐藤\n高倉」）→ カンマ区切りに
     item.co_worker = item.co_worker ? item.co_worker.split(/\s*\n\s*/).filter(String).join(',') : '';
+    moveTimeRestToNotes_(item);
     out.push(item);
   }
 
@@ -491,6 +492,84 @@ function readDay_(date, file) {
   var a1 = String(values[0] && values[0][0] || '');
   parseHeader_(a1.split(/\r?\n/)[0] || '').forEach(function (h) { out.push(h); });
   return out;
+}
+
+/**
+ * 時間の欄を、時間に入れてよい部分と、備考へ移す文字に分ける（アプリの frontend/src/utils/targetTimeSplit.ts と同じ考え方）。
+ * 時間に入れてよいのは「必ず」「AM」「PM」（午前・午後など、アプリで AM・PM に直る言い方を含む）「終日」「指定なし」と、
+ * 数字・「:」「/」「~」「迄」（アプリで直る「時」「分」「半」「まで」を含む）だけでできた値。それはそのまま返す。
+ * それ以外は、時刻（9:15・10時・13時30分。~ でつないだ範囲・迄も）か「日付＋迄」のところだけを時間にし、
+ * 備考にはもとの値を丸ごと移す（「12:00～13:00作業NG」を「作業NG」だけにすると意味が変わるため）。
+ * 1 行目だけで時間になるときは、2 行目からを備考へ（「PM\n管理事務所は敷地内」）。
+ * 電話番号（03-3796-6235）・「8号棟」・「24時間」・「12/16へ」は時間にしない。時刻が無ければ時間は空・全部を備考へ。
+ * 2026-12-22 上田さん「時間は必ず 以外数字と:/～しか入らないようにしたい」「迄はあるのか」→ AM・PM も残す・残りは備考へ移す
+ */
+var TIME_WORDS_ = /^(必ず|かならず|必|絶対|必着|今日中|当日中|終日|指定なし|am|a\.m\.|午前|午前中|ごぜん|朝|pm|p\.m\.|午後|午後中|ごご|夕方|昼から)$/i;
+var TIME_CLOCK_ = '(?:[01]?\\d|2[0-4])(?::[0-5]\\d|時(?:[0-5]?\\d分|半)?(?!間))';
+var TIME_TOKEN_ = new RegExp('(?<![\\d:/])(~\\s*)?(?:(' + TIME_CLOCK_ + ')(?:\\s*[~-]\\s*(' + TIME_CLOCK_ + '))?(迄|まで|マデ)?|(\\d{1,2}/\\d{1,2})(迄|まで))(?![\\d:/])');
+
+// 全角の英数字・記号を 1 文字ずつ半角に（文字数を変えないので、見つけた位置でもとの文字列を切れる）
+function timeHalf_(s) {
+  return s.replace(/[Ａ-Ｚａ-ｚ０-９：／]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[〜～]/g, '~').replace(/[ー－―−]/g, '-').replace(/\u3000/g, ' ');
+}
+// 空白をまとめる。改行は残す
+function timeTidy_(s) {
+  return String(s).split(/\r?\n/).map(function (l) { return l.replace(/[ \t]+/g, ' ').replace(/^[ \t\u3000]+|[ \t\u3000]+$/g, ''); }).filter(String).join('\n');
+}
+function timeClock_(t) {
+  var m = /^(\d{1,2})(?::(\d{2})|時(?:(\d{1,2})分|(半))?)$/.exec(t);
+  if (!m) return t;
+  var min = m[2] !== undefined ? m[2] : (m[4] ? '30' : ('0' + (m[3] || '0')).slice(-2));
+  return Number(m[1]) + ':' + min;
+}
+// そのまま時間に入れてよい値か（アプリの normalizeTargetTime で整う言い方を含む）
+function timeAllowed_(t) {
+  var h = timeHalf_(t).trim();
+  return TIME_WORDS_.test(h) || /^~?\s*[0-9][0-9:\/~時分半迄まで ]*$/.test(h) && !/時間/.test(h);
+}
+
+// 時間を画面と同じ形に整える（「16時まで」→「16:00迄」・「午後」→「PM」）。整えられないときはそのまま返す。
+// 1 行目だけを時間にするときに使う（画面の normalizeTargetTime と合わせ、取り込みとアプリの値が食い違わないように）
+function timeNorm_(s) {
+  var h = timeHalf_(s).trim();
+  if (/^(必ず|かならず|必|絶対|必着|今日中|当日中)$/.test(h)) return '必ず';
+  if (/^(am|a\.m\.|午前|午前中|ごぜん|朝)$/i.test(h)) return 'AM';
+  if (/^(pm|p\.m\.|午後|午後中|ごご|夕方|昼から)$/i.test(h)) return 'PM';
+  if (h === '終日' || h === '指定なし') return h;
+  var m = TIME_TOKEN_.exec(h);
+  if (!m || m.index !== 0 || m[0].length !== h.length) return s;
+  return m[5] ? m[5] + '迄'
+    : timeClock_(m[2]) + (m[3] ? '~' + timeClock_(m[3]) : '') + (m[4] || (m[1] && !m[3]) ? '迄' : '');
+}
+
+function splitTargetTime_(raw) {
+  var src = String(raw || '');
+  var t = timeTidy_(src);
+  if (!t) return { time: '', rest: '' };
+  if (timeAllowed_(t)) return { time: t, rest: '' };
+  var nlAt = t.indexOf('\n');
+  if (nlAt > 0 && timeAllowed_(t.slice(0, nlAt))) return { time: timeNorm_(t.slice(0, nlAt)), rest: t.slice(nlAt + 1) };
+  var m = TIME_TOKEN_.exec(timeHalf_(t));
+  if (!m) return { time: '', rest: t };
+  var time = m[5] ? m[5] + '迄'
+    : timeClock_(m[2]) + (m[3] ? '~' + timeClock_(m[3]) : '') + (m[4] || (m[1] && !m[3]) ? '迄' : '');
+  var remainder = timeTidy_(t.slice(0, m.index) + t.slice(m.index + m[0].length));
+  return { time: time, rest: remainder ? t : '' };
+}
+
+/** 行の時間に入らない文字を、備考の頭へ移す（同じ文字がもう頭にあれば足さない） */
+function moveTimeRestToNotes_(item) {
+  if (!item || item.target_time === undefined) return item;
+  var sp = splitTargetTime_(item.target_time);
+  item.target_time = sp.time;
+  if (sp.rest) {
+    var n = String(item.notes || '').trim();
+    if (!(n === sp.rest || n.indexOf(sp.rest + ' ') === 0 || n.indexOf(sp.rest + '\n') === 0)) {
+      item.notes = n ? sp.rest + ' ' + n : sp.rest;
+    }
+  }
+  return item;
 }
 
 /**
