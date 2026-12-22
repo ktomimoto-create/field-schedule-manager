@@ -2600,6 +2600,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 )}
                 {canViewAll && activeTab === 'month' && monthView === 'table' && (
                   <CalendarView
+                    profiles={profileCards}
                     viewMode="table"
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}

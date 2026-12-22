@@ -135,7 +135,12 @@ export const FIELD_LABELS: Partial<Record<keyof Schedule, string>> = {
   staff_name: '対応者', area: 'エリア', transport: '移動', co_worker: '同行者', result: '結果', notes: '備考',
   // 月間予定表の列（対応者を変えるとコースと区分も一緒に変わる）
   prefecture: '県別', time_limit: 'TIME', course: 'コース',
+  // 対応者の欄で「キャンセル」を選んだ・事由を入れたとき（utils/assigneeInput.ts）
+  status: '状況',
 };
+
+/** 確認のポップに出す状況の値 */
+export const STATUS_LABELS: Record<string, string> = { free: '通常', draft: '仮予定', confirmed: '確定', cancelled: 'キャンセル' };
 
 // 備考の裏の目印のうち、書き換えても残すもの（同行のつながり・シートに送らない印）。拠点の目印は保存（App.tsx）で付く
 const KEEP_NOTE_MARKERS = /\[__(?:parent_id:\d+|no_sync)__\]/g;

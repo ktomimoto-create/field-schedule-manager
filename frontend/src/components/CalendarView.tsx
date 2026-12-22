@@ -1,6 +1,13 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
-import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
+import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
+import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
+import { isCancelledSchedule } from '../utils/result';
+import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { cancelFieldsOf, hasCancelReason, readAssigneeInput } from '../utils/assigneeInput';
+
+/** 対応者のプルダウンの「キャンセル」 */
+const CANCEL_OPTION = '__cancel__';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
 import { applyHolidayDuty, fetchHolidayDuty, holidayCompanions, isOffDay, type HolidayDuty } from '../utils/holidayDuty';
@@ -289,6 +296,8 @@ const InlineInput: React.FC<InlineInputProps> = ({
 };
 
 interface CalendarViewProps {
+  /** エンジ名簿の全員（予定表のメンバーにいない人の顔に使う） */
+  profiles?: ProfileCard[];
   /** 表示（カード一覧 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'table';
   schedules: Schedule[];
@@ -317,6 +326,7 @@ interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
+  profiles = [],
   viewMode: viewModeProp,
   schedules,
   staff,
@@ -786,11 +796,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
 
       blended.sort(compareSchedules);
+      // 担当者ごとに、終わった予定（完了・NG）を上へ・終わった時刻の早い順に（行動予定表の表と同じ。
+      // 2026-12-22 上田さん「月間でもその人の予定では、上から終わった順にしてほしい」）
+      const ordered = orderFinishedFirstByStaff(blended);
 
       // 区分の絞り込み（フリーの行を作ったあとで絞る。フリーかどうかは全部の予定で決める）
       map[targetDate] = filterDivision === 'all'
-        ? blended
-        : blended.filter(s => keepRowForDivision(s, filterDivision, internalWorkTypes, staff));
+        ? ordered
+        : ordered.filter(s => keepRowForDivision(s, filterDivision, internalWorkTypes, staff));
     });
 
     return map;
@@ -1443,6 +1456,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       if (!value || value.trim() === '') {
         return;
       }
+      // 対応者の欄には人の名前・キャンセル・空だけ（事由は予定のある行でキャンセルにして備考へ。utils/assigneeInput.ts）
+      if (field === 'staff_name' && readAssigneeInput(value).kind === 'cancel') {
+        alert('予定の無い行の対応者には、「12/25へ」などの事由やキャンセルは入れられません。');
+        return;
+      }
       const parts = String(scheduleId).split('-');
       const isUnassigned = String(scheduleId).startsWith('temp-unassigned-');
       const tempStaffName = isUnassigned ? '' : parts[1];
@@ -1488,7 +1506,17 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         finalValue = toHalfWidth(value);
       }
 
-      if (field === 'staff_name') {
+      // 対応者の欄に「12/25へ」などの事由や「キャンセル」を入れたら、キャンセルにして事由を備考の頭へ（2026-12-22 上田さん）
+      const assigneeInput = field === 'staff_name' ? readAssigneeInput(value) : null;
+      if (assigneeInput?.kind === 'cancel') {
+        const original = schedules.find(s => s.id === Number(scheduleId));
+        if (!hasCancelReason(assigneeInput.reason, original?.notes)) {
+          alert('キャンセルにするときは、先に備考へキャンセルの事由を入れてください（対応者の欄に「12/25へ」のように事由を入れても、キャンセルにできます）。');
+          return;
+        }
+        Object.assign(extraFields, cancelFieldsOf(assigneeInput.reason, original?.notes));
+        finalValue = '';
+      } else if (field === 'staff_name') {
         const trimmedName = value.trim();
         if (trimmedName !== '') {
           const matchedStaff = findStaffByName(staff, trimmedName);
@@ -2181,6 +2209,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           nextStaffName: string;
           nextCourse: string | null;
           nextDivision: string | null;
+          /** 対応者の列に事由・キャンセルが入っていた（キャンセルにして事由を備考へ） */
+          cancel?: { reason: string | null };
         }> = {};
 
         try {
@@ -2242,7 +2272,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               }
               rowData.updateFields[targetField] = finalVal;
 
-              if (targetField === 'staff_name') {
+              if (targetField === 'staff_name' && readAssigneeInput(val).kind === 'cancel') {
+                const inp = readAssigneeInput(val) as { kind: 'cancel'; reason: string | null };
+                rowData.cancel = { reason: inp.reason };
+                rowData.nextStaffId = null;
+                rowData.nextStaffName = '';
+                rowData.nextCourse = '';
+                rowData.nextDivision = '未定';
+                delete rowData.updateFields.staff_name;
+              } else if (targetField === 'staff_name') {
+                rowData.cancel = undefined;
                 const trimmedName = val.trim();
                 if (trimmedName !== '') {
                   const matchedStaff = findStaffByName(staff, trimmedName);
@@ -2296,6 +2335,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               if (patch) Object.assign(rowData.updateFields, patch);
             }
           }
+
+          // 対応者の列に事由・キャンセルが入っていた行は、キャンセルにして事由を備考の頭へ。事由がどこにも無ければキャンセルにしない
+          const noReason: string[] = [];
+          for (const key of Object.keys(rowUpdates)) {
+            const rowData = rowUpdates[key];
+            if (!rowData.cancel) continue;
+            const notes = (rowData.updateFields.notes as string | undefined) ?? rowData.targetSched.notes;
+            if (!hasCancelReason(rowData.cancel.reason, notes)) {
+              noReason.push(rowData.targetSched.property_name || monthDay(rowData.targetDateStr));
+              rowData.nextStaffId = rowData.targetSched.staff_id ?? null;
+              rowData.nextStaffName = rowData.targetSched.staff_name || '';
+              rowData.nextCourse = rowData.targetSched.course ?? null;
+              rowData.nextDivision = rowData.targetSched.division ?? null;
+              continue;
+            }
+            Object.assign(rowData.updateFields, cancelFieldsOf(rowData.cancel.reason, notes));
+          }
+          if (noReason.length) alert(`キャンセルの事由が無いので、次の予定はキャンセルにしませんでした：${noReason.join('、')}\n備考に事由を入れてから、もう一度入れてください。`);
 
           // すぐには保存しない。まだ保存していない分（黄色の点線）にして、セルを出るとき・Enter で確かめる（行動予定の表と同じ）。
           // 予定のある行はセルの変更、予定の無い行（空き行）は作る予定の下書きにする
@@ -3433,7 +3490,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   
                                   const showPropName = group.property_name && !['（社内用務）', '（休暇）'].includes(group.property_name);
                                   // 行動予定表の公休・全体事項と同じく、人は顔（写真が無ければ頭文字）＋名前で出し、社内予定にはメガホンを付ける（2026-12-22 上田さん）
-                                  const people = group.staff_names.map(n => ({ name: n, member: findStaffByName(staff, n) }));
+                                  // メンバーにいない人（シートの「近藤」など）は、予定の拠点のエンジ名簿で 1 人に絞れれば顔写真を出す（行動予定表の公休と同じ）
+                                  const groupBranch = resolveScheduleBranch(group.items[0]);
+                                  const people = group.staff_names.map(n => {
+                                    const member = findStaffByName(staff, n);
+                                    return { name: n, member, faceUrl: member ? undefined : findProfileInBranch(profiles, n, groupBranch)?.avatar_url };
+                                  });
                                   const kindLabel = isHoliday ? group.work_type : `${group.work_type}${group.target_time ? ` ${group.target_time}` : ''}`;
 
                                   return (
@@ -3446,9 +3508,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       >
                                         {!isHoliday && <Megaphone size={12} className="freespace-badge-icon" aria-hidden="true" />}
                                         <span className="freespace-badge-kind">{kindLabel}{people.length > 0 || showPropName ? '：' : ''}</span>
-                                        {people.map(({ name, member }) => (
+                                        {people.map(({ name, member, faceUrl }) => (
                                           <span key={name} className="freespace-badge-person">
-                                            <StaffAvatar member={member} name={name} size={16} />
+                                            <StaffAvatar member={member} name={name} size={16} faceUrl={faceUrl} />
                                             {getShortName(name)}
                                           </span>
                                         ))}
@@ -3858,10 +3920,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   }
                   if (isLanes) {
                     // カード: 行動予定表のカード一覧と同じレーン。表の仮の行（フリー・未定の空き）は出さず、
-                    // キャンセルの担当を外した表示用の行は元の予定に戻す（レーンはキャンセルも担当のところに出す）
+                    // キャンセルの予定も出さない（行動予定表のカードと同じ。2026-12-22 上田さん「なんでキャンセルしたのが表示されるの？」）
                     const laneSchedules = daySchedules
                       .filter(s => !isTempSchedule(s))
-                      .map(s => scheduleById.get(String(s.id)) ?? s);
+                      .map(s => scheduleById.get(String(s.id)) ?? s)
+                      .filter(s => !isCancelledSchedule(s));
                     return (
                       <div
                         key={day.dateStr}
@@ -4057,6 +4120,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         placeholder={schedule.staff_name || '- 未設定 -'}
                                         aria-label="担当者"
                                         onChange={async (v) => {
+                                          // 「キャンセル」: 担当を外してキャンセルにする。事由は備考にあるものを使う（無ければ先に備考へ。2026-12-22 上田さん）
+                                          if (v === CANCEL_OPTION) {
+                                            stopEditingCell();
+                                            if (typeof schedule.id !== 'number') return;
+                                            if (!hasCancelReason(null, schedule.notes)) {
+                                              alert('キャンセルにするときは、先に備考へキャンセルの事由（「12/25へ」など）を入れてください。');
+                                              return;
+                                            }
+                                            await commitDraft([{
+                                              id: schedule.id,
+                                              name: schedule.property_name || '（物件名なし）',
+                                              before: beforeOf(schedule, cancelFieldsOf(null, schedule.notes)),
+                                              after: cancelFieldsOf(null, schedule.notes),
+                                            }], 'キャンセルへの変更');
+                                            return;
+                                          }
                                           const nextStaffId = v ? Number(v) : null;
                                           const nextStaff = staff.find(st => st.id === nextStaffId);
                                           
@@ -4108,6 +4187,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         autoFocus
                                         options={[
                                           { value: '', label: '- 未設定 -' },
+                                          // 予定のある行だけ。対応者の欄に入れられるのは、人・キャンセル・未設定だけ
+                                          ...(typeof schedule.id === 'number' && schedule.status !== 'cancelled' ? [{ value: CANCEL_OPTION, label: 'キャンセル' }] : []),
                                           ...staff.filter(st => st.is_active !== 0).map(st => ({ value: String(st.id), label: getShortName(st.name) })),
                                         ]}
                                       />
@@ -4143,9 +4224,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                           ) : (
                                             schedule.staff_name ? (
                                               <div style={{ display: 'flex', alignItems: 'center', width: '100%', containerType: 'inline-size' }}>
-                                                <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
-                                                  {getShortName(schedule.staff_name)}
-                                                </span>
+                                                {/* 名簿に無い協力会社など（トーヨー・ソシオ・ALSOK大阪…）も、行動予定表と同じ頭文字の丸付きの札（2026-12-22 上田さん「月間では協力会社はアイコンない」） */}
+                                                <NameBadge name={schedule.staff_name} fitReservePx={46} />
                                               </div>
                                             ) : (
                                               <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
