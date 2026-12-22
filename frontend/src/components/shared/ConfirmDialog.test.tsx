@@ -84,6 +84,14 @@ describe('キャンセルの事由（必須）', () => {
     expect(answers).toEqual([null])
   })
 
+  it('キャンセルから未対応に戻すときは、区分が未定・対応者が空になると知らせる（予定だけキャンセルの行も）', () => {
+    expect(resultChangeNote('キャンセル', '')).toBe('予定は確定に戻り、区分は未定に、対応者・同行者は空になります。')
+    const render0 = render(<>{resultConfirmOptions({ property_name: 'x', staff_name: 'y', result: '', status: 'cancelled' }, '', true).body}</>)
+    expect(render0.container.textContent).toContain('キャンセル→未対応')
+    expect(render0.container.textContent).toContain('区分は未定に')
+    render0.unmount()
+  })
+
   it('キャンセル以外では入力欄を出さない', () => {
     expect(resultConfirmOptions({ property_name: 'x', staff_name: 'y', result: '' }, '完了', true).input).toBeUndefined()
   })
