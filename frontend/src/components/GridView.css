@@ -2316,7 +2316,10 @@ tr:hover .cell-edit-modal-btn {
   right: 0;
   z-index: 300;
   box-sizing: border-box;
-  width: 340px;
+  /* 日付の欄が曜日まで入る幅に合わせて広がる（2026-12-22 上田さん「曜日が切れてる」）。画面からははみ出さない */
+  width: max-content;
+  min-width: 340px;
+  max-width: calc(100vw - 24px);
   padding: 12px;
   display: grid;
   gap: 10px;
@@ -2354,10 +2357,13 @@ tr:hover .cell-edit-modal-btn {
 }
 .excel-range-dates {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: max-content auto max-content;
   align-items: center;
   gap: 6px;
 }
+/* 日付の欄は「2026/12/01（火）」を省略せず全部見せる（共有の DatePicker は狭いと「…」で切る作り） */
+.excel-range-dates .dp-input { width: auto; }
+.excel-range-dates .dp-value { flex: none; overflow: visible; white-space: nowrap; }
 .excel-range-tilde { color: var(--text-secondary); }
 .excel-range-foot {
   display: flex;
