@@ -7,6 +7,7 @@ import type { Schedule, Staff, UserRole, WorkType } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
+import { isPersonalLeave } from '../utils/leave';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
 import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
@@ -499,7 +500,7 @@ export const GridView: React.FC<GridViewProps> = ({
   };
 
   const daySchedules = schedules.filter(
-    s => s.date === selectedDate && s.work_type !== '休暇'
+    s => s.date === selectedDate && !isPersonalLeave(s)
   );
   
   // 残件数: キャンセルは数えない。委託は既定では数えず、切り替えで数える（端末ごとに覚える）
@@ -598,10 +599,10 @@ export const GridView: React.FC<GridViewProps> = ({
   // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
   // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
   const holidayStaff = schedules
-    .filter(s => s.date === selectedDate && s.work_type === '休暇')
+    .filter(s => s.date === selectedDate && isPersonalLeave(s))
     .map(s => {
       const st = staff.find(st => st.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
-      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || '不明'), member: st };
+      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || ''), member: st };
     })
     .filter(h => h.name)
     .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
@@ -625,14 +626,15 @@ export const GridView: React.FC<GridViewProps> = ({
     name,
     dateLabel: personDayLabel,
     getCount: () => personDayCount(
-      schedules.filter(s => s.date === selectedDate && s.work_type !== '休暇' && !isOfficeNotice(s)),
+      schedules.filter(s => s.date === selectedDate && !isPersonalLeave(s) && !isOfficeNotice(s)),
       staff, member, name,
     ),
   });
 
   // 表の絞り込み（日付以外）。期間の Excel にも同じものを効かせる（2026-12-22 上田さん「今の絞り込みを効かせる」）
   const passesTableFilters = (s: Schedule): boolean => {
-    if (s.work_type === '休暇' || isOfficeNotice(s)) {
+    // 人の付いていない「休暇」は、休みではなくふつうの予定として出す（utils/leave.ts）
+    if (isPersonalLeave(s) || isOfficeNotice(s)) {
       return false;
     }
     if (myScheduleOnly && currentStaffId !== null) {
