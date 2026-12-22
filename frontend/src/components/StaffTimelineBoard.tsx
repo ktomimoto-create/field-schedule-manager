@@ -449,7 +449,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
                   <span
                     className={`stl-move leg-${p.legKind}`}
                     style={{ left: `${pct(moveFrom)}%`, width: `${pct(moveFrom + p.move) - pct(moveFrom)}%`, top: MOVE_Y }}
-                    title={`移動 ${p.move} 分の見込み（${LEG_LABEL[p.legKind]}${p.move < MOVE_BUFFER_MIN ? '。200m 以内の隣なので余裕は足していません' : '・余裕 10 分を含む'}）`}
+                    title={`移動 ${p.move} 分の見込み（${LEG_LABEL[p.legKind]}${p.traffic ? '・Google の渋滞込みの所要時間' : ''}${p.move < MOVE_BUFFER_MIN ? '。200m 以内の隣なので余裕は足していません' : '・余裕 10 分を含む'}）`}
                   >
                     <span>
                       {LegIcon && <LegIcon size={11} />}

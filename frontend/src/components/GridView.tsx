@@ -19,7 +19,11 @@ import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
-import { placeTone, placeToneTitle } from '../utils/placeTone';
+import { placeToneTitle } from '../utils/placeTone';
+import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { orderPlaces } from '../utils/areaOrder';
+import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
+import { distanceM } from '../utils/feEvents';
 import { rowToneClass } from '../utils/rowTone';
 import { stageOf, stageSince, STAGE_TEXT } from '../utils/stage';
 import { progressSegments } from '../utils/progressSegments';
@@ -40,7 +44,7 @@ import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
-import { appendCancelReason, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
+import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcPropertyUrl, fcRequestUrl } from '../utils/fcLink';
@@ -143,7 +147,7 @@ export const GridView: React.FC<GridViewProps> = ({
   schedules,
   staff,
   onOpenAddModal,
-  onOpenEditModal,
+  onOpenEditModal: onOpenEditModalProp,
   onSave,
   currentUserRole,
   currentStaffId,
@@ -161,6 +165,9 @@ export const GridView: React.FC<GridViewProps> = ({
   onSetProgress,
   loadStatusHistory,
 }) => {
+  // 表で空に見せている欄（キャンセルの予定の対応者・同行者など）を、開いた画面で保存して消さないよう、元の予定を渡す
+  const onOpenEditModal = (sch: Schedule) =>
+    onOpenEditModalProp(schedules.find(x => String(x.id) === String(sch.id)) ?? sch);
   const [localDate, setLocalDate] = useState<string>(() => jstDate());
   const selectedDate = viewDate ?? localDate;
   const setSelectedDate = (d: string) => {
@@ -427,8 +434,11 @@ export const GridView: React.FC<GridViewProps> = ({
     return transportOf(st.name, vehicleUses, s.date || selectedDate, today);
   };
   // エリアのバッジ（カードと同じ、県ごとの色の丸・枠・薄い地。utils/placeTone.ts）。2026-12-21 上田さん「エリアはカードの時の色と合わせて」
-  const placeChipOf = (s: Pick<Schedule, 'prefecture' | 'area'>): React.ReactNode => {
-    const place = placeTone(s.prefecture || '', s.area || '');
+  // 県別・エリアが空の予定（大阪などの委託。住所からエリアを読むのが関東だけのため保存されていない）は、カードと同じく
+  // 物件マスタ・LRT の住所から出す（読むだけ。2026-12-21 上田さん「ALSOKの予定って依頼番号で引いてるのにエリア出てこないの？」）
+  const placeOf = usePlaceLabel(schedules);
+  const placeChipOf = (s: Schedule): React.ReactNode => {
+    const place = placeOf(s);
     if (!place) return null;
     return (
       <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
@@ -563,18 +573,10 @@ export const GridView: React.FC<GridViewProps> = ({
     return true;
   });
 
-  const cleansedSchedules = filteredSchedules.map(s => {
-    if (s.status === 'cancelled') {
-      return {
-        ...s,
-        division: '未定',
-        staff_id: null,
-        staff_name: '',
-        course: ''
-      };
-    }
-    return s;
-  });
+  // キャンセルの予定（予定・結果のどちらか）は、区分を未定にし、対応者・同行者・移動・コースを空で見せる（データは変えない）
+  const cleansedSchedules = filteredSchedules.map(s =>
+    isCancelledSchedule(s) ? { ...hideAssigneesIfCancelled(s), division: '未定' } : s
+  );
 
   const [sortColumn, setSortColumn] = useState<'default' | 'unit_number' | 'property_name' | 'target_time' | 'staff_name'>('default');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -646,6 +648,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
   const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  // エリアの区役所・市役所あたりの位置（人の枠の「回るエリア」を拠点から近い順に並べる）
+  const areaPos = useAreaPositions(sortedSchedules);
   // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
   const resultAudits = useResultAudits(sortedSchedules);
 
@@ -1023,8 +1027,11 @@ export const GridView: React.FC<GridViewProps> = ({
     const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
     // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
     const transports = new Map<string, React.ReactNode>();
-    // 回るエリア（予定の順に、同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
-    const places = new Map<string, React.ReactNode>();
+    // 回るエリア（同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
+    // 並びは拠点（東は本社・西は大阪支店）から近い順（utils/areaOrder.ts）
+    const placeItems = new Map<string, { key: string; node: React.ReactNode; prefLabel: string; areaLabel: string; dist: number | null }>();
+    const blockBranch = member ? resolveStaffBranch(member) : (viewSchedules[b.start]?.branch === 'osaka' ? 'osaka' : 'tokyo');
+    const basePos = planCtx.branchPos?.(blockBranch === 'osaka' ? 'osaka' : 'honsha') ?? null;
     // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
     const divisions = [...new Set(viewSchedules.slice(b.start, b.start + b.size).map(s => (s.division || '').trim()).filter(Boolean))];
     if (b.kind !== 'cancel') {
@@ -1032,11 +1039,19 @@ export const GridView: React.FC<GridViewProps> = ({
         if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
         const t = transportBadgeOf(s);
         if (t && !transports.has(t.key)) transports.set(t.key, t.node);
-        const pk = `${(s.prefecture || '').trim()}|${(s.area || '').trim()}`;
-        if (pk !== '|' && !places.has(pk)) {
-          const chip = placeChipOf(s);
-          if (chip) places.set(pk, chip);
+        // 札は画面に出る「県＋エリア」でまとめる（県別が空・「23」・読めない値でも、同じ港区なら 1 つ）
+        const tone = placeOf(s);
+        if (!tone) continue;
+        const pk = `${tone.prefLabel}|${tone.areaLabel}`;
+        const at = areaPos[areaKeyOf(s)] ?? null;
+        const dist = basePos && at ? distanceM(basePos, at) : null;
+        const known = placeItems.get(pk);
+        if (known) {
+          if (dist !== null && (known.dist === null || dist < known.dist)) known.dist = dist;
+          continue;
         }
+        const chip = placeChipOf(s);
+        if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: tone.prefLabel, areaLabel: tone.areaLabel, dist });
       }
     }
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
@@ -1098,9 +1113,9 @@ export const GridView: React.FC<GridViewProps> = ({
               {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
             </div>
           )}
-          {places.size > 0 && (
+          {placeItems.size > 0 && (
             <div className="person-block-places" aria-label="回るエリア">
-              {[...places.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+              {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
             </div>
           )}
           {overdue.length > 0 && (
@@ -1672,6 +1687,8 @@ export const GridView: React.FC<GridViewProps> = ({
   const formatJapaneseDate = (dateStr: string) => {
     const d = new Date(dateStr);
     const weekDays = ['日', '月', '火', '水', '木', '金', '土'];
+    // スマホは年を省いて 1 行に収める（「2026年 12月21 日(月)」が 3 行に折れていた。2026-12-21 上田さん）
+    if (isPhone) return `${d.getMonth() + 1}/${d.getDate()}（${weekDays[d.getDay()]}）`;
     return `${d.getFullYear()}年 ${d.getMonth() + 1}月${d.getDate()}日 (${weekDays[d.getDay()]})`;
   };
 

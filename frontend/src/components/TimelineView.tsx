@@ -15,6 +15,8 @@ import './TimelineView.css';
 
 interface TimelineViewProps {
   schedules: Schedule[];
+  /** 担当に予定が無いときの文言（既定は「予定はありません」） */
+  emptyText?: string;
   staff: Staff[];
   onOpenEditModal: (schedule: Schedule) => void;
   currentUserRole: UserRole;
@@ -48,6 +50,8 @@ interface TimelineViewProps {
   onToggleCollapse?: (staffId: number) => void;
   /** 見出しの右に足す表示（動態管理の状態など） */
   renderHeaderExtra?: (member: Staff) => React.ReactNode;
+  /** 見出しのすぐ下に足す表示（動態管理の、その人の全体事項など）。たたんでいても出す */
+  renderBelowHeader?: (member: Staff) => React.ReactNode;
   /** 見出しを押したとき（地図をその人に寄せるなど） */
   onSelectStaff?: (staffId: number) => void;
   selectedStaffId?: number | null;
@@ -56,7 +60,7 @@ interface TimelineViewProps {
 }
 
 export const TimelineView: React.FC<TimelineViewProps> = ({
-  schedules,
+  schedules, emptyText,
   staff,
   onOpenEditModal,
   currentUserRole,
@@ -74,6 +78,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   collapsedIds,
   onToggleCollapse,
   renderHeaderExtra,
+  renderBelowHeader,
   onSelectStaff,
   selectedStaffId,
   staffFilter,
@@ -512,11 +517,12 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   <ChevronDown size={16} className="board-collapse-icon" />
                 ))}
               </div>
+              {renderBelowHeader?.(member)}
 
               {!(collapsible && collapsed.has(member.id)) && (
               <div className="board-cards-list">
                 {memberSchedules.length === 0 ? (
-                  <div className="empty-board-slot">予定はありません</div>
+                  <div className="empty-board-slot">{emptyText ?? '予定はありません'}</div>
                 ) : (
                   memberSchedules.map((schedule, idx) => {
                     const isCompleted = schedule.result === '完了';

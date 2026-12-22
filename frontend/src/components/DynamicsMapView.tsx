@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, Megaphone, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
-import { compareSchedules, getShortName, normalizeTargetTime } from '../types';
+import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
 import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
@@ -14,7 +14,7 @@ import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } fro
 import { StaffAvatar } from './ScheduleCards';
 import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
-import { isOfficeNotice } from '../utils/dayNotices';
+import { dayNoticesOf, isOfficeNotice, noticesByPerson } from '../utils/dayNotices';
 import { isSameSite } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
@@ -25,6 +25,7 @@ import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
+import { isResultClosed } from '../utils/result';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
 
@@ -86,6 +87,8 @@ interface Props {
   onOpenEditModal: (s: Schedule) => void;
   onUpdateResult: (scheduleId: number | string, result: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null) => Promise<void>;
   onReorder: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
+  /** スマホの画面: 地図を上に大きく、一覧は人の行だけ（押した人だけ開く）、開いても終わった便は出さない */
+  compact?: boolean;
 }
 
 const statusOf = (events: FeEvent[]): Status => {
@@ -130,7 +133,7 @@ const readSettings = (): MapSettings => {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder }) => {
+export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder, compact = false }) => {
   const realToday = jstDate();
   const today = date ?? realToday;
   const shiftDay = (days: number) => {
@@ -306,7 +309,76 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       else next.add(id);
       return next;
     });
-  const allCollapsed = shownIds.size > 0 && [...shownIds].every(id => collapsed.has(id));
+  // スマホでは、はじめは全員たたんでおき、押した人だけ開く（地図を一覧で覆わない）
+  const [opened, setOpened] = useState<Set<number>>(() => new Set());
+  const collapsedIds = useMemo(
+    () => (compact ? new Set([...shownIds].filter(id => !opened.has(id))) : collapsed),
+    [compact, shownIds, opened, collapsed],
+  );
+  const toggleFold = (id: number) => {
+    if (!compact) return toggleCollapsed(id);
+    setOpened(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allCollapsed = shownIds.size > 0 && [...shownIds].every(id => collapsedIds.has(id));
+  const setAllFolded = (fold: boolean) => {
+    if (compact) setOpened(fold ? new Set() : new Set(shownIds));
+    else setCollapsed(fold ? new Set(shownIds) : new Set());
+  };
+  // スマホの一覧には、終わった便（完了・NG・キャンセル）を出さない（進み具合のバーと残りの数には入る）
+  // 社内用務（全体事項）は予定のカードにせず、人の見出しの下と一覧の上に出す（2026-12-21 上田さん「社内用務（備考）はここじゃなくて、別で表現したい」）
+  const listSchedules = useMemo(
+    () => schedules.filter(s => !isOfficeNotice(s) && (!compact || (!isResultClosed(s.result) && s.status !== 'cancelled'))),
+    [compact, schedules],
+  );
+  const dayNotices = useMemo(
+    () =>
+      dayNoticesOf(
+        schedules.filter(s => s.date === today),
+        s => {
+          const st = staff.find(x => x.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
+          return getShortName(st ? st.name : s.staff_name || '');
+        },
+      ),
+    [schedules, staff, today],
+  );
+  // 一覧に見出しがある人の分は見出しの下へ。見出しの無い人の用務と全員の行事は一覧の上へ
+  const personNotices = useMemo(() => noticesByPerson(dayNotices, new Set(listedIds.map(id => `id:${id}`))), [dayNotices, listedIds]);
+  const topNotices = useMemo(
+    () =>
+      dayNotices.flatMap((n): { key: string; kind: 'task' | 'event'; text: string; schedule?: Schedule }[] => {
+        if (n.kind === 'event') return [{ key: n.key, kind: n.kind, text: n.text, schedule: n.schedule }];
+        const rest = n.people.filter(pp => !(pp.schedule.staff_id != null && listedIds.includes(pp.schedule.staff_id)));
+        return rest.length ? [{ key: n.key, kind: n.kind, text: `${n.title}：${rest.map(pp => pp.name + pp.extra).join('・')}`, schedule: rest.length === 1 ? rest[0].schedule : undefined }] : [];
+      }),
+    [dayNotices, listedIds],
+  );
+  // 押すと予定の画面を開いて直せる（表の全体事項と同じ。予定管理者・閲覧者）
+  const canOpenNotice = canManageSchedules(currentUserRole) || currentUserRole === 'viewer';
+  const noticeOpenProps = (s: Schedule | undefined, label: string) =>
+    !s || !canOpenNotice
+      ? {}
+      : {
+          role: 'button' as const,
+          tabIndex: 0,
+          'aria-label': `${label}を開いて直す`,
+          'data-open': '',
+          onClick: (e: React.MouseEvent) => {
+            e.stopPropagation();
+            onOpenEditModal(s);
+          },
+          onKeyDown: (e: React.KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenEditModal(s);
+            }
+          },
+        };
 
   // カード: カーソルを乗せた人（無ければ選んだ人）の状態・更新時刻・進み具合・現在地
   const cardPerson = people.find(p => p.key === (hoverKey ?? selectedKey)) || null;
@@ -632,7 +704,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
 
   return (
-    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}`}>
+    <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}${compact ? ' is-compact' : ''}`}>
       <aside className="dm-side" hidden={!settings.listOpen}>
         <div className="dm-date">
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
@@ -709,7 +781,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           <button
             type="button"
             className="dm-chip dm-fold-all"
-            onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(shownIds))}
+            onClick={() => setAllFolded(!allCollapsed)}
             title={allCollapsed ? 'すべて開く' : 'すべてたたむ'}
             aria-label={allCollapsed ? 'すべて開く' : 'すべてたたむ'}
           >
@@ -717,20 +789,45 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           </button>
         </div>
 
+        {topNotices.length > 0 && (
+          <ul className="dm-notices" aria-label="全体事項">
+            {topNotices.map(n => (
+              <li key={n.key} className="dm-notice" title={`全体事項：${n.text}${n.schedule && canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, n.text)}>
+                {n.kind === 'event' ? <CalendarDays size={12} className="dm-notice-icon" aria-hidden /> : <Megaphone size={12} className="dm-notice-icon" aria-hidden />}
+                <span className="dm-notice-text">{n.text}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="dm-list dm-board">
           <TimelineView
             embedded
             finishedFirst
             collapsible
-            schedules={schedules}
+            schedules={listSchedules}
+            emptyText={compact ? '残りの便はありません（終わった便は「今日」のタブで見られます）' : undefined}
             staff={staff}
             staffFilter={m => shownIds.has(m.id)}
-            collapsedIds={collapsed}
-            onToggleCollapse={toggleCollapsed}
+            collapsedIds={collapsedIds}
+            onToggleCollapse={toggleFold}
             selectedStaffId={selected?.member?.id ?? null}
             onSelectStaff={id => {
               const p = personById.get(id);
               if (p) focus(p);
+            }}
+            renderBelowHeader={m => {
+              const list = personNotices.get(`id:${m.id}`);
+              if (!list?.length) return null;
+              return (
+                <ul className="dm-notices is-person" aria-label={`${getShortName(m.name)} さんの全体事項`}>
+                  {list.map(n => (
+                    <li key={n.key} className="dm-notice" title={`全体事項：${n.title}${n.extra}${canOpenNotice ? '（押すと開いて直せます）' : ''}`} {...noticeOpenProps(n.schedule, `${n.title}${n.extra}`)}>
+                      <Megaphone size={12} className="dm-notice-icon" aria-hidden />
+                      <span className="dm-notice-text">{n.title}{n.extra}</span>
+                    </li>
+                  ))}
+                </ul>
+              );
             }}
             renderHeaderExtra={m => {
               const p = personById.get(m.id);

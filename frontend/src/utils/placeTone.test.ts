@@ -80,3 +80,18 @@ describe('placeTone（関東以外の県）', () => {
     expect(kyoto).not.toBe('#888780');
   });
 });
+
+describe('placeTone（県別に県として読めない値が入っている）', () => {
+  it('「110022」のような値は県別が空として読み、エリアの名前から県を決める（2026-12-21 上田さん: 港区が 2 つで色が違う）', () => {
+    const t = placeTone('110022', '港区')!
+    expect(t.prefLabel).toBe('23区')
+    expect(t.color).toBe(placeTone('23', '港区')!.color)
+    expect(placeTone('110022', '')).toBeNull()
+  })
+
+  it('本当の県名（長野・東京）はそのまま', () => {
+    expect(placeTone('長野', '松本市')!.prefLabel).toBe('長野県')
+    expect(placeTone('東京', '')!.prefLabel).toBe('東京都')
+  })
+})
+

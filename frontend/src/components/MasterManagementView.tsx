@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Staff, WorkType, UserRole, Branch } from '../types';
-import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment } from '../types';
+import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment, splitKnownSurname } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2, Eye } from 'lucide-react';
 import { supabase, talkScriptSupabase } from '../supabaseClient';
@@ -230,18 +230,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
 
           // 苗字と名前の間に半角スペースを挿入する（getShortNameが正しく機能するようにするため）
           if (profileName) {
-            const SURNAMES = [
-              '平本', '築地', '藤井', '神崎', '原', '土橋', '藤田', '佐藤', '吉沼', '小山', 
-              '高橋', '畦崎', '松下', '淺沼', '山内', '中川', '阿部', '藤崎', '本間', '丸山', 
-              '清水', '塙', '伊比', '石山', '平井', '豊見本', '富本', '池宮', '高倉'
-            ];
-            const matchedSurname = SURNAMES.find(s => profileName.startsWith(s));
-            if (matchedSurname && profileName !== matchedSurname) {
-              const firstName = profileName.slice(matchedSurname.length).trim();
-              if (firstName) {
-                profileName = `${matchedSurname} ${firstName}`;
-              }
-            }
+            profileName = splitKnownSurname(profileName);
           }
 
           const updateData: any = {};
@@ -647,19 +636,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                       const mem = engMembers.find(m => m.employee_id === selectedEmpId);
                       if (mem) {
                         let formattedName = mem.display_name ? mem.display_name.trim() : '';
-                        const SURNAMES = [
-                          '平本', '築地', '藤井', '神崎', '原', '土橋', '藤田', '佐藤', '吉沼', '小山', 
-                          '高橋', '畦崎', '松下', '淺沼', '山内', '中川', '阿部', '藤崎', '本間', '丸山', 
-                          '清水', '塙', '伊比', '石山', '平井', '豊見本', '富本', '村木', '万野', '突丁',
-                          '秋山', '上田', '大川', '諸川', '石﨑', '石崎', '岡﨑', '岡崎'
-                        ];
-                        const matchedSurname = SURNAMES.find(s => formattedName.startsWith(s));
-                        if (matchedSurname && formattedName !== matchedSurname && !formattedName.includes(' ')) {
-                          const firstName = formattedName.slice(matchedSurname.length).trim();
-                          if (firstName) {
-                            formattedName = `${matchedSurname} ${firstName}`;
-                          }
-                        }
+                        formattedName = splitKnownSurname(formattedName);
                         setNewStaffName(formattedName);
                         setNewStaffEmail(mem.email || '');
                         setNewStaffEmpCode(mem.employee_id || '');

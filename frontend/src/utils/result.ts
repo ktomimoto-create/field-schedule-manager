@@ -50,3 +50,27 @@ export const resultChange = (
     : { result: choice, startedAt: s.started_at || nowHm, completedAt: nowHm }
   return wasCancelled ? { ...base, status: 'confirmed' } : base
 }
+
+const PARENT_ID_RE = /\[__parent_id:(\d+)__\]/
+
+/**
+ * 親の予定がキャンセルの、同行者の子予定（notes の [__parent_id:N__]）を、表示用にキャンセル扱いにする。
+ * 親を確定に戻せば子も元に戻る（データは変えない）。変わる行が無ければ同じ配列を返す
+ */
+export const markCancelledCoWorkerChildren = <T extends Pick<Schedule, 'id' | 'status' | 'result' | 'notes'>>(list: T[]): T[] => {
+  const cancelled = new Set<string>()
+  for (const s of list) if (isCancelledSchedule(s)) cancelled.add(String(s.id))
+  if (cancelled.size === 0) return list
+  let changed = false
+  const out = list.map(s => {
+    const m = s.notes ? PARENT_ID_RE.exec(s.notes) : null
+    if (!m || !cancelled.has(m[1]) || s.status === 'cancelled') return s
+    changed = true
+    return { ...s, status: 'cancelled' as const }
+  })
+  return changed ? out : list
+}
+
+/** キャンセルの予定は、対応者・同行者・移動・コースを空で見せる（日別予定表。データは変えない） */
+export const hideAssigneesIfCancelled = <T extends Pick<Schedule, 'status' | 'result' | 'staff_id' | 'co_worker' | 'transport' | 'course'> & { staff_name?: string }>(s: T): T =>
+  isCancelledSchedule(s) ? { ...s, staff_id: null, staff_name: '', co_worker: null, transport: null, course: '' } : s

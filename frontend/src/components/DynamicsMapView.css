@@ -1241,3 +1241,69 @@
   background: #ef4444;
   box-sizing: border-box;
 }
+
+/* スマホ（767px 以下）: 地図を 280px にして、一覧に残りの高さを渡す（2026-12-21 上田さん）。
+   地図が 360px 固定で、一覧は 134px（1 人ぶん）しか見えなかった。一覧を閉じれば地図が全体に広がる。
+   状態の絞り込みは 1 行で横に流す（折り返すと 2 行ぶん一覧が減る） */
+@media (max-width: 767px) {
+  .dm-view {
+    grid-template-rows: minmax(0, 1fr) 280px;
+    gap: 8px;
+    padding: 6px 8px 8px;
+  }
+  .dm-view.is-list-closed {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .dm-list {
+    max-height: none;
+  }
+  .dm-map-wrap,
+  .dm-map {
+    min-height: 0;
+  }
+  .dm-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .dm-filters .dm-chip {
+    flex: 0 0 auto;
+  }
+}
+
+/* 全体事項（社内用務）: 予定のカードにせず、一覧の上と人の見出しの下に出す（表の人の枠の全体事項と同じ見た目）（2026-12-21） */
+.dm-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.dm-notices.is-person {
+  margin: 0;
+  padding: 0 12px 8px 52px;
+}
+.dm-notice {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.dm-notice-icon { flex: none; margin-top: 3px; color: #d97706; }
+.dm-notice-text { min-width: 0; overflow-wrap: anywhere; }
+.dark-theme .dm-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .dm-notice-icon { color: #fbbf24; }
+.dm-notice[data-open] { cursor: pointer; }
+.dm-notice[data-open]:hover { filter: brightness(1.12); }
+.dm-notice[data-open]:focus-visible { outline: 2px solid #d97706; outline-offset: 1px; }
