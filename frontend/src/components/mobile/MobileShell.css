@@ -765,7 +765,8 @@ img.m-avatar {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
   opacity: calc(1 - var(--g));
 }
-/* 動いている間の水のしずく（タブの上）。下の本物のタブはぼかして沈め、写しを拡大して水面のように揺らす。ふちだけが光る */
+/* 動いている間の水のしずく（タブの上）。中はレンズ（真ん中は拡大、ふちは縮んで色がにじむ）。
+   ふちは外側に細い暗い線と、内側の上下に光の筋。白く光らせたり影で浮かせたりはしない */
 .m-water {
   z-index: 2;
   opacity: var(--g);
@@ -776,21 +777,38 @@ img.m-avatar {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 55%);
   box-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
-    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.32);
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+    inset 0 -1.5px 1px rgba(255, 255, 255, 0.22),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
 }
-/* しずくの中の写し（タブのアイコンと文字）。useLiquidTabbar が本物の位置に合わせて少し拡大し、#m-water のゆがみで揺らす */
+/* レンズの下地は帯と同じ色にして、下の本物のタブを隠す（しずくは透明に見える） */
 .m-lens-view {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   overflow: hidden;
-  background: rgba(28, 28, 30, 0.5);
-  -webkit-backdrop-filter: blur(7px) saturate(170%);
-  backdrop-filter: blur(7px) saturate(170%);
+  background: rgba(38, 38, 42, 0.88);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.m-lens-band {
+  position: absolute;
+  inset: 0;
+}
+/* 真ん中: 拡大した写し。中間・ふちの写しがその上に重なる */
+/* 中間: ほぼ等倍。うっすら色ずれ */
+.m-lens-band.is-mid {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 66%, #000 74%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 66%, #000 74%);
+  filter: drop-shadow(-0.8px 0 0 rgba(40, 230, 170, 0.5)) drop-shadow(0.8px 0 0 rgba(110, 90, 255, 0.5));
+}
+/* ふち: 縮めた写し（外側の絵が回り込む）。左右に強めの色ずれを付けてにじませる */
+.m-lens-band.is-rim {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 88%, #000 94%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 88%, #000 94%);
+  filter: drop-shadow(-1.5px 0 0 rgba(40, 230, 170, 0.75)) drop-shadow(1.5px 0 0 rgba(110, 90, 255, 0.75));
 }
 .m-lens-row {
   position: absolute;
@@ -799,17 +817,18 @@ img.m-avatar {
   left: 0;
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  filter: url(#m-water);
   will-change: transform;
 }
+/* しずくの中のアイコンと文字は、すべて選んだ色で映す（iOS と同じ） */
 .m-ghost {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  color: var(--m-label);
+  color: var(--m-tint);
   font-size: 10px;
+  font-weight: 700;
   min-width: 0;
 }
 .m-ghost span {
@@ -818,20 +837,9 @@ img.m-avatar {
   white-space: nowrap;
   transition: opacity 0.2s;
 }
-.m-ghost.is-lit {
-  color: var(--m-tint);
-  font-weight: 700;
-}
 .m-tabbar.is-mini .m-ghost span {
   opacity: 0;
   height: 0;
-}
-.m-water-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
 }
 .m-tab {
   position: relative;

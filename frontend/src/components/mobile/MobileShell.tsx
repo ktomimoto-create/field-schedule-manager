@@ -308,27 +308,25 @@ function TabBar<K extends string>({
       aria-label="画面の切り替え"
     >
       {/* 止まっている間の枠（タブの下）と、動いている間の水のしずく（タブの上）。どちらも useLiquidTabbar が動かす。
-          しずくの中には、タブのアイコンと文字の写しを少し拡大して置き、SVG のゆがみで水面のように揺らす */}
+          しずくの中はレンズ: 真ん中（is-core）は写しを拡大して透明なまま大きく映し、外に行くほど（is-mid → is-rim）
+          写しを縮めて外側の絵を回り込ませ、色ずれでにじませる（iOS のリキッドグラスの屈折） */}
       <div className="m-lens" />
       <div className="m-water" aria-hidden="true">
         <div className="m-lens-view">
-          <div className="m-lens-row">
-            {tabs.map(t => (
-              <div key={t.key} className="m-ghost">
-                {t.icon}
-                <span>{t.label}</span>
+          {(['is-core', 'is-mid', 'is-rim'] as const).map(band => (
+            <div key={band} className={`m-lens-band ${band}`}>
+              <div className="m-lens-row">
+                {tabs.map(t => (
+                  <div key={t.key} className="m-ghost">
+                    {t.icon}
+                    <span>{t.label}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
       </div>
-      <svg className="m-water-defs" width="0" height="0" aria-hidden="true" focusable="false">
-        <filter id="m-water" x="-15%" y="-15%" width="130%" height="130%" colorInterpolationFilters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.035" numOctaves="1" seed="7" result="noise" />
-          <feOffset in="noise" dx="0" dy="0" result="flow" />
-          <feDisplacementMap in="SourceGraphic" in2="flow" scale="0" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </svg>
       {tabs.map(t => (
         <button key={t.key} type="button" className="m-tab" aria-selected={t.key === value} title={t.label}>
           {t.icon}

@@ -8,9 +8,11 @@ import { startTransition, useEffect, useRef, type RefObject } from 'react'
  *   見た目は --g（0〜1）で、止まっている黒っぽい枠と水のしずくを少しずつ入れ替える（クラスで一気に切り替えない）
  * - 指でなぞるとレンズが付いてきて、離した所のタブを選ぶ
  * - 止まっている間は、選んでいるタブの下に黒っぽい枠として座る
- * - しずくの中には、タブのアイコンと文字の写し（.m-lens-row）を少し拡大して置き、SVG のゆがみ（#m-water）で
- *   水面のように揺らす。揺れは動く速さに合わせて強くなり、流れる向きに波が進む
- *   （2026-12-22 上田さん「水なので、下のアイコンとかが水面に揺れるように見えないとダメだよね」）
+ * - しずくはレンズ。中にタブのアイコンと文字の写し（.m-lens-row）を 3 枚置き、
+ *   真ん中（.is-core）は 1.25 倍に拡大して透明なまま大きく映し、外に行くほど（.is-mid 1.08 倍 → .is-rim 0.88 倍）
+ *   縮めて外側の絵を回り込ませる（ふちほど色ずれでにじませる）。しずくが伸び縮みしても、中の写しは縦横同じ倍率に戻して映す。
+ *   動いている間は帯より一回り大きくなり、上下にはみ出す
+ *   （2026-12-22 上田さん「水なので、下のアイコンとかが水面に揺れるように見えないとダメ」、iOS の電話アプリのスクショ「水の感じはこれね」）
  * レンズは毎フレーム transform と --g だけを書く（幅や上下を書き換えると、そのたびに組み直しが起きてカクつく）。
  * なぞっている間に色を付けるタブには .is-lit を付ける（選んでいるタブの色も同じ印で出す）。
  */
@@ -33,12 +35,15 @@ export function useLiquidTabbar(
     const water = bar.querySelector<HTMLElement>('.m-water')
     if (!lens) return
     const tabs = [...bar.querySelectorAll<HTMLElement>(':scope > .m-tab')]
-    const ghosts = [...bar.querySelectorAll<HTMLElement>('.m-ghost')]
-    const row = bar.querySelector<HTMLElement>('.m-lens-row')
-    const disp = bar.querySelector<SVGFEDisplacementMapElement>('#m-water feDisplacementMap')
-    const flowEl = bar.querySelector<SVGFEOffsetElement>('#m-water feOffset')
+    // レンズの段: 真ん中ほど拡大し、ふちほど縮める（動いている間の倍率 1 + mag）
+    const bands = [
+      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-core .m-lens-row'), mag: 0.25 },
+      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-mid .m-lens-row'), mag: 0.08 },
+      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-rim .m-lens-row'), mag: -0.12 },
+    ]
     const PAD = 5
-    const MAG = 0.14 // しずくの中の拡大（動いている間 1.14 倍）
+    const GROW_X = 0.32 // 動いている間のしずくのふくらみ（横）
+    const GROW_Y = 0.4 // 同じく縦（帯の上下に少しはみ出す）
     const slot = () => (bar.clientWidth - PAD * 2) / count
     const indexAt = (cx: number) =>
       Math.max(0, Math.min(count - 1, Math.floor((cx - bar.getBoundingClientRect().left - PAD) / slot())))
@@ -63,10 +68,13 @@ export function useLiquidTabbar(
       if (i === lit) return
       lit = i
       tabs.forEach((t, k) => t.classList.toggle('is-lit', k === i))
-      ghosts.forEach((t, k) => t.classList.toggle('is-lit', k === i))
     }
-    let flow = 0
-    let waving = false
+    // 写しを本物のタブの位置に合わせ、しずくの真ん中を中心に mag 倍で映す（しずくの伸び sx・sy は打ち消す）
+    const lensRow = (el: HTMLElement | null, w: number, mag: number, sx: number, sy: number) => {
+      if (!el) return
+      el.style.transformOrigin = `${(x + w / 2).toFixed(1)}px 50%`
+      el.style.transform = `translate3d(${(-x).toFixed(1)}px, 0, 0) scale(${(mag / sx).toFixed(4)}, ${(mag / sy).toFixed(4)})`
+    }
     // 幅は帯の幅が変わったときだけ書く。動きは transform（位置と、しずくのふくらみ・伸び）と --g だけ
     let width = -1
     const place = (w: number, sx: number, sy: number, gg: number) => {
@@ -74,37 +82,17 @@ export function useLiquidTabbar(
         width = w
         lens.style.width = `${w}px`
         if (water) water.style.width = `${w}px`
-        if (row) row.style.width = `${w * count}px`
+        for (const b of bands) if (b.el) b.el.style.width = `${w * count}px`
       }
       const tf = `translate3d(${PAD + x}px, 0, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
       lens.style.transform = tf
       if (water) water.style.transform = tf
       const k = Math.max(0, Math.min(1, gg))
       bar.style.setProperty('--g', k.toFixed(3))
-      // 写しを本物のタブの位置に合わせ、しずくの真ん中を中心に拡大する
-      if (row) {
-        row.style.transformOrigin = `${(x + w / 2).toFixed(1)}px 50%`
-        row.style.transform = `translate3d(${(-x).toFixed(1)}px, 0, 0) scale(${(1 + MAG * k).toFixed(4)})`
+      // 止まっている間（k が 0）はしずくが見えないので、写しは動かさない
+      if (k > 0.001) {
+        for (const b of bands) lensRow(b.el, w, 1 + b.mag * k, sx, sy)
       }
-    }
-    // 水面の揺れ: 動く速さに合わせてゆがみを強め、波を流れる向きに進める。止まったらゆがみを消す
-    const wave = (k: number, speed: number, dt: number) => {
-      if (!disp || !flowEl) return
-      if (k < 0.02) {
-        if (waving) {
-          disp.setAttribute('scale', '0')
-          // 止まっている間はゆがみの処理を外す（スマホの負担を減らす）
-          if (row) row.style.filter = 'none'
-          waving = false
-        }
-        return
-      }
-      if (!waving && row) row.style.filter = ''
-      waving = true
-      flow += (12 + Math.min(speed, 900) * 0.12) * dt * (v < 0 ? -1 : 1)
-      flowEl.setAttribute('dx', flow.toFixed(2))
-      flowEl.setAttribute('dy', (Math.sin(flow * 0.07) * 6).toFixed(2))
-      disp.setAttribute('scale', (k * (5 + Math.min(speed / 90, 7))).toFixed(2))
     }
     const frame = (now: number) => {
       const dt = Math.min(0.032, (now - last) / 1000 || 0.016)
@@ -117,10 +105,9 @@ export function useLiquidTabbar(
       gv += (GK * ((moving ? 1 : 0) - g) - GC * gv) * dt
       g += gv * dt
       const gg = Math.max(0, g)
-      // しずくは少しだけふくらみ（横 8%・縦 10%）、速く動くほど横に伸びて縦に少し縮む（水が流れる感じ）
+      // しずくは一回りふくらみ（横 32%・縦 40%）、速く動くほど横に伸びて縦に少し縮む（水が流れる感じ）
       const stretch = Math.min(Math.abs(v) / w, 3) * 0.06
-      place(w, 1 + 0.08 * gg + stretch, 1 + 0.1 * gg - stretch * 0.35, gg)
-      wave(gg, Math.abs(v), dt)
+      place(w, 1 + GROW_X * gg + stretch, 1 + GROW_Y * gg - stretch * 0.35, gg)
       light(follow != null || Math.abs(v) > 40 ? Math.max(0, Math.min(count - 1, Math.round(x / w))) : cur)
       const settled = Math.abs(target - x) < 0.3 && Math.abs(v) < 1 && Math.abs(g) < 0.01 && Math.abs(gv) < 0.05
       if (settled && follow == null && !held && now > busyUntil) {
@@ -130,7 +117,6 @@ export function useLiquidTabbar(
         gv = 0
         raf = 0
         place(w, 1, 1, 0)
-        wave(0, 0, 0)
         light(cur)
         return
       }
@@ -190,7 +176,6 @@ export function useLiquidTabbar(
     const ro = new ResizeObserver(() => kick(450))
     ro.observe(bar)
     place(slot(), 1, 1, 0)
-    if (row) row.style.filter = 'none'
     light(cur)
     api.current = {
       setIndex: (i: number) => {
