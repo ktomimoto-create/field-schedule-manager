@@ -1744,3 +1744,34 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* ---- 画面の上の端（時刻の帯）の固定の帯 ----
+   iOS 26 の Safari（ホーム画面のアプリも）は、上の端に固定のヘッダーが見つからないと、時刻の帯の下の中身を
+   自動でぼかす（スクロールエッジ効果）。この画面は .m-shell 全体が 1 枚の固定の枠で、ヘッダーとは見なされない。
+   上の端に背景と同じ色の固定の帯を置き、Safari にその色で塗ってもらう（2026-12-22 上田さん「ぼやけてる」）。
+   Safari が色を調べるのは時刻の帯のすぐ下なので、帯は時刻の帯より 3px だけ下まで伸ばす。
+   上の行のボタンは時刻の帯の 4px 下から始まるので重ならない（.m-top の高さ 52px・ボタン 44px） */
+.m-statusbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + 3px);
+  background: var(--m-bg);
+  /* ページの中身（上の行 30・ぼかしの帯 25・奥のページの影 35）より上、メニュー（44〜）・シート（50〜）より下 */
+  z-index: 42;
+}
+
+/* ---- 地図の上の人（2026-12-22 上田さん「地図上に人は要らないかも、下にあるので（それか邪魔にならないようにアイコンだけ表示か）」） ----
+   選んだ人のカード（名前と状態）は下の一覧の行と同じなので出さない。人のピンは顔だけの丸にする */
+.m-shell .dm-view.is-compact .dm-card {
+  display: none;
+}
+.m-shell .dm-view.is-compact .dm-fe-name,
+.m-shell .dm-view.is-compact .dm-fe-mode {
+  display: none;
+}
+.m-shell .dm-view.is-compact .dm-fe-tag {
+  gap: 0;
+  padding: 0 2px;
+}
