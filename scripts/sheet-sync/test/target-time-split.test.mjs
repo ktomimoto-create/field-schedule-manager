@@ -22,9 +22,15 @@ test('アプリが入れる決まった値（終日・指定なし）は残す',
 
 test('改行のある注記は改行を残して残りに', () => {
   assert.deepEqual(split('月火木金17時まで\n管理サービス事務所は16棟'), { time: '17:00迄', rest: '月火木金17時まで\n管理サービス事務所は16棟' })
-  assert.deepEqual(split('16時まで\n大京ログセンターへ連絡要（03-3796-6235）'), { time: '16時まで', rest: '大京ログセンターへ連絡要（03-3796-6235）' })
+  assert.deepEqual(split('16時まで\n大京ログセンターへ連絡要（03-3796-6235）'), { time: '16:00迄', rest: '大京ログセンターへ連絡要（03-3796-6235）' })
   assert.deepEqual(split('PM\n管理事務所は敷地内'), { time: 'PM', rest: '管理事務所は敷地内' })
   assert.deepEqual(split('9：15駐輪場'), { time: '9:15', rest: '9：15駐輪場' })
+})
+
+test('1 行目だけが時間のときは画面と同じ形に整える', () => {
+  assert.deepEqual(split('AM\n時間確認中'), { time: 'AM', rest: '時間確認中' })
+  assert.deepEqual(split('火水木金\n15:30まで\n管理人へ連絡'), { time: '15:30迄', rest: '火水木金\n15:30まで\n管理人へ連絡' })
+  assert.deepEqual(split('午後\n管理事務所は敷地内'), { time: 'PM', rest: '管理事務所は敷地内' })
 })
 
 test('時間に入らない文字は残りに分ける', () => {

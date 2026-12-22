@@ -529,13 +529,27 @@ function timeAllowed_(t) {
   return TIME_WORDS_.test(h) || /^~?\s*[0-9][0-9:\/~時分半迄まで ]*$/.test(h) && !/時間/.test(h);
 }
 
+// 時間を画面と同じ形に整える（「16時まで」→「16:00迄」・「午後」→「PM」）。整えられないときはそのまま返す。
+// 1 行目だけを時間にするときに使う（画面の normalizeTargetTime と合わせ、取り込みとアプリの値が食い違わないように）
+function timeNorm_(s) {
+  var h = timeHalf_(s).trim();
+  if (/^(必ず|かならず|必|絶対|必着|今日中|当日中)$/.test(h)) return '必ず';
+  if (/^(am|a\.m\.|午前|午前中|ごぜん|朝)$/i.test(h)) return 'AM';
+  if (/^(pm|p\.m\.|午後|午後中|ごご|夕方|昼から)$/i.test(h)) return 'PM';
+  if (h === '終日' || h === '指定なし') return h;
+  var m = TIME_TOKEN_.exec(h);
+  if (!m || m.index !== 0 || m[0].length !== h.length) return s;
+  return m[5] ? m[5] + '迄'
+    : timeClock_(m[2]) + (m[3] ? '~' + timeClock_(m[3]) : '') + (m[4] || (m[1] && !m[3]) ? '迄' : '');
+}
+
 function splitTargetTime_(raw) {
   var src = String(raw || '');
   var t = timeTidy_(src);
   if (!t) return { time: '', rest: '' };
   if (timeAllowed_(t)) return { time: t, rest: '' };
   var nlAt = t.indexOf('\n');
-  if (nlAt > 0 && timeAllowed_(t.slice(0, nlAt))) return { time: t.slice(0, nlAt), rest: t.slice(nlAt + 1) };
+  if (nlAt > 0 && timeAllowed_(t.slice(0, nlAt))) return { time: timeNorm_(t.slice(0, nlAt)), rest: t.slice(nlAt + 1) };
   var m = TIME_TOKEN_.exec(timeHalf_(t));
   if (!m) return { time: '', rest: t };
   var time = m[5] ? m[5] + '迄'
