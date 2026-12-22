@@ -390,6 +390,20 @@
   border-bottom: 1px solid #334155;
 }
 
+/* 表の線はセルごとに持たせる（隣と線を共有する border-collapse をやめる）。
+   線を共有する作りでは、固定した見出しの下線・縦線がスクロールについてこず、そのすき間から行の色が透けていた。
+   また見出しの位置がスクロールの前後で端数ずれる。各セルは右と下の線だけを持ち、上と左は持たない
+   （2026-12-21 上田さん「スクロールしたときにヘッダーがずれる」「縦の隙間もあるね」） */
+.grid-table-wrapper .spreadsheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.grid-table-wrapper .spreadsheet-table th,
+.grid-table-wrapper .spreadsheet-table td {
+  border-top: 0;
+  border-left: 0;
+}
+
 .spreadsheet-row {
   transition: background-color var(--transition-fast), opacity var(--transition-fast);
 }
@@ -2067,6 +2081,105 @@ tr:hover .cell-edit-modal-btn {
 .auto-transport.is-manual { --c: #64748b; }
 .dark-theme .auto-transport.is-manual { --c: #a3aec2; }
 
+/* スマホ（768px 以下）の表の上（2026-12-21 上田さん）
+   - 日付の行と残件数を縦に積む（横に並べると、日付が 3 行に折れ「予定を追加」が「定を追」に潰れ、残件数が右にはみ出していた）
+   - 日付の送り・今日・予定を追加は、指で押せる 44px の高さ。「予定を追加」は日付の下の行に幅いっぱいで出す */
+@media (max-width: 768px) {
+  .grid-header-top-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .grid-header-top-right {
+    width: 100%;
+  }
+  .date-nav-controls {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+  .date-nav-controls .btn-sm-nav,
+  .date-nav-controls .grid-date-trigger {
+    height: 44px;
+    min-width: 44px;
+  }
+  .date-nav-controls .grid-date-trigger {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+  }
+  .current-date-display {
+    white-space: nowrap;
+    font-size: 1rem;
+  }
+  .date-nav-controls .btn-add-inline,
+  .date-nav-controls .btn.btn-add-schedule.btn-add-inline {
+    flex: 1 1 100%;
+    height: 44px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  /* 残件数・未確認の完了／NG・完了確定は折り返して並べる（1 行のままだと未確認と完了確定が右に切れていた） */
+  .grid-header-top-right {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .grid-header-top-right > .remaining-counter-badge {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .grid-header-top-right > .admin-unchecked {
+    flex: 1 1 auto;
+    margin-left: 0;
+  }
+  .grid-header-top-right > .day-close-btn {
+    flex: 0 0 auto;
+    height: 44px;
+  }
+  /* 絞り込みは 2 列で折り返す（担当者・状況・区分・人ごと・自分の予定が 1 行で右に切れていた） */
+  .grid-header-bottom-row {
+    flex-wrap: wrap !important;
+    row-gap: 0.5rem;
+  }
+  .grid-filters-left {
+    flex: 1 1 100%;
+    flex-wrap: wrap !important;
+    row-gap: 0.5rem;
+  }
+  .grid-filters-left > .filter-item {
+    flex: 1 1 calc(50% - 0.35rem);
+    width: auto;
+    min-width: 0;
+  }
+  .grid-filters-left > .filter-item .select-trigger {
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+  }
+  .grid-filters-left > .btn-my-schedule {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+  /* 元に戻す・やり直す・全文表示・Excel・印刷は PC で使う操作なので、スマホでは出さない（表のセル編集もスマホでは勧めていない） */
+  .grid-actions-right {
+    display: none !important;
+  }
+  /* 表の枠は画面ほぼいっぱいの高さを取り、表の上（日付・絞り込み）ごと縦にスクロールする。
+     表の上が高く、表の枠が 57px（1 行ぶん）しか残っていなかった */
+  .grid-view-container {
+    overflow-y: auto;
+  }
+  .grid-view-container > .grid-table-wrapper {
+    flex: 0 0 auto;
+    height: calc(100dvh - 150px);
+    min-height: 320px;
+  }
+  .remaining-counter-badge {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+}
+
 /* 表のタイプ・BOX・種別・エリアをバッジにする（2026-12-21 上田さん「種別、タイプ、BOX、エリアはバッジにして、エリアはカードの時の色と合わせて」） */
 .spreadsheet-table td.chip-cell { text-align: center; }
 .grid-chip {
@@ -2113,11 +2226,16 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .grid-chip.wt-install { --chip: #818cf8; }
 .dark-theme .grid-chip.wt-periodic { --chip: #22d3ee; }
 .dark-theme .grid-chip.wt-survey { --chip: #facc15; }
-/* 区分（人の枠の名前の右）。FTS は藍、委託は灰 */
-.grid-chip.division-chip { --chip: #4f46e5; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
-.dark-theme .grid-chip.division-chip { --chip: #818cf8; }
+/* 区分（人の枠の名前の右）。FTS はターコイズのネオングリーン、委託は灰
+   （2026-12-21 上田さん「FTSはターコイズのネオングリーンがいいなあ」「紫ではなく」）。ダークでは淡く光らせる */
+.grid-chip.division-chip { --chip: #0d9f8c; height: 20px; padding: 0 7px; font-size: 10px; flex: none; }
+.dark-theme .grid-chip.division-chip {
+  --chip: #2ff5c8;
+  color: #2ff5c8;
+  box-shadow: 0 0 6px color-mix(in srgb, #2ff5c8 45%, transparent);
+}
 .grid-chip.division-chip.is-consign { --chip: #64748b; }
-.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; }
+.dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; color: color-mix(in srgb, var(--chip) 70%, var(--text-primary)); box-shadow: none; }
 /* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
 .grid-place-chip {
   --place-color: var(--text-secondary);

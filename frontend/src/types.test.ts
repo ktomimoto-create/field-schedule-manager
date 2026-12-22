@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSchedules, getShortName, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
+import { compareSchedules, getShortName, splitKnownSurname, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -142,5 +142,33 @@ describe('getShortName（佐藤が 2 人）', () => {
     expect(getShortName('佐藤正治')).toBe('佐藤正治')
     expect(getShortName('佐藤 正治')).toBe('佐藤正治')
     expect(getShortName('佐藤 健文')).toBe('佐藤')
+  })
+})
+
+describe('getShortName / splitKnownSurname（原と原口）', () => {
+  it('空白の無い「原口幸士」は「原」ではなく「原口」、「原 悠介」は「原」', () => {
+    expect(getShortName('原口幸士')).toBe('原口')
+    expect(getShortName('原口 幸士')).toBe('原口')
+    expect(getShortName('原 悠介')).toBe('原')
+    expect(getShortName('原悠介')).toBe('原')
+  })
+  it('名簿の名前に空白を入れるときも長い姓から合わせる（「原 口幸士」にしない）', () => {
+    expect(splitKnownSurname('原口幸士')).toBe('原口 幸士')
+    expect(splitKnownSurname('原悠介')).toBe('原 悠介')
+    expect(splitKnownSurname('原 悠介')).toBe('原 悠介')
+    expect(splitKnownSurname('山田太郎')).toBe('山田太郎')
+    expect(splitKnownSurname('原')).toBe('原')
+  })
+})
+
+describe('getShortName（名簿で空白の無い人も苗字だけ）', () => {
+  it('2026-12-21 上田さん「川上さんがなぜ川上だけ？他フルネームなのに」: 渡部・農山なども苗字だけにする', () => {
+    expect(getShortName('川上秀一郎')).toBe('川上')
+    expect(getShortName('渡部凌平')).toBe('渡部')
+    expect(getShortName('農山剛司')).toBe('農山')
+    expect(getShortName('佐々部恵理')).toBe('佐々部')
+    expect(getShortName('森久典')).toBe('森')
+    expect(getShortName('米田岳人')).toBe('米田')
+    expect(splitKnownSurname('片山章太')).toBe('片山 章太')
   })
 })

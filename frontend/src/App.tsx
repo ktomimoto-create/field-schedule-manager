@@ -4,6 +4,8 @@ import { GridView } from './components/GridView';
 import { CalendarView } from './components/CalendarView';
 import { FeActionView } from './components/FeActionView';
 import { DynamicsMapView } from './components/DynamicsMapView';
+import { AlcoholView } from './components/AlcoholView';
+import { MobileShell } from './components/mobile/MobileShell';
 import { TokyoIcon, OsakaIcon } from './components/BranchIcons';
 import { loadSandboxDay, sandboxImportEnabled } from './utils/sandboxImport';
 import { listFeEvents, listLatestPositions, subscribeSandboxFeEvents, jstDate, FE_EVENT_LABELS, type FeEvent, type FePosition } from './utils/feEvents';
@@ -17,7 +19,7 @@ import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { WhatsNewModal } from './components/shared/WhatsNewModal';
 import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
-import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
+import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -31,6 +33,7 @@ import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
+import { markCancelledCoWorkerChildren } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
@@ -49,7 +52,7 @@ import './styles/timeline.css';
 
 
 // 上のアイコン: action=行動予定 / month=月間予定 / map=動態マップ（＋ fe=FE画面）
-type AppTab = 'action' | 'month' | 'map' | 'fe' | 'master_management' | 'analytics';
+type AppTab = 'action' | 'month' | 'map' | 'fe' | 'alcohol' | 'master_management' | 'analytics';
 // 行動予定・月間予定の中の表示は、アイコンの下のタブで切り替える
 // gantt=DayScreen（PC はガント・携帯はカード）、card / timeline / table=予定表（GridView）
 type DayViewKey = 'gantt' | 'card' | 'table';
@@ -120,7 +123,11 @@ function App() {
       })
       .catch(() => units.forEach(u => prefLookedUpUnits.current.delete(u)));
   }, [schedules]);
-  const displaySchedules = useMemo(() => fillPrefectureFromArea(schedules, prefByUnit), [schedules, prefByUnit]);
+  // 表示用: 都道府県を補い、親がキャンセルの同行者の子予定はキャンセル扱いにする（その人の行動予定・ガントに出さない）
+  const displaySchedules = useMemo(
+    () => markCancelledCoWorkerChildren(fillPrefectureFromArea(schedules, prefByUnit)),
+    [schedules, prefByUnit],
+  );
 
   const branchSchedules = useMemo(() => {
     return displaySchedules.filter(s => resolveScheduleBranch(s) === currentBranch);
@@ -319,6 +326,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     };
   }, [showUserMenu]);
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('staff');
+  // ロールを決めたログイン（user.id）。決まるまでは null
+  const [roleReadyFor, setRoleReadyFor] = useState<string | null>(null);
 
   // 予定完了確定（sql/day_close.sql）。確定した日・拠点の予定は、確定を取り消すまで誰も変更できない（管理者も同じ。DB のトリガーでも止める）。
   // 表がまだ無い（SQL を流す前）あいだは unavailable で、確定のボタンを出さない
@@ -394,6 +403,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // 行動予定タブの日付と、ヒートマップから飛んできたときの担当
   const { isMobile } = useViewport();
+  // スマホの画面（MobileShell）は黒が基本なので、予定の追加・日付の選択などの PC と共通の画面もダーク表示にする
+  useEffect(() => {
+    if (isMobile) document.body.classList.add('dark-theme');
+    else if (theme !== 'dark') document.body.classList.remove('dark-theme');
+  }, [isMobile, theme]);
   const [dayView, setDayView] = useState<DayViewKey>(() => {
     // 「時間軸」はタブから「カード」の中の切り替えへ移した。前に時間軸を開いていた人は、カードを時間軸で開く
     try {
@@ -415,19 +429,21 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // ユーザーとスタッフマスタの突合でロール・IDを自動決定
   useEffect(() => {
+    // ロールを決めたログインを覚える（決まる前の既定 'staff' で、スマホの作業者向けの開き方をしないように）
+    const applyRole = (role: UserRole) => { setCurrentUserRole(role); setRoleReadyFor(user?.id ?? null); };
     if (user && staff.length > 0) {
       if (user.id === 'demo-admin-id') {
-        setCurrentUserRole('developer');
+        applyRole('developer');
         setCurrentStaffId(8); // 佐藤さん (管理者)
         return;
       }
       if (user.id === 'demo-manager-id') {
-        setCurrentUserRole('manager');
+        applyRole('manager');
         setCurrentStaffId(null); // 配車担当（スタッフ行なし）
         return;
       }
       if (user.id === 'demo-user-id') {
-        setCurrentUserRole('staff');
+        applyRole('staff');
         setCurrentStaffId(4); // 神崎さん (一般ユーザー)
         return;
       }
@@ -441,7 +457,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         'h_kurokawa@fts.co.jp'
       ];
       if (developerEmails.includes(loginEmail)) {
-        setCurrentUserRole('developer');
+        applyRole('developer');
         const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
         setCurrentStaffId(matched ? matched.id : null);
 
@@ -455,7 +471,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
       const matched = staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail);
       if (matched) {
-        setCurrentUserRole(normalizeRole(matched.role));
+        applyRole(normalizeRole(matched.role));
         // 閲覧者は自分の予定を持たない（自分の予定として結果を変えられないようにする）
         setCurrentStaffId(normalizeRole(matched.role) === 'viewer' ? null : matched.id);
         // 作業者は自分の所属拠点に固定（東京／大阪は選べない）
@@ -466,7 +482,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           localStorage.setItem('field_app_current_branch', 'osaka');
         }
       } else {
-        setCurrentUserRole('staff');
+        applyRole('staff');
         setCurrentStaffId(null);
       }
     } else {
@@ -474,6 +490,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       setCurrentStaffId(null);
     }
   }, [user, staff]);
+
+  // スマホで入った現地対応者は、最初は FE画面（出発・到着・作業完了を押すカード）で開く。
+  // 横に広い表から始めない。開いたあとに「行動予定（表）」へ切り替えるのは自由（ログインごとに 1 回だけ。2026-12-21 上田さん）
+  const phoneLandingFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!roleReadyFor || phoneLandingFor.current === roleReadyFor) return;
+    phoneLandingFor.current = roleReadyFor;
+    if (isMobile && !canViewSchedules(currentUserRole)) setActiveTab('fe');
+  }, [roleReadyFor, currentUserRole, isMobile]);
+  // 月間予定は予定管理者・閲覧者ならスマホでも見られる（現地対応者はもともと見られない。2026-12-21 上田さん）
 
   useEffect(() => {
     // 現地対応者は「行動予定」と FE画面だけ（他のタブは出さない）
@@ -487,6 +513,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       return;
     }
     if (currentUserRole !== 'developer' && activeTab === 'master_management') {
+      setActiveTab('action');
+      return;
+    }
+    // アルコールチェックは予定管理者・開発者だけ（個人の記録のため。閲覧者にも出さない）
+    if (!canManageSchedules(currentUserRole) && activeTab === 'alcohol') {
       setActiveTab('action');
     }
   }, [currentUserRole, activeTab]);
@@ -1318,6 +1349,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       setLrtDetailSchedule(schedule);
       return;
     }
+    // 親がキャンセルの同行者の子予定は表示だけキャンセル扱いにしているので、保存で書かないよう元の状態に戻す
+    const stored = schedules.find(x => String(x.id) === String(schedule.id));
+    if (stored && stored.status !== schedule.status) schedule = { ...schedule, status: stored.status };
     setSelectedSchedule(schedule);
     setSelectedDate(schedule.date);
     setModalReadOnly(false);
@@ -1344,6 +1378,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       user.email ||
       'system'
     : '';
+  // ログインした人の写真（ヘッダーのアカウントと同じ探し方: Microsoft の写真 → 社員名簿の写真 → スタッフの写真）
+  const selfAvatarUrl: string | undefined = (() => {
+    if (!user) return undefined;
+    const loginEmail = (user.email || '').toLowerCase().trim();
+    const fromProfile = loginEmail
+      ? profileAvatarByEmail[loginEmail] || staff.find(s => s.email && s.email.toLowerCase().trim() === loginEmail)?.avatar_url
+      : undefined;
+    return user.user_metadata?.avatar_url || user.user_metadata?.picture || fromProfile || staff.find(s => s.id === currentStaffId)?.avatar_url || undefined;
+  })();
   const notifications = useRealtimeNotifications({
     enabled: Boolean(user) && !isSandboxMode && canManageSchedules(currentUserRole),
     branch: currentBranch,
@@ -1902,6 +1945,46 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     openPasteImport: viewerGuard(() => setIsImportOpen(true)),
   };
 
+  // 動態マップと FE画面は、PC の画面とスマホ専用の画面（MobileShell）の両方で使う
+  const renderMapView = () => (
+    <DynamicsMapView
+      compact={isMobile}
+      schedules={branchSchedules}
+      staff={branchStaff}
+      feEvents={feEvents}
+      fePositions={fePositions}
+      isSandbox={isSandboxMode}
+      date={viewDate}
+      onDateChange={setViewDate}
+      currentUserRole={currentUserRole}
+      currentStaffId={currentStaffId}
+      onOpenEditModal={ro.handleOpenEditModal}
+      onUpdateResult={ro.handleUpdateScheduleResult}
+      onReorder={ro.handleReorderSchedules}
+    />
+  );
+  const renderFeView = () => (
+    <FeActionView
+      schedules={displaySchedules}
+      staff={staff}
+      currentStaffId={currentStaffId}
+      isSandbox={isSandboxMode}
+      isDemoLogin={typeof user?.id === 'string' && user.id.startsWith('demo-')}
+      feEvents={feEvents}
+      feUnavailable={feUnavailable}
+      onRecorded={() => void refreshFeEvents()}
+      onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
+      onReorder={ro.handleReorderSchedules}
+      closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
+      onOpenSchedules={() => {
+        // 今日の予定を表で開く（最初は自分の予定だけ）
+        setOpenedFromFe(true);
+        if (canManageDay) setDayView('table');
+        setActiveTab('action');
+      }}
+    />
+  );
+
   return (
     <div className="app-container">
       {/* 未ログイン時のログインゲートウェイ */}
@@ -1949,6 +2032,38 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         </div>
       ) : (
         <>
+          {isMobile ? (
+            // スマホは専用の画面（iOS のリキッドグラス風）。PC の画面（ヘッダー・表など）は出さない（2026-12-21 上田さん）
+            <MobileShell
+              role={currentUserRole}
+              branch={currentBranch}
+              onSwitchBranch={handleSwitchBranch}
+              date={viewDate}
+              onDateChange={setViewDate}
+              daySchedules={transferredSchedules}
+              monthSchedules={branchSchedulesWithLrt}
+              allSchedules={displaySchedules}
+              staff={branchStaff}
+              currentStaffId={currentStaffId}
+              notifications={notifications.items}
+              unread={notifications.unread}
+              onMarkAllRead={notifications.markAllRead}
+              onUpdateResult={ro.handleUpdateScheduleResult}
+              onAdminCheck={canManageDay ? ro.handleAdminCheck : undefined}
+              onOpenAdd={canManageDay ? () => ro.handleOpenAddModal(viewDate) : undefined}
+              onOpenSchedule={ro.handleOpenEditModal}
+              closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
+              onRefresh={() => fetchData(false)}
+              onLogout={handleLogout}
+              userName={selfEditorName}
+              userAvatar={selfAvatarUrl}
+              sandbox={isSandboxMode}
+              onToggleSandbox={() => handleToggleSandboxMode(!isSandboxMode)}
+              mapView={renderMapView()}
+              feView={renderFeView()}
+            />
+          ) : (
+          <>
           {/* お試しモード中バナー */}
           {isSandboxMode && (
             <div className="sandbox-banner">
@@ -2030,6 +2145,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   aria-label="動態マップ"
                 >
                   <MapPinned size={18} />
+                </button>
+              )}
+              {canManageDay && (
+                <button
+                  className={`tab-btn tab-icon-only tab-alcohol ${activeTab === 'alcohol' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('alcohol')}
+                  title="アルコールチェック"
+                  aria-label="アルコールチェック"
+                >
+                  <Wine size={18} />
                 </button>
               )}
             </div>
@@ -2386,41 +2511,11 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   />
                 )}
                 {canViewAll && activeTab === 'map' && (
-                  <DynamicsMapView
-                    schedules={branchSchedules}
-                    staff={branchStaff}
-                    feEvents={feEvents}
-                    fePositions={fePositions}
-                    isSandbox={isSandboxMode}
-                    date={viewDate}
-                    onDateChange={setViewDate}
-                    currentUserRole={currentUserRole}
-                    currentStaffId={currentStaffId}
-                    onOpenEditModal={ro.handleOpenEditModal}
-                    onUpdateResult={ro.handleUpdateScheduleResult}
-                    onReorder={ro.handleReorderSchedules}
-                  />
+                  renderMapView()
                 )}
+                {canManageDay && activeTab === 'alcohol' && <AlcoholView isSandbox={isSandboxMode} />}
                 {activeTab === 'fe' && (
-                  <FeActionView
-                    schedules={displaySchedules}
-                    staff={staff}
-                    currentStaffId={currentStaffId}
-                    isSandbox={isSandboxMode}
-                    isDemoLogin={typeof user?.id === 'string' && user.id.startsWith('demo-')}
-                    feEvents={feEvents}
-                    feUnavailable={feUnavailable}
-                    onRecorded={() => void refreshFeEvents()}
-                    onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
-                    onReorder={ro.handleReorderSchedules}
-                    closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
-                    onOpenSchedules={() => {
-                      // 今日の予定を表で開く（最初は自分の予定だけ）
-                      setOpenedFromFe(true);
-                      if (canManageDay) setDayView('table');
-                      setActiveTab('action');
-                    }}
-                  />
+                  renderFeView()
                 )}
                 {canViewAll && activeTab === 'month' && monthView === 'closes' && (
                   <DayCloseMonth
@@ -2479,6 +2574,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               </div>
             )}
           </main>
+          </>
+          )}
 
 
           <ScheduleModal
