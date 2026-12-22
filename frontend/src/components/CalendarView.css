@@ -2549,3 +2549,26 @@
   text-align: center;
   vertical-align: middle;
 }
+
+/* ===== 人ごとにまとめる表示（行動予定表と同じ。2026-12-22）===== */
+.day-calendar-table th.col-hidden,
+.day-calendar-table td.col-hidden {
+  display: none;
+}
+.day-calendar-table td.person-block-cell {
+  vertical-align: top;
+  height: auto;
+  padding: 0;
+  white-space: normal;
+  overflow: visible;
+  background: var(--bg-secondary, #fff);
+  border-right: 2px solid #94a3b8;
+  border-bottom: 2px solid #94a3b8;
+}
+/* 月間の表は見出しが 3 段で高さが日ごとに違うので、名前は貼り付けずに枠の上に置く */
+.day-calendar-table .person-block-inner {
+  position: static;
+}
+.day-calendar-table tr.person-block-end > td {
+  border-bottom: 2px solid #94a3b8;
+}

@@ -9,7 +9,9 @@ import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingC
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
-import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { personBlocks, type PersonBlock } from '../utils/personBlocks';
+import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { AddedBadge } from './shared/AddedBadge';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
 import { Select } from './shared/Select';
@@ -340,6 +342,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     localStorage.setItem('field_app_calendar_full_text', String(showFullText));
   }, [showFullText]);
 
+  // 人ごとにまとめる表示（行動予定表と同じ。人は左端の 1 枠、予定はその中に並ぶ。対応者・移動の列は隠して人の枠に出す）。
+  // 2026-12-22 上田さん「表は行動予定同様にまとめて表示できるようにして」
+  const [personBlockView, setPersonBlockView] = useState<boolean>(() => {
+    try { return localStorage.getItem('field_app_month_person_block') === '1'; } catch { return false; }
+  });
+  React.useEffect(() => {
+    try { localStorage.setItem('field_app_month_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
+  }, [personBlockView]);
+
   // カード表示で「空き」の名前を開いている日
   const [openFreeDays, setOpenFreeDays] = useState<Set<string>>(() => new Set());
   // 月カレンダー: 右の詳細に出している日と、詳細で開いている担当
@@ -518,6 +529,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     'time_limit',
     'notes'
   ];
+  // 人ごとにまとめる表示で隠す列（人の枠に出すので）
+  const isHiddenField = (f: keyof Schedule) => personBlockView && (f === 'staff_name' || f === 'transport');
+  const hideCls = (f: keyof Schedule) => (isHiddenField(f) ? ' col-hidden' : '');
 
   const dateIndexMap = React.useMemo(() => {
     const map: Record<string, number> = {};
@@ -1628,6 +1642,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           }
         }
 
+        // 人ごとにまとめる表示で隠している列（対応者・移動）は飛ばす
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          const step = e.key === 'ArrowRight' ? 1 : -1;
+          while (isHiddenField(FIELD_ORDER[nextFieldIdx]) && nextFieldIdx + step >= 0 && nextFieldIdx + step < FIELD_ORDER.length) nextFieldIdx += step;
+        }
+
         if (nextDateStr === curDateStr && nextRowIndex === curRowIndex && nextFieldIdx === fieldIdx) {
           return;
         }
@@ -2682,6 +2702,70 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // 月カレンダーの右の詳細（週の描画の中で、選んだ日のときに組み立てる）
   let cardPanel: React.ReactNode = null;
 
+  // 人ごとにまとめる表示の枠。名残の行（シート取り込みの移動済み・キャンセル）は枠の境目に入るよう、入る位置で枠を分ける
+  const monthBlocksOf = (rows: Schedule[], cutAt: number | null): PersonBlock[] => {
+    const out: PersonBlock[] = [];
+    for (const b of personBlocks(rows)) {
+      if (cutAt !== null && cutAt > b.start && cutAt < b.start + b.size) {
+        out.push({ ...b, size: cutAt - b.start });
+        out.push({ ...b, start: cutAt, size: b.start + b.size - cutAt });
+      } else {
+        out.push(b);
+      }
+    }
+    return out;
+  };
+
+  // 人ごとにまとめる表示の、左端の人の枠（顔写真と名前・区分・予定の追加・件数・移動・回るエリア）。見出しは行動予定表と同じ部品
+  const renderMonthPersonCell = (b: PersonBlock, rows: Schedule[], dateStr: string, todayClass: string) => {
+    const member = b.staffId !== null ? staff.find(st => st.id === b.staffId) : undefined;
+    const name = member?.name || b.name;
+    const inBlock = rows.slice(b.start, b.start + b.size);
+    // フリー・未定の空き行（仮の行）は数えない
+    const real = inBlock.filter(s => !isTempSchedule(s));
+    const live = real.filter(s => s.status !== 'cancelled');
+    // キャンセルの予定は、月間の表で区分を「未定」に置き換えているので、キャンセルの枠には区分を出さない
+    const divisions = b.kind === 'cancel' ? [] : [...new Set(inBlock.map(s => (s.division || '').trim()).filter(Boolean))];
+    const transports = [...new Set(live.map(s => (s.transport || '').trim()).filter(Boolean))];
+    const places = new Map<string, React.ReactNode>();
+    for (const s of live) {
+      const tone = placeOf(s);
+      if (!tone) continue;
+      const key = `${tone.prefLabel}|${tone.areaLabel}`;
+      if (!places.has(key)) places.set(key, <PlaceChip place={tone} />);
+    }
+    const canAdd = !readOnly && (b.kind === 'staff' || b.kind === 'name') && !!name;
+    return (
+      <td rowSpan={b.size} className={`person-block-cell is-${b.kind} ${todayClass}`}>
+        <div className="person-block-inner">
+          <PersonBlockHead
+            member={member}
+            name={name}
+            kind={b.kind}
+            divisions={divisions}
+            full
+            onAdd={canAdd ? () => onOpenAddModal(dateStr, { staffName: name }) : undefined}
+          />
+          {real.length > 0 && (
+            <span className="person-block-sub" title={b.kind === 'cancel' ? 'キャンセルの予定の件数' : 'この日の予定の件数'}>
+              <span className="person-block-num">{real.length}</span>件
+            </span>
+          )}
+          {transports.length > 0 && (
+            <div className="person-block-transport" aria-label="移動">
+              {transports.map(t => <span key={t} className="auto-transport is-manual" title={`移動: ${t}`}>{t}</span>)}
+            </div>
+          )}
+          {places.size > 0 && (
+            <div className="person-block-places" aria-label="回るエリア">
+              {[...places.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+            </div>
+          )}
+        </div>
+      </td>
+    );
+  };
+
   // 見出しの件数の札: 見ている月の予定と、そのうち行動予定へまだ移していない件数。
   // 数え方は日ごとの「行動予定へ移行（N件）」と同じ（休暇・社内予定・休みの人の予定・コース番号の無い同行は数えない。区分の絞り込みに従う）
   const monthHeadCounts = (() => {
@@ -2812,6 +2896,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <Table2 size={16} />
               </button>
             </div>
+            )}
+            {/* 人ごとにまとめる（行動予定表と同じボタン。表のときだけ） */}
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                className={`cal-icon-btn ${personBlockView ? 'active' : ''}`}
+                onClick={() => setPersonBlockView(v => !v)}
+                title={personBlockView ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
+                aria-label="人ごとにまとめる"
+                aria-pressed={personBlockView}
+              >
+                <PersonBlockIcon size={16} />
+              </button>
             )}
             {/* 全文表示（表のときだけ。位置がずれないよう、カードでも場所は取っておく） */}
             <button
@@ -3491,14 +3588,20 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </button>
                     );
                   }
+                  const dayRemnantCount = remnantsByDate[day.dateStr]?.length ?? 0;
+                  const dayBlocks = personBlockView ? monthBlocksOf(daySchedules, dayRemnantCount > 0 ? remnantInsertAt(daySchedules) : null) : [];
+                  const blockAt = new Map(dayBlocks.map(b => [b.start, b]));
+                  const blockEnds = new Set(dayBlocks.map(b => b.start + b.size - 1));
+                  const colCount = personBlockView ? 14 : 15;
                   return (
                     <div
                       key={day.dateStr}
                       id={`day-block-${day.dateStr}`}
                       className={`day-column-block ${isToday ? 'today-column' : ''} ${dayClass}`}
                     >
-                      <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}`}>
+                      <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}${personBlockView ? ' person-block-mode' : ''}`}>
                         <colgroup>
+                          {personBlockView && <col style={{ width: '140px' }} />}{/* 人の枠（人ごとにまとめる表示のとき） */}
                           <col style={{ width: '100px' }} /> {/* 依頼番号 (一番左へ配置) */}
                           <col style={{ width: '80px' }} /> {/* タイプ（バッジが入る幅。行動予定表と同じ 80px） */}
                           <col style={{ width: '56px' }} /> {/* BOX（3 桁のバッジが入る幅。行動予定表と同じ 56px） */}
@@ -3507,10 +3610,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           <col style={{ width: '105px' }} /> {/* 種別 (「依頼者承認済」が見切れないよう拡張) */}
                           <col style={{ width: '250px' }} /> {/* 作業内容 (3行折り返し時にしっかり読めるよう拡張) */}
                           <col style={{ width: '75px' }} /> {/* 時間 */}
-                          <col style={{ width: '115px' }} /> {/* 対応者 (FE/SF/FR等委託スタッフの見切れ防止のため拡張) */}
+                          {!personBlockView && <col style={{ width: '115px' }} />}{/* 対応者 (FE/SF/FR等委託スタッフの見切れ防止のため拡張)。人ごとにまとめる表示では隠す */}
                           <col style={{ width: '104px' }} /> {/* エリア（「東久留米市」など 5 文字のバッジが入る幅） */}
                           <col style={{ width: '65px' }} /> {/* 県別 */}
-                          <col style={{ width: '65px' }} /> {/* 移動 */}
+                          {!personBlockView && <col style={{ width: '65px' }} />}{/* 移動。人ごとにまとめる表示では人の枠に出す */}
                           <col style={{ width: '112px' }} /> {/* 同行者（顔付きの札。「AFC合同」など 5 文字の名前も読める大きさで入る幅） */}
                           <col style={{ width: '45px' }} /> {/* TIME */}
                           <col style={{ width: '150px' }} /> {/* 備考 */}
@@ -3519,7 +3622,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           {/* 1段目ヘッダー: 各曜日の大結合ヘッダー */}
                           <tr>
                             <th 
-                              colSpan={15} 
+                              colSpan={colCount} 
                               className={`matrix-day-header-super ${isToday ? 'today-header' : ''}`}
                             >
                                 {dayHeaderContent}
@@ -3527,12 +3630,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </tr>
                           {/* 1.5段目ヘッダー: フリースペース (常に表示) */}
                           <tr>
-                            <th colSpan={15} className="matrix-freespace-header">
+                            <th colSpan={colCount} className="matrix-freespace-header">
                                 {freeSpaceContent}
                             </th>
                           </tr>
                           {/* 2段目ヘッダー: 各項目ヘッダー */}
                           <tr>
+                            {personBlockView && <th className="person-block-th">対応者</th>}
                             <th>依頼番号</th>
                             <th>タイプ</th>
                             <th>BOX</th>
@@ -3541,10 +3645,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <th>種別</th>
                             <th>作業内容</th>
                             <th>時間</th>
-                            <th>対応者</th>
+                            <th className={hideCls('staff_name').trim() || undefined}>対応者</th>
                             <th>エリア</th>
                             <th>県別</th>
-                            <th>移動</th>
+                            <th className={hideCls('transport').trim() || undefined}>移動</th>
                             <th>同行者</th>
                             <th>TIME</th>
                             <th>備考</th>
@@ -3562,8 +3666,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 <SheetRemnantRow
                                   key={`remnant-${dayRemnants[slot.index].id}`}
                                   item={dayRemnants[slot.index]}
-                                  fields={FIELD_ORDER as string[]}
+                                  fields={FIELD_ORDER.filter(f => !isHiddenField(f)) as string[]}
                                   cellClassName={isToday ? 'today-td' : ''}
+                                  leading={personBlockView ? <td className={`sheet-remnant-cell ${isToday ? 'today-td' : ''}`} /> : undefined}
                                 />
                               );
                             }
@@ -3598,7 +3703,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 <tr 
                                   key={rowIndex} 
                                   title={isLrtSchedule(schedule) ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                                  className={`parallel-calendar-row ${isLrtSchedule(schedule) ? 'lrt-row' : ''} ${isSelected ? 'selected-row' : ''} ${isLocked ? 'locked-by-other-row' : ''} ${searchClass}`}
+                                  className={`parallel-calendar-row ${isLrtSchedule(schedule) ? 'lrt-row' : ''} ${isSelected ? 'selected-row' : ''} ${isLocked ? 'locked-by-other-row' : ''} ${searchClass}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
                                   onClick={(e) => {
                                     // Ctrl または Shift キーが押されている時のみ、複数行一括操作用の行選択を発火
                                     if (e.ctrlKey || e.shiftKey || e.metaKey) {
@@ -3638,6 +3743,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     });
                                   }}
                                 >
+                                  {blockAt.has(rowIndex) && renderMonthPersonCell(blockAt.get(rowIndex)!, daySchedules, day.dateStr, isToday ? 'today-td' : '')}
                                   {renderEditableCell(schedule, rowIndex, 'request_number', `${statusClass} first-status-cell ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'type', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'box', `${statusClass} ${isToday ? 'today-td' : ''}`)}
@@ -3650,7 +3756,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     fontWeight: schedule.target_time === '必ず' ? 'bold' : 'normal'
                                   })}
                                   {editingCell?.id === schedule.id && editingCell?.field === 'staff_name' ? (
-                                    <td id={`cell-${day.dateStr}-${rowIndex}-staff_name`} className={`${statusClass} ${isToday ? 'today-td' : ''}`}>
+                                    <td id={`cell-${day.dateStr}-${rowIndex}-staff_name`} className={`${statusClass} ${isToday ? 'today-td' : ''}${hideCls('staff_name')}`}>
                                       <Select
                                         className="inline-edit-select"
                                         value={String(schedule.staff_id || '')}
@@ -3720,7 +3826,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       return (
                                         <td 
                                           id={`cell-${day.dateStr}-${rowIndex}-staff_name`}
-                                          className={`${statusClass} ${isToday ? 'today-td' : ''} ${getSelectionClassName(day.dateStr, rowIndex, 'staff_name')} ${staffSearchClass}`}
+                                          className={`${statusClass} ${isToday ? 'today-td' : ''} ${getSelectionClassName(day.dateStr, rowIndex, 'staff_name')} ${staffSearchClass}${hideCls('staff_name')}`}
                                           style={{ padding: '0.35rem 0.35rem' }}
                                           title={staffMember ? staffMember.name : (schedule.staff_name || undefined)}
                                           onClick={(e) => e.stopPropagation()}
@@ -3757,7 +3863,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   )}
                                   {renderEditableCell(schedule, rowIndex, 'area', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'prefecture', `${statusClass} ${isToday ? 'today-td' : ''}`)}
-                                  {renderEditableCell(schedule, rowIndex, 'transport', `${statusClass} ${isToday ? 'today-td' : ''}`)}
+                                  {renderEditableCell(schedule, rowIndex, 'transport', `${statusClass} ${isToday ? 'today-td' : ''}${hideCls('transport')}`)}
                                   {renderEditableCell(schedule, rowIndex, 'co_worker', `${statusClass} ${isToday ? 'today-td' : ''}`)}
                                   {renderEditableCell(schedule, rowIndex, 'time_limit', `${statusClass} ${isToday ? 'today-td' : ''}`, toHalfWidth(cleanMetadata(schedule.time_limit)) || undefined)}
                                   {renderEditableCell(schedule, rowIndex, 'notes', `${statusClass} ${isToday ? 'today-td' : ''} text-muted-cell`, schedule.notes || '')}
@@ -3774,21 +3880,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     setSelectedEmptyCell(null);
                                   }}
                                 >
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
-                                  <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>
+                                  {personBlockView && <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>}
+                                  {FIELD_ORDER.map(f => (
+                                    <td key={f} className={`empty-cell ${isToday ? 'today-td' : ''}${hideCls(f)}`}></td>
+                                  ))}
                                 </tr>
                               );
                             }

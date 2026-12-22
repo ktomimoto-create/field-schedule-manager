@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22u',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '月間予定',
+        items: [
+          '月間予定表を、行動予定表と同じように人ごとにまとめて見られるようにしました（見出しの右の人のアイコン）。左端の枠に、顔写真と名前・区分・件数・移動・回るエリアが出ます。',
+          '人の枠の名前の右の＋で、その人のその日の予定を追加できます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22t',
     date: '2026-12-22',
     sections: [
