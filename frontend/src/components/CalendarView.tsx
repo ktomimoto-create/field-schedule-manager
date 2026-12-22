@@ -19,6 +19,9 @@ import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
 import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
+import { useConfirm } from './shared/useConfirm';
+import { CellDiffList } from './shared/CellDiffList';
+import { beforeOf, cellDiffs, conflictsOf, emptyHistory, pushHistory, redoStep, undoStep, type CellChange, type CellHistory } from '../utils/cellEdits';
 import { dayRowSlot, remnantInsertAt } from '../utils/sheetSync';
 import './CalendarView.css';
 
@@ -230,6 +233,13 @@ const InlineInput: React.FC<InlineInputProps> = ({
   onCancel
 }) => {
   const [value, setValue] = React.useState(initialValue);
+  // 保存・やめるは 1 回だけ（Enter で閉じたあとの blur でもう一度保存しない）
+  const doneRef = React.useRef(false);
+  const finish = (save: boolean) => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    if (save) onSave(value); else onCancel();
+  };
 
   if (field === 'work_type') {
     return (
@@ -237,7 +247,7 @@ const InlineInput: React.FC<InlineInputProps> = ({
         className="inline-edit-select"
         value={value}
         onChange={setValue}
-        onBlur={() => onSave(value)}
+        onBlur={() => finish(true)}
         autoFocus
         placeholder={value}
         options={workTypes.map(t => ({ value: t.name, label: t.name }))}
@@ -252,12 +262,15 @@ const InlineInput: React.FC<InlineInputProps> = ({
       className="inline-edit-input"
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => onSave(value)}
+      onBlur={() => finish(true)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          onSave(value);
+        // 行動予定表と同じ: Enter・Tab で確かめて保存、Esc でやめる
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          finish(true);
         } else if (e.key === 'Escape') {
-          onCancel();
+          e.preventDefault();
+          finish(false);
         }
       }}
       autoFocus
@@ -414,6 +427,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   // === インライン編集・コピペ管理用のステート群 ===
   const [editingCell, setEditingCell] = useState<{ id: number | string; field: keyof Schedule } | null>(null);
+  // セルの書き換えは行動予定表と同じく、確かめのポップを出してから保存し、Ctrl+Z / Ctrl+Y で戻す・やり直す
+  const [confirm, confirmElement] = useConfirm();
+  const cellHistoryRef = useRef<CellHistory>(emptyHistory());
+  const committingRef = useRef(false);
 
   const startEditingCell = React.useCallback((id: number | string, field: keyof Schedule) => {
     // LRT の予定と、見るだけ（閲覧者）のときはセル編集せず、詳細画面を開く（空き行は何もしない）
@@ -1500,14 +1517,91 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         if (patch) Object.assign(payload, patch);
       }
 
+      const original = schedules.find(s => s.id === Number(scheduleId));
+      if (!original) return;
+      const after: Partial<Schedule> = { ...payload };
+      delete after.id;
+      const change: CellChange = { id: Number(scheduleId), name: original.property_name || '（物件名なし）', before: beforeOf(original, after), after };
+      const cells = cellDiffs(change.before, change.after).length;
+      if (cells === 0 || committingRef.current) return;
+      committingRef.current = true;
       try {
+        const ok = await confirm({
+          title: `${cells} か所のセルを更新しますか？`,
+          body: <CellDiffList changes={[change]} />,
+          confirmLabel: '更新する',
+          cancelLabel: 'セルの書き換えを取り消す',
+          dismissOnBackdrop: false,
+          wide: true,
+        });
+        if (!ok) {
+          flashToast('セルの書き換えを取り消しました');
+          return;
+        }
         await onSave(payload);
+        cellHistoryRef.current = pushHistory(cellHistoryRef.current, { label: 'セルの書き換え', changes: [change] });
+        // 貼り付けの「元に戻す」より新しい変更になるので、Ctrl+Z はこの書き換えから戻す
+        lastPasteBackupRef.current = null;
+        setPasteToast(null);
+        flashToast(`更新しました（セルの書き換え・${cells} か所）。Ctrl+Z で戻せます`);
       } catch (err) {
         console.error('Failed to update schedule via inline edit:', err);
         alert('保存に失敗しました。');
+      } finally {
+        committingRef.current = false;
       }
     }
   };
+
+  const flashToast = (msg: string) => {
+    setCopyToast(msg);
+    if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+    copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
+  };
+
+  // 戻す・やり直す（セルの書き換え）。その後ほかで変わっていたら、上書きしてよいか確かめる（行動予定表と同じ）
+  const runHistory = async (dir: 'undo' | 'redo') => {
+    if (readOnly || committingRef.current) return;
+    const step = dir === 'undo' ? undoStep(cellHistoryRef.current) : redoStep(cellHistoryRef.current);
+    if (!step) {
+      flashToast(dir === 'undo' ? '戻せる変更はありません' : 'やり直せる変更はありません');
+      return;
+    }
+    const verb = dir === 'undo' ? '元に戻す' : 'やり直す';
+    const conflicts = conflictsOf(step.entry, schedules, dir);
+    committingRef.current = true;
+    try {
+      if (conflicts.length) {
+        const ok = await confirm({
+          title: `${verb}前に確かめてください`,
+          body: `${conflicts.map(c => c.name).join('、')} は、そのあとほかの操作で変わっています。${verb}と、その変更を上書きします。`,
+          confirmLabel: verb,
+        });
+        if (!ok) return;
+      }
+      const failed: string[] = [];
+      for (const ch of step.entry.changes) {
+        try {
+          await onSave({ id: ch.id, ...(dir === 'undo' ? ch.before : ch.after) });
+        } catch (err) {
+          console.error('Failed to save cell history in CalendarView:', err);
+          failed.push(ch.name);
+        }
+      }
+      if (failed.length) {
+        alert(`保存できなかった予定があります：${failed.join('、')}`);
+        return;
+      }
+      cellHistoryRef.current = step.history;
+      const n = step.entry.changes.reduce((k, ch) => k + cellDiffs(ch.before, ch.after).length, 0);
+      flashToast(`${dir === 'undo' ? '元に戻しました' : 'やり直しました'}（${step.entry.label}・${n} か所）`);
+    } finally {
+      committingRef.current = false;
+    }
+  };
+  // キー操作（下の useEffect）からは、いつも今の画面の runHistory を呼ぶ
+  const runHistoryRef = useRef(runHistory);
+  useLayoutEffect(() => { runHistoryRef.current = runHistory; });
 
   // ドラッグのグローバル監視
   React.useEffect(() => {
@@ -1550,6 +1644,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
+      // 確かめのポップが開いているときは、表のキー操作をしない
+      if (document.querySelector('.cd-backdrop')) {
+        return;
+      }
+
       // カード（レーン）のときは表のセルが無いので、表のキー操作はしない
       if (isLanes) {
         return;
@@ -1588,13 +1687,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
-      // Ctrl + Z (元に戻す)
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      // Ctrl + Z (元に戻す)。直前が貼り付けならその貼り付けを、ほかはセルの書き換えを戻す
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
         if (lastPasteBackupRef.current) {
-          e.preventDefault();
           handleUndoPaste();
-          return;
+        } else {
+          void runHistoryRef.current('undo');
         }
+        return;
+      }
+      // Ctrl + Y / Ctrl + Shift + Z (やり直す)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        void runHistoryRef.current('redo');
+        return;
       }
 
       // 矢印キー移動（0.001ms・React再レンダリング0回）
@@ -1692,8 +1799,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
-      // Enterキーでの編集開始
-      if (e.key === 'Enter') {
+      // Enter・F2 での編集開始（行動予定表と同じ）
+      if (e.key === 'Enter' || e.key === 'F2') {
         if (selectedCell && calendarSelectionRangeRef.current) {
           const daySchedules = getSortedDaySchedules(calendarSelectionRangeRef.current.startDateStr);
           const sched = daySchedules[calendarSelectionRangeRef.current.startRow];
@@ -4390,6 +4497,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
       )}
 
+
+      {confirmElement}
 
       {/* スプレッドシート風コピートースト通知 */}
       {copyToast && (
