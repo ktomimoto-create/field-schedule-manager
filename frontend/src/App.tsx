@@ -19,7 +19,7 @@ import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { WhatsNewModal } from './components/shared/WhatsNewModal';
 import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
-import { Calendar, CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
+import { CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -64,7 +64,8 @@ type AppTab = 'action' | 'month' | 'map' | 'fe' | 'alcohol' | 'master_management
 // gantt=DayScreen（PC はガント・携帯はカード）、card / timeline / table=予定表（GridView）
 type DayViewKey = 'gantt' | 'card' | 'table';
 // calendar / heatmap=MonthView、card / table=月間予定表（CalendarView）
-type MonthViewKey = 'calendar' | 'heatmap' | 'card' | 'table' | 'closes';
+// 月のマス目（'card'）は 2026-12-22 にタブから外した（上田さん「表、カレンダー、ヒートマップ、完了確定と置いて」）
+type MonthViewKey = 'table' | 'calendar' | 'heatmap' | 'closes';
 
 // 予定完了確定で止めたときの知らせを続けて出さないための時刻（画面の描き直しと関係ないのでモジュールに置く）
 const dayCloseDeny = { lastAt: 0 };
@@ -428,7 +429,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     } catch { /* 保存できない環境では既定 */ }
     return readStored('field_app_day_view', ['gantt', 'card', 'table'] as const, 'gantt');
   });
-  const [monthView, setMonthView] = useState<MonthViewKey>(() => readStored('field_app_month_view', ['calendar', 'heatmap', 'card', 'table', 'closes'] as const, 'calendar'));
+  const [monthView, setMonthView] = useState<MonthViewKey>(() => readStored('field_app_month_view', ['table', 'calendar', 'heatmap', 'closes'] as const, 'table'));
   useEffect(() => {
     try { localStorage.setItem('field_app_day_view', dayView); } catch { /* noop */ }
   }, [dayView]);
@@ -1934,10 +1935,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     { key: 'table', icon: <Table2 size={16} />, label: '表', title: '表で見る・編集する' },
   ];
   const monthViewItems: ViewTabItem<MonthViewKey>[] = [
+    { key: 'table', icon: <Table2 size={16} />, label: '表', title: '表で見る・編集する' },
     { key: 'calendar', icon: <CalendarDays size={16} />, label: 'カレンダー', title: '担当×日で予定の中身を見る' },
     { key: 'heatmap', icon: <Grid3x3 size={16} />, label: 'ヒートマップ', title: '人ごとの混み具合を見る' },
-    { key: 'card', icon: <Calendar size={16} />, label: '月のマス目', title: '1 か月のマス目と、選んだ日の詳細' },
-    { key: 'table', icon: <Table2 size={16} />, label: '表', title: '表で見る・編集する' },
     { key: 'closes', icon: <Lock size={16} />, label: '完了確定', title: '日ごと・拠点ごとに、予定完了確定したかを見る', badge: canManageDay ? dayCloseOverdue.length : undefined },
   ];
 
@@ -2590,9 +2590,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     }}
                   />
                 )}
-                {canViewAll && activeTab === 'month' && (monthView === 'card' || monthView === 'table') && (
+                {canViewAll && activeTab === 'month' && monthView === 'table' && (
                   <CalendarView
-                    viewMode={monthView}
+                    viewMode="table"
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
                     onOpenAddModal={ro.handleOpenAddModal}
