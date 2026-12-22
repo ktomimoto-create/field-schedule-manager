@@ -1083,7 +1083,7 @@ export const GridView: React.FC<GridViewProps> = ({
               <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
             )}
             {divisions.map(d => (
-              <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : ''}`} title={`区分: ${d}`}>{d}</span>
+              <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : d === '未定' ? ' is-undecided' : ''}`} title={`区分: ${d}`}>{d}</span>
             ))}
             {canAdd && (
               <button
