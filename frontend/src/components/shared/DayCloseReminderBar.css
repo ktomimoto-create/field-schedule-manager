@@ -1,0 +1,75 @@
+/* 予定完了確定の押し忘れの帯（予定管理者だけ・表の上）。注意の琥珀色で、地は薄く、文字と枠で目立たせる */
+.dcr-bar {
+  --dcr: #b45309;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 0 8px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--dcr) 45%, transparent);
+  border-left: 4px solid var(--dcr);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--dcr) 8%, var(--bg-secondary));
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.dark-theme .dcr-bar {
+  --dcr: #fbbf24;
+}
+
+.dcr-head {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--dcr);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dcr-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dcr-day,
+.dcr-more {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--dcr) 55%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dcr);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dcr-day:hover,
+.dcr-more:hover {
+  background: color-mix(in srgb, var(--dcr) 12%, transparent);
+  filter: brightness(1.12);
+}
+.dcr-day:active,
+.dcr-more:active {
+  transform: translateY(1px);
+}
+.dcr-more {
+  border-style: dashed;
+}
+.dcr-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+}

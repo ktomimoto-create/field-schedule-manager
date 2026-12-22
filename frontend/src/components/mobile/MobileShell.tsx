@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import type { Branch, Schedule, Staff, UserRole } from '../../types'
 import { BRANCH_SHORT, canManageSchedules, getShortName } from '../../types'
-import type { ProgressNotice } from '../../utils/timeline/notification'
+import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import { dayNoticesOf } from '../../utils/dayNotices'
 import { appendCancelReason, resultChange, type ResultChoice } from '../../utils/result'
 import { isAddedSchedule } from '../../utils/addedSchedule'
@@ -597,6 +597,12 @@ export function MobileShell(props: Props) {
 
   // ---- 通知を押したら、その予定のシートを開く ----
   const openNotice = (n: ProgressNotice) => {
+    // 完了確定していない日の知らせは、その日の今日の画面へ（確定はPCの表で行う）
+    if (n.kind === 'dayclose') {
+      if (n.date) onDateChange(n.date)
+      switchMgr('today')
+      return
+    }
     const s = allById.get(String(n.scheduleId))
     if (!s) return
     if (s.date) onDateChange(s.date)
@@ -899,7 +905,9 @@ export function MobileShell(props: Props) {
               <div key={n.id} className="m-cell m-noti is-tap" role="button" tabIndex={0} onClick={() => openNotice(n)}>
                 <i className={`m-noti-dot is-${n.kind}`} />
                 <span>
-                  {n.kind === 'unassigned'
+                  {n.kind === 'dayclose'
+                    ? noticeText(n)
+                    : n.kind === 'unassigned'
                     ? `「${n.propertyName}」の担当がまだ決まっていません${n.minutes ? `（${n.minutes} 分）` : ''}`
                     : `${n.staffName}さんが「${n.propertyName}」を${n.kind === 'start' ? '開始' : '完了'}しました`}
                 </span>

@@ -24,7 +24,7 @@ describe('NotificationToast', () => {
     const onClose = vi.fn()
     render(<NotificationToast notice={notice} onOpen={onOpen} onClose={onClose} />)
     fireEvent.click(screen.getByText('佐藤さんが B物件（障害）を完了 14:32'))
-    expect(onOpen).toHaveBeenCalledWith(5)
+    expect(onOpen).toHaveBeenCalledWith(5, expect.objectContaining({ scheduleId: 5 }))
     onClose.mockClear()
     act(() => vi.advanceTimersByTime(5000))
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -59,7 +59,7 @@ describe('NotificationBadge', () => {
     fireEvent.click(screen.getByRole('button', { name: /^通知/ }))
     expect(onMarkAllRead).toHaveBeenCalled()
     fireEvent.click(screen.getByText('佐藤さんが B物件（障害）を完了 14:32'))
-    expect(onOpen).toHaveBeenCalledWith(5)
+    expect(onOpen).toHaveBeenCalledWith(5, expect.objectContaining({ scheduleId: 5 }))
   })
 
   it('履歴が無ければその旨', () => {

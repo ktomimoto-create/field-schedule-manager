@@ -7,6 +7,18 @@ import { unreadCount, type ProgressNotice } from '../utils/timeline/notification
 import { requestOsNotifyPermission, showOsNotice } from '../utils/osNotify'
 import { pickNewUnassigned, readNotifiedUnassigned, saveNotifiedUnassigned } from '../utils/unassignedAlert'
 import { todayJst } from '../utils/timeline/dates'
+import type { OverdueDay } from '../utils/dayCloseReminder'
+
+const DAY_CLOSE_NOTIFIED_KEY = 'field_app_dayclose_notified'
+/** 完了確定の知らせを出した「日付|拠点」（今日の分だけ残す） */
+const readDayCloseNotified = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(DAY_CLOSE_NOTIFIED_KEY) || '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 const LAST_READ_KEY = 'field_app_last_read_notification_at'
 const MAX_ITEMS = 50
@@ -29,9 +41,13 @@ interface Options {
   selfName: string
   /** 画面を見ていないときに出す Windows の通知を押したときに、その予定を開く */
   onOpenNotice?: (scheduleId: number) => void
+  /** 翌営業日 10:00 を過ぎても完了確定していない日（今の拠点・古い順）。あれば 1 日 1 回知らせる */
+  dayCloseOverdue?: OverdueDay[]
+  /** 完了確定の知らせを押したら、その日の表を開く */
+  onOpenDay?: (date: string, branch: Branch) => void
 }
 
-export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, selfName, onOpenNotice }: Options) => {
+export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, selfName, onOpenNotice, dayCloseOverdue, onOpenDay }: Options) => {
   const [items, setItems] = useState<ProgressNotice[]>([])
   const [latest, setLatest] = useState<ProgressNotice | null>(null)
   const [lastReadAt, setLastReadAt] = useState<number>(readLastRead)
@@ -42,9 +58,11 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
   const staffRef = useRef(staff)
   const schedulesRef = useRef(schedules)
   const onOpenRef = useRef(onOpenNotice)
+  const onOpenDayRef = useRef(onOpenDay)
   useEffect(() => {
     onOpenRef.current = onOpenNotice
-  }, [onOpenNotice])
+    onOpenDayRef.current = onOpenDay
+  }, [onOpenNotice, onOpenDay])
   useEffect(() => {
     branchRef.current = branch
     selfNameRef.current = selfName
@@ -148,6 +166,43 @@ export const useRealtimeNotifications = ({ enabled, branch, schedules, staff, se
     const timer = window.setInterval(check, 30_000)
     return () => window.clearInterval(timer)
   }, [enabled])
+
+  // 予定完了確定の押し忘れ（2026-12-22 上田さん「完了確定が押されていない日を気づかせたい」）。
+  // 翌営業日 10:00 を過ぎても確定していない日があれば、拠点ごとに 1 日 1 回だけ知らせる（表の上の帯は確定するまで出し続ける）
+  useEffect(() => {
+    if (!enabled || !dayCloseOverdue?.length) return
+    const today = todayJst()
+    const key = `${today}|${branch}`
+    const done = readDayCloseNotified()
+    if (done.includes(key)) return
+    try {
+      localStorage.setItem(DAY_CLOSE_NOTIFIED_KEY, JSON.stringify([...done.filter(k => k.startsWith(today)), key]))
+    } catch {
+      // 保存できなくても知らせる（この端末で開き直すとまた出る）
+    }
+    const first = dayCloseOverdue[0]
+    const now = Date.now()
+    const notice: ProgressNotice = {
+      id: `dayclose-${key}-${now}`,
+      scheduleId: 0,
+      kind: 'dayclose',
+      staffName: '',
+      propertyName: '',
+      workType: null,
+      at: '',
+      receivedAt: now,
+      count: dayCloseOverdue.length,
+      date: first.date,
+      branch: first.branch,
+    }
+    // 画面の描き直しが終わってから出す（effect の中で続けて state を変えない）
+    const timer = window.setTimeout(() => {
+      setItems(list => [notice, ...list].slice(0, MAX_ITEMS))
+      setLatest(notice)
+      showOsNotice(notice, () => onOpenDayRef.current?.(first.date, first.branch))
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [enabled, dayCloseOverdue, branch])
 
   const markAllRead = useCallback(() => {
     const now = Date.now()
