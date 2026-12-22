@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22k',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: 'スマホの画面',
+        items: [
+          'iPhone で一番上の「東」や日付の文字がにじんで見えていたのを直しました。iPhone の Safari が画面の上の端の下を自動でぼかしていたので、上の端に背景と同じ色の帯を置きました。',
+          '地図では、選んだ人の名前のカードを地図の上に出さないようにしました（下の一覧の行と同じため）。人のピンは顔だけの丸にしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22j',
     date: '2026-12-22',
     sections: [

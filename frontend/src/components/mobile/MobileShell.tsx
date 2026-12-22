@@ -649,6 +649,10 @@ export function MobileShell(props: Props) {
     const todayPeople = peopleOfDay(daySchedules.filter(s => s.date === today), staff)
     return (
       <div className="m-shell">
+        {/* 画面の上の端（時刻の帯）を塗る固定の帯。iOS 26 の Safari は、上の端に固定のヘッダーが無いと
+            時刻の帯の下の中身を自動でぼかす（スクロールエッジ効果）。この画面は全体が 1 枚の固定の枠で
+            ヘッダーと見なされず、上の行のボタンの文字がにじんでいた（2026-12-22 上田さん「ぼやけてる」） */}
+        <div className="m-statusbar" aria-hidden="true" />
         {feTab === 'mine' && (
           <Page title="今日" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
             <h1 className="m-lt">今日</h1>
@@ -711,6 +715,10 @@ export function MobileShell(props: Props) {
 
   return (
     <div className="m-shell">
+      {/* 画面の上の端（時刻の帯）を塗る固定の帯。iOS 26 の Safari は、上の端に固定のヘッダーが無いと
+          時刻の帯の下の中身を自動でぼかす（スクロールエッジ効果）。この画面は全体が 1 枚の固定の枠で
+          ヘッダーと見なされず、上の行のボタンの文字がにじんでいた（2026-12-22 上田さん「ぼやけてる」） */}
+      <div className="m-statusbar" aria-hidden="true" />
       {mgrTab === 'today' && (
         <div className="m-stack">
           <Page
