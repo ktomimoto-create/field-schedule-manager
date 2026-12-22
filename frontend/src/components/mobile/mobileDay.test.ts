@@ -55,9 +55,10 @@ describe('peopleOfDay', () => {
     expect(dayStats(people)).toEqual({ total: 4, done: 1, ng: 0, left: 2 })
   })
 
-  it('担当の無い予定は最後に「担当なし」でまとめる', () => {
+  it('担当の無い予定は出さない（件数にも入れない）', () => {
     const people = peopleOfDay([sc({ id: 1 }), sc({ id: 2, staff_id: 1 })], staff)
-    expect(people.map(p => p.name)).toEqual(['藤井', '担当なし'])
+    expect(people.map(p => p.name)).toEqual(['藤井'])
+    expect(dayStats(people).total).toBe(1)
   })
 })
 

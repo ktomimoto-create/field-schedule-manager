@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getHolidaySet } from '../../utils/holidays';
+import { weekdayJa } from '../../utils/timeline/dates';
 import './DatePicker.css';
 
 // 日付入力（原本: construction-chart → fe-dotai src/components/shared/DatePicker.tsx）。<input type="date"> は使わない。
@@ -154,8 +155,16 @@ export default function DatePicker({ value, onChange, disabled, placeholder, id,
       >
         {trigger ?? (
           <>
-            <span className={`dp-value${displayValue ? ' dp-num' : ''}`}>
-              {displayValue || <span className="dp-placeholder">{placeholder ?? '日付を選択'}</span>}
+            {/* 日付には曜日も添える（2026-12-22 上田さん「日付に曜日は出ないの？（システム全体のことだけど）」）。数字だけ等幅の書体 */}
+            <span className="dp-value">
+              {displayValue ? (
+                <>
+                  <span className="dp-num">{displayValue}</span>
+                  <span className="dp-wd">（{weekdayJa(value)}）</span>
+                </>
+              ) : (
+                <span className="dp-placeholder">{placeholder ?? '日付を選択'}</span>
+              )}
             </span>
             <Calendar size={16} className="dp-icon" aria-hidden />
           </>

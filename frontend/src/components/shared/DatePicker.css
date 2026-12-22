@@ -134,3 +134,5 @@
   border-color: var(--border-glass);
   color: var(--text-secondary);
 }
+/* 曜日（数字の後ろに少し小さく。書体は本文のまま） */
+.dp-wd { font-size: 0.9em; }
