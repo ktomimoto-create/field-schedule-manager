@@ -13,9 +13,11 @@ const KIND_LABEL: Record<SheetNoticeKind, string> = {
  * その日の予定のすぐ下に出す名残（移動済み・キャンセル・戻し）の 1 行。予定表と同じ列で灰色に塗る。
  * 予定ではないので、選択・編集・コピーの対象にせず、件数・FE 画面にも含めない
  */
-export function SheetRemnantRow({ item, fields, cellClassName = '' }: { item: SheetRemnant; fields: string[]; cellClassName?: string }) {
+export function SheetRemnantRow({ item, fields, cellClassName = '', leading }: { item: SheetRemnant; fields: string[]; cellClassName?: string; leading?: React.ReactNode }) {
   return (
     <tr className="sheet-remnant-row" aria-label={`${item.label}の名残`}>
+      {/* 表の左端に列を足しているとき（月間予定表の人ごとにまとめる表示の人の枠）の空きのセル */}
+      {leading}
       {fields.map(f => {
         const text = remnantCell(item, f)
         // 省略されたセルも、マウスを合わせれば全文を読めるようにする（吹き出しは TooltipLayer が title から出す）

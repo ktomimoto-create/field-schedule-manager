@@ -32,7 +32,7 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
-import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
@@ -1017,7 +1017,6 @@ export const GridView: React.FC<GridViewProps> = ({
         }),
     );
     const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
-    const label = b.kind === 'cancel' ? 'キャンセル' : b.kind === 'none' ? '担当なし' : short;
     // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
     const transports = new Map<string, React.ReactNode>();
     // 回るエリア（同じものは 1 つ）。移動のバッジの下に出す（2026-12-21 上田さん「移動の下に回るエリアを表示とかすると、どこいくかわかりやすいかも」）
@@ -1056,42 +1055,14 @@ export const GridView: React.FC<GridViewProps> = ({
     return (
       <td rowSpan={b.size} className={`person-block-cell is-${b.kind}`}>
         <div className="person-block-inner">
-          <div className="person-block-head">
-            {member ? (
-              <PersonHover {...personHoverProps(member, member.name)}>
-                <span className="person-block-name">
-                  {member.avatar_url ? (
-                    <img className="name-badge-face" src={member.avatar_url} alt="" />
-                  ) : (
-                    <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
-                  )}
-                  <span className="person-block-name-text">{short}</span>
-                </span>
-              </PersonHover>
-            ) : b.kind === 'name' ? (
-              <PersonHover {...personHoverProps(undefined, name)}>
-                <span className="person-block-name is-text"><span className="person-block-name-text">{short}</span></span>
-              </PersonHover>
-            ) : (
-              <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
-            )}
-            {divisions.map(d => (
-              <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : d === '未定' ? ' is-undecided' : ''}`} title={`区分: ${d}`}>{d}</span>
-            ))}
-            {canAdd && (
-              <button
-                type="button"
-                className="grid-add-same"
-                title={`${short} さんの予定を追加`}
-                aria-label={`${short} さんの予定を追加`}
-                onMouseDown={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
-                onClick={(e) => { e.stopPropagation(); addForStaff(name); }}
-              >
-                <Plus size={12} />
-              </button>
-            )}
-          </div>
+          <PersonBlockHead
+            member={member}
+            name={name}
+            kind={b.kind}
+            divisions={divisions}
+            onAdd={canAdd ? () => addForStaff(name) : undefined}
+            wrapName={(node, m, n) => <PersonHover {...personHoverProps(m, n)}>{node}</PersonHover>}
+          />
           {b.kind !== 'cancel' && b.total > 0 && (
             <div className="person-block-progress">
               <SegmentProgressBar segments={segments} done={b.done} />

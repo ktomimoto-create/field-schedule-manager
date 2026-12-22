@@ -1,4 +1,5 @@
 import React from 'react';
+import { Plus } from 'lucide-react';
 import type { Staff } from '../../types';
 import { getShortName } from '../../types';
 import { boxText } from '../../utils/addedSchedule';
@@ -88,5 +89,63 @@ export const FcPropertyName: React.FC<{ propertyName: string | null | undefined;
     </a>
   ) : (
     <>{propertyName}</>
+  );
+};
+
+/**
+ * 「人ごとにまとめる」表示の、左端の人の枠の見出し（顔写真と名前・区分のバッジ・その人の予定の追加）。
+ * 行動予定表（GridView）と月間予定表（CalendarView）で同じ見た目。
+ * wrapName を渡すと、名前を包む（行動予定表は人の情報の吹き出し PersonHover で包む）。担当の無い枠（担当なし・キャンセル）は包まない
+ */
+export const PersonBlockHead: React.FC<{
+  member?: Staff;
+  /** 枠の人の名前（担当の名前。担当なし・キャンセルの枠は空） */
+  name: string;
+  kind: 'staff' | 'name' | 'none' | 'cancel';
+  divisions: string[];
+  /** 渡したときだけ、名前の右に「この人の予定を追加」の＋を出す */
+  onAdd?: () => void;
+  wrapName?: (node: React.ReactNode, member: Staff | undefined, name: string) => React.ReactNode;
+}> = ({ member, name, kind, divisions, onAdd, wrapName }) => {
+  const short = name ? getShortName(name) : '';
+  const label = kind === 'cancel' ? 'キャンセル' : kind === 'none' ? '担当なし' : short;
+  const wrap = (node: React.ReactNode) => (wrapName ? wrapName(node, member, member?.name || name) : node);
+  return (
+    <div className="person-block-head">
+      {member ? (
+        wrap(
+          <span className="person-block-name">
+            {member.avatar_url ? (
+              <img className="name-badge-face" src={member.avatar_url} alt="" />
+            ) : (
+              <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
+            )}
+            <span className="person-block-name-text">{short}</span>
+          </span>
+        )
+      ) : kind === 'name' ? (
+        wrap(
+          <span className="person-block-name is-text"><span className="person-block-name-text">{short}</span></span>
+        )
+      ) : (
+        <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
+      )}
+      {divisions.map(d => (
+        <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : d === '未定' ? ' is-undecided' : ''}`} title={`区分: ${d}`}>{d}</span>
+      ))}
+      {onAdd && (
+        <button
+          type="button"
+          className="grid-add-same"
+          title={`${short} さんの予定を追加`}
+          aria-label={`${short} さんの予定を追加`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onAdd(); }}
+        >
+          <Plus size={12} />
+        </button>
+      )}
+    </div>
   );
 };
