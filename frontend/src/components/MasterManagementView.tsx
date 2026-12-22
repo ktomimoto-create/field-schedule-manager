@@ -9,7 +9,7 @@ import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
 import { compareStaffByCode } from '../utils/laneOrder';
-import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
+import { formatLastLogin, isOnlineNow, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -17,6 +17,8 @@ interface MasterManagementViewProps {
   workTypes: WorkType[];
   onRefresh: () => void;
   onClearSchedules: () => Promise<void>;
+  /** いま Waypoint を開いている人のメール（小文字）。最終ログインの列で「オンライン中」と出す */
+  onlineEmails?: Set<string>;
 }
 
 export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
@@ -25,6 +27,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   workTypes,
   onRefresh,
   onClearSchedules,
+  onlineEmails,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'staff' | 'work_types' | 'audit_logs' | 'data_maintenance'>('staff');
 
@@ -763,7 +766,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th style={{ width: '120px' }}>アクセス権限</th>
                     <th
                       style={{ width: '120px', textAlign: 'center' }}
-                      title={lastLogins ? 'Waypoint に最後にログインした日時（日本時間）' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
+                      title={lastLogins ? 'Waypoint を最後に開いていた（オンラインだった）日時（日本時間・5 分おきに記録）。いま開いている人は「オンライン中」' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
                     >
                       最終ログイン
                     </th>
@@ -897,6 +900,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           {(() => {
+                            if (isOnlineNow(onlineEmails, st.email)) {
+                              return (
+                                <span className="master-online-now" title="いま Waypoint を開いています">
+                                  <span className="master-online-dot" aria-hidden="true" />
+                                  オンライン中
+                                </span>
+                              );
+                            }
                             if (!lastLogins) return <span className="text-muted">—</span>;
                             const at = lastLoginOf(lastLogins, st.email);
                             const label = formatLastLogin(at);

@@ -1,8 +1,12 @@
-// マスタ管理（開発者だけ）の「最終ログイン」。値は sql/last_login.sql の fsm_staff_last_logins() から読む
+// マスタ管理（開発者だけ）の「最終ログイン」= Waypoint を最後に開いていた（オンラインだった）時刻。
+// 値は sql/last_login.sql の fsm_staff_last_logins() から読む（2026-12-22 からは last_seen_at）
 
 export interface LastLoginRow {
   email: string | null;
+  /** 最後にサインインし直した時刻（パスワード・Microsoft） */
   last_sign_in_at: string | null;
+  /** 最後に開いていた時刻（2026-12-22 版の関数から。古い版の関数には無い） */
+  last_seen_at?: string | null;
 }
 
 const normEmail = (v: string | null | undefined) => (v || '').toLowerCase().trim();
@@ -12,7 +16,8 @@ export function lastLoginMap(rows: LastLoginRow[]): Map<string, string | null> {
   const m = new Map<string, string | null>();
   for (const r of rows) {
     const e = normEmail(r.email);
-    if (e) m.set(e, r.last_sign_in_at);
+    // 新しい関数なら最後に開いていた時刻、まだ古い関数ならサインインの時刻
+    if (e) m.set(e, r.last_seen_at !== undefined ? r.last_seen_at : r.last_sign_in_at);
   }
   return m;
 }
@@ -49,5 +54,18 @@ export function lastLoginTitle(iso: string | null | undefined): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return 'ログインの記録がありません';
   const p = jstParts(at);
-  return `最終ログイン ${p.y}/${p.mo}/${p.d} ${pad2(p.h)}:${pad2(p.mi)}`;
+  return `最後に Waypoint を開いていた時刻 ${p.y}/${p.mo}/${p.d} ${pad2(p.h)}:${pad2(p.mi)}`;
 }
+
+// いまオンライン（Waypoint を開いている）人のメール（小文字・前後の空白なし）
+export function onlineEmailSet(presences: { email?: string | null }[]): Set<string> {
+  const s = new Set<string>();
+  for (const p of presences) {
+    const e = normEmail(p.email);
+    if (e) s.add(e);
+  }
+  return s;
+}
+
+export const isOnlineNow = (online: Set<string> | undefined, email: string | null | undefined) =>
+  !!online && online.has(normEmail(email));
