@@ -185,6 +185,16 @@ export const toLrtSchedules = (items: LrtExternalSchedule[], staff: Staff[], don
   return result;
 };
 
+/** LRT の予定を読めなかったときの理由（status は HTTP の番号。401 はログインが切れている） */
+export class LrtLoadError extends Error {
+  readonly status: number;
+  constructor(status: number, reason: string | null) {
+    super(`LRT の予定を読み込めませんでした (${status}${reason ? `: ${reason}` : ''})`);
+    this.name = 'LrtLoadError';
+    this.status = status;
+  }
+}
+
 /** 期間（YYYY-MM-DD）の LRT の予定を読み込む。読めないときは理由つきで投げる */
 export const fetchLrtSchedules = async (from: string, to: string): Promise<LrtExternalSchedule[]> => {
   const { data } = await supabase.auth.getSession();
@@ -195,7 +205,7 @@ export const fetchLrtSchedules = async (from: string, to: string): Promise<LrtEx
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(`LRT の予定を読み込めませんでした (${res.status}${body?.error ? `: ${body.error}` : ''})`);
+    throw new LrtLoadError(res.status, typeof body?.error === 'string' ? body.error : null);
   }
   const body = await res.json();
   return Array.isArray(body?.schedules) ? body.schedules : [];

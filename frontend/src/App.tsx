@@ -28,7 +28,7 @@ import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './utils/staffBranch';
 import { todayJst } from './utils/timeline/dates';
-import { applyLrtOrders, fetchLrtSchedules, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
+import { applyLrtOrders, fetchLrtSchedules, LrtLoadError, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
@@ -41,6 +41,7 @@ import { NotificationToast } from './components/shared/NotificationToast';
 import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
 import { DayCloseMonth } from './components/month/DayCloseMonth';
+import { LrtErrorBar } from './components/shared/LrtErrorBar';
 import { DayCloseReminderBar } from './components/shared/DayCloseReminderBar';
 import { useDayCloseOverdue } from './hooks/useDayCloseOverdue';
 import type { ProgressNotice } from './utils/timeline/notification';
@@ -99,7 +100,8 @@ function App() {
   const [lrtRaw, setLrtRaw] = useState<LrtExternalSchedule[]>([]);
   // LRT の完了時刻（key → ISO）。sql/lrt_done_times.sql
   const [lrtDoneTimes, setLrtDoneTimes] = useState<Record<string, string>>({});
-  const [lrtError, setLrtError] = useState<string | null>(null);
+  // LRT の予定を読めなかった理由（status: HTTP の番号。通信できなかったときは null）
+  const [lrtError, setLrtError] = useState<{ status: number | null; message: string } | null>(null);
   const lrtSchedules = useMemo(() => toLrtSchedules(lrtRaw, staff, lrtDoneTimes), [lrtRaw, staff, lrtDoneTimes]);
 
   // 選択拠点に応じたスケジュールおよびスタッフの抽出（東京と大阪の完全分離）
@@ -572,7 +574,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         .catch((e: unknown) => {
           if (cancelled) return;
           console.warn('[LRT]', e);
-          setLrtError(e instanceof Error ? e.message : 'LRT の予定を読み込めませんでした');
+          setLrtError({
+            status: e instanceof LrtLoadError ? e.status : null,
+            message: e instanceof Error ? e.message : 'LRT の予定を読み込めませんでした',
+          });
         });
     };
     load();
@@ -668,7 +673,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         setShowUserMenu(false);
         return;
       }
-      const { error } = await supabase.auth.signOut();
+      // この端末だけログアウトする。既定（global）だと、ほかの端末（スマホ・別の PC）のログインも
+      // サーバー側で消え、そちらでは LRT の読み込みが 401 になる（2026-12-22）
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw error;
       setUser(null);
       setShowUserMenu(false);
@@ -2424,15 +2431,6 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           </header>
 
           <main className="main-content">
-            {lrtError && (
-              <div className="lrt-error-bar" role="status">
-                <AlertCircle size={14} />
-                <span>{lrtError}（LRT の予定は表示されていません）</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={loadLrtSchedules}>
-                  再読み込み
-                </button>
-              </div>
-            )}
             {loading && schedules.length === 0 ? (
               <SpinnerBlock />
             ) : error ? (
@@ -2473,6 +2471,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     />
                     <OnlinePeople groups={onlineGroups} branch={currentBranch} />
                   </div>
+                )}
+                {/* 通知の帯は表示の切り替えの下にまとめて並べる（LRT が上、完了確定していない日が下） */}
+                {lrtError && (
+                  <LrtErrorBar error={lrtError} onReload={loadLrtSchedules} onRelogin={() => void handleLogout()} />
                 )}
                 {activeTab === 'action' && canManageDay && (
                   <DayCloseReminderBar
