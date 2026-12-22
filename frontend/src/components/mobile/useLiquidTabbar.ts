@@ -1,12 +1,14 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { startTransition, useEffect, useRef, type RefObject } from 'react'
 
 /**
  * 下のタブの帯（iOS 26 のリキッドグラス風）のレンズの動き。
- * - 押したタブへばねでヌルっと移り、少しだけ行き過ぎて戻る
- * - 押している・なぞっている・移っている間は水のしずく（.is-pressing）になり、左右に少しだけ広がる
+ * - 押したタブへばねでヌルっと移り、ほんの少しだけ行き過ぎて戻る
+ * - 押している・なぞっている・移っている間は、透明な水のしずくになり、少しだけふくらむ
+ *   （2026-12-22 上田さん「白くなって浮くけど、iOSは水なので透明？でヌルっと移動してほしい」）。
+ *   見た目は --g（0〜1）で、止まっている黒っぽい枠と水のしずくを少しずつ入れ替える（クラスで一気に切り替えない）
  * - 指でなぞるとレンズが付いてきて、離した所のタブを選ぶ
  * - 止まっている間は、選んでいるタブの下に黒っぽい枠として座る
- * レンズの位置は毎フレーム DOM に直接書く（React の描き直しを挟むとカクつくため）。
+ * レンズは毎フレーム transform と --g だけを書く（幅や上下を書き換えると、そのたびに組み直しが起きてカクつく）。
  * なぞっている間に色を付けるタブには .is-lit を付ける（選んでいるタブの色も同じ印で出す）。
  */
 export function useLiquidTabbar(
@@ -26,7 +28,7 @@ export function useLiquidTabbar(
     if (!bar) return
     const lens = bar.querySelector<HTMLElement>('.m-lens')
     if (!lens) return
-    const tabs = () => [...bar.querySelectorAll<HTMLElement>('.m-tab')]
+    const tabs = [...bar.querySelectorAll<HTMLElement>('.m-tab')]
     const PAD = 5
     const slot = () => (bar.clientWidth - PAD * 2) / count
     const indexAt = (cx: number) =>
@@ -42,17 +44,26 @@ export function useLiquidTabbar(
     let raf = 0
     let last = 0
     let busyUntil = 0
-    const K = 180 // 横の動きの硬さ
-    const C = 22 // 横の動きの減り方（少しだけ行き過ぎて戻る）
-    const GK = 260 // しずくの広がりの硬さ
-    const GC = 24 // しずくの広がりの減り方（ほとんど揺れない）
+    const K = 200 // 横の動きの硬さ
+    const C = 22 // 横の動きの減り方（1px ほど行き過ぎて戻る。0.6 秒ほどで止まる）
+    const GK = 170 // しずくに変わる速さ
+    const GC = 26 // しずくの変わり方の減り方（揺れない）
 
-    const light = (i: number) => tabs().forEach((t, k) => t.classList.toggle('is-lit', k === i))
-    const place = (w: number, extra: number, out: number) => {
-      lens.style.top = `${out}px`
-      lens.style.bottom = `${out}px`
-      lens.style.width = `${w + extra}px`
-      lens.style.transform = `translateX(${PAD + x - extra / 2}px)`
+    let lit = -1
+    const light = (i: number) => {
+      if (i === lit) return
+      lit = i
+      tabs.forEach((t, k) => t.classList.toggle('is-lit', k === i))
+    }
+    // 幅は帯の幅が変わったときだけ書く。動きは transform（位置と、しずくのふくらみ・伸び）と --g だけ
+    let width = -1
+    const place = (w: number, sx: number, sy: number, gg: number) => {
+      if (Math.abs(w - width) > 0.1) {
+        width = w
+        lens.style.width = `${w}px`
+      }
+      lens.style.transform = `translate3d(${PAD + x}px, 0, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+      lens.style.setProperty('--g', Math.max(0, Math.min(1, gg)).toFixed(3))
     }
     const frame = (now: number) => {
       const dt = Math.min(0.032, (now - last) / 1000 || 0.016)
@@ -61,15 +72,14 @@ export function useLiquidTabbar(
       const target = follow != null ? follow : cur * w
       v += (K * (target - x) - C * v) * dt
       x += v * dt
-      const moving = held || Math.abs(v) > 30
+      const moving = held || Math.abs(v) > 25
       gv += (GK * ((moving ? 1 : 0) - g) - GC * gv) * dt
       g += gv * dt
-      // 速さによる伸びは控えめに、しずくの広がりも小さく（上下は 1px、左右は 6px ほど）
-      const stretch = Math.min(Math.abs(v) * 0.02, w * 0.18)
-      const spread = 12 * Math.max(0, g)
-      place(w, stretch + spread, PAD - 6 * g)
+      const gg = Math.max(0, g)
+      // しずくは少しだけふくらみ（横 8%・縦 10%）、速く動くほど横に伸びて縦に少し縮む（水が流れる感じ）
+      const stretch = Math.min(Math.abs(v) / w, 3) * 0.06
+      place(w, 1 + 0.08 * gg + stretch, 1 + 0.1 * gg - stretch * 0.35, gg)
       light(follow != null || Math.abs(v) > 40 ? Math.max(0, Math.min(count - 1, Math.round(x / w))) : cur)
-      bar.classList.toggle('is-pressing', g > 0.3)
       const settled = Math.abs(target - x) < 0.3 && Math.abs(v) < 1 && Math.abs(g) < 0.01 && Math.abs(gv) < 0.05
       if (settled && follow == null && !held && now > busyUntil) {
         x = target
@@ -77,9 +87,8 @@ export function useLiquidTabbar(
         g = 0
         gv = 0
         raf = 0
-        place(w, 0, PAD)
+        place(w, 1, 1, 0)
         light(cur)
-        bar.classList.remove('is-pressing')
         return
       }
       raf = requestAnimationFrame(frame)
@@ -122,7 +131,8 @@ export function useLiquidTabbar(
       const i = indexAt(e.clientX)
       cur = i
       kick(450)
-      onSelectRef.current(i)
+      // 次の画面を描く重い処理は後回しにして、レンズの動きを止めない
+      startTransition(() => onSelectRef.current(i))
     }
     const cancel = () => {
       held = false
@@ -136,7 +146,7 @@ export function useLiquidTabbar(
     // 帯の幅が変わったら（スクロールで縮む・画面の向き）、レンズを付いていかせる
     const ro = new ResizeObserver(() => kick(450))
     ro.observe(bar)
-    place(slot(), 0, PAD)
+    place(slot(), 1, 1, 0)
     light(cur)
     api.current = {
       setIndex: (i: number) => {

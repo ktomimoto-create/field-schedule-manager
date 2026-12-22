@@ -745,6 +745,7 @@ img.m-avatar {
   height: 0;
 }
 .m-lens {
+  --g: 0;
   position: absolute;
   top: 5px;
   bottom: 5px;
@@ -752,18 +753,33 @@ img.m-avatar {
   width: calc((100% - 10px) / var(--n));
   border-radius: 27px;
   pointer-events: none;
-  will-change: transform, width;
-  background: rgba(0, 0, 0, 0.5);
-  border: 0.5px solid rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
-  transition: background 0.22s, border-color 0.22s, box-shadow 0.22s;
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
-.m-tabbar.is-pressing .m-lens {
-  background: radial-gradient(120% 90% at 50% 8%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.07));
-  border-color: rgba(255, 255, 255, 0.38);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), inset 0 -1px 3px rgba(255, 255, 255, 0.12), inset 1px 0 3px rgba(255, 255, 255, 0.07), inset -1px 0 3px rgba(255, 255, 255, 0.07), 0 4px 12px rgba(0, 0, 0, 0.25);
-  -webkit-backdrop-filter: blur(0.5px) saturate(200%) brightness(1.15);
-  backdrop-filter: blur(0.5px) saturate(200%) brightness(1.15);
+/* 止まっている間の枠（黒っぽい・へこんだ感じ）。動き出すと --g に合わせて薄れる */
+.m-lens::before,
+.m-lens::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.m-lens::before {
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  opacity: calc(1 - var(--g));
+}
+/* 動いている間の水のしずく。中はほぼ透明で、下の文字やアイコンが透けて少しだけ鮮やかに見え、ふちだけが光る */
+.m-lens::after {
+  background: radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 55%);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.32);
+  -webkit-backdrop-filter: saturate(170%) brightness(1.05);
+  backdrop-filter: saturate(170%) brightness(1.05);
+  opacity: var(--g);
 }
 .m-tab {
   position: relative;
