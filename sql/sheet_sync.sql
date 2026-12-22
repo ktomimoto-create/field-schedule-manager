@@ -328,6 +328,8 @@ declare
   v_run_id bigint;
   v_reclaim boolean;
   v_keep_f text[];
+  v_reason text;
+  v_cancel_by_staff boolean;
 begin
   v_token_name := fsm_check_token(p_token);
   if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
@@ -358,6 +360,19 @@ begin
     i := i + 1;
     v_raw_staff := nullif(trim(coalesce(r->>'staff_name', '')), '');
     v_staff_id := case when v_raw_staff is null then null else fsm_resolve_staff(v_raw_staff) end;
+    -- 予定の行の対応者の欄に「12/25へ」「来年1月へ」「延期」のような事由や「キャンセル」が書いてある → 対応者ではなくキャンセル。
+    -- 担当は空にし、事由は備考の頭に入れる（2026-12-22 上田さん「12/25へとかは事由であって、キャンセルなので」。画面の utils/assigneeInput.ts と同じ判定）。
+    -- 行の鍵（v_base）はシートの文字のまま作るので、次の取り込みでも同じ予定に当たる
+    v_reason := null;
+    v_cancel_by_staff := false;
+    if v_kind = 'row' and v_raw_staff is not null
+       and (translate(v_raw_staff, '０１２３４５６７８９', '0123456789') ~ '[0-9]'
+            or v_raw_staff ~ '(へ|延期|中止|移動|振替|振り替え)$'
+            or v_raw_staff in ('キャンセル', 'ｷｬﾝｾﾙ')) then
+      v_cancel_by_staff := true;
+      v_reason := case when v_raw_staff in ('キャンセル', 'ｷｬﾝｾﾙ') then null else v_raw_staff end;
+      v_staff_id := null;
+    end if;
     -- 1 行目の読み方（上田さんの PR #11 のまま）
     v_label := coalesce(r->>'label', '');
     v_note := nullif(trim(coalesce(r->>'note', '')), '');
@@ -386,7 +401,7 @@ begin
         v_note := null;
       end if;
     end if;
-    if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
+    if v_raw_staff is not null and v_staff_id is null and not v_cancel_by_staff and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
     -- 区分「委託」の行の対応者は委託先の人。FTS の FE と苗字が同じでも結び付けない（名簿の FE/FR/SF 付き・コース 90 番台の人だけ）
@@ -426,14 +441,18 @@ begin
         'property_name', coalesce(nullif(r->>'property_name', ''), '（物件名なし）'),
         'work_type', nullif(r->>'work_type', ''), 'description', nullif(r->>'description', ''),
         'target_time', nullif(r->>'target_time', ''),
-        'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
+        'staff_id', v_staff_id, 'staff_name', case when v_cancel_by_staff then null else coalesce(v_staff.name, v_raw_staff) end,
         'area', nullif(r->>'area', ''), 'prefecture', nullif(r->>'prefecture', ''), 'transport', nullif(r->>'transport', ''),
         'co_worker', nullif(r->>'co_worker', ''), 'request_number', nullif(r->>'request_number', ''),
-        'notes', nullif(r->>'notes', ''), 'disorder_type', nullif(r->>'disorder_type', ''),
+        'notes', case when v_reason is null then nullif(r->>'notes', '')
+                      when coalesce(nullif(trim(r->>'notes'), ''), '') = '' then v_reason
+                      when trim(r->>'notes') like v_reason || '%' then trim(r->>'notes')
+                      else v_reason || ' / ' || trim(r->>'notes') end,
+        'disorder_type', nullif(r->>'disorder_type', ''),
         'level', nullif(r->>'level', ''), 'level_3', nullif(r->>'level_3', ''),
         'course', v_staff.default_course,
         -- 状況は確定で入れる（2026-12-08 上田さん）。シートの結果が「キャンセル」ならキャンセル
-        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
+        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' or v_cancel_by_staff then 'cancelled' else 'confirmed' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
     -- 月間予定表に欄が無い項目（障害区分・レベル・レベル②、区分は対応者から決められないとき）は、予定の今の値を残す。
@@ -634,7 +653,8 @@ begin
           v_new := jsonb_set(v_new, array[f], coalesce(v_sched->f, 'null'::jsonb));
         end loop;
         -- シートの対応者が名簿で決まらないときは、アプリで決めてある対応者を残す（前回の値はシートの文字のままにするので、次からもアプリの値が残る）
-        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null;
+        -- 対応者の欄が事由・キャンセルのときは、担当を外す（キャンセルの予定に担当を残さない）
+        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null and not v_cancel_by_staff;
         update schedules s set
           division = v_new->>'division', type = v_new->>'type', box = v_new->>'box', unit_number = v_new->>'unit_number',
           property_name = v_new->>'property_name', work_type = v_new->>'work_type', description = v_new->>'description',
