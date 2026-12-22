@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22e',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: 'スマホの画面',
+        items: [
+          'iPhone で一番上の「東」や日付のボタンの文字がにじんで見えていたので、黒い背景の上のボタンはぼかしを使わない、はっきりした面にしました。',
+          '予定の追加・編集の画面の「詳細」の枠が二重に重なっていたので、1 枚の枠にしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22d',
     date: '2026-12-22',
     sections: [

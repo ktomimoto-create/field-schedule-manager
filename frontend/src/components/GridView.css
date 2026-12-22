@@ -139,15 +139,19 @@
   border-radius: var(--radius-sm);
 }
 
-/* 残件数カウンターバッジ (プレミアムデザイン) */
+/* 残件数カウンターバッジ (プレミアムデザイン)
+   枠の大きさ（高さ 32px・角丸 10px・左右の余白）は右の「完了確定」の札とそろえる（2026-12-22 上田さん） */
 .remaining-counter-badge {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  height: 32px;
+  box-sizing: border-box;
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(217, 70, 239, 0.1));
   border: 1px solid rgba(239, 68, 68, 0.3);
-  padding: 0.4rem 1rem;
-  border-radius: var(--radius-md);
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  white-space: nowrap; /* 高さを決めたので、折り返して枠からはみ出さないように */
   box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);
   animation: pulse 3s infinite alternate;
 }
@@ -180,30 +184,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  /* 完了確定の札の右端のボタン（鍵開け）と同じ作り: 26px・枠なし・角丸 7px。
+     乗せたとき・委託を数えているときは背景の色だけで枠に見せる（2026-12-22 上田さん） */
+  width: 26px;
+  height: 26px;
   box-sizing: border-box;
   padding: 0;
   margin-left: 2px;
-  border-radius: 999px;
-  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+  border: none;
+  border-radius: 7px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   font-family: inherit;
   line-height: 1.4;
 }
 .counter-consign-toggle:hover {
-  filter: brightness(1.12);
-  color: var(--text-secondary);
-}
-.counter-consign-toggle:active {
-  transform: translateY(1px);
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--danger);
 }
 .counter-consign-toggle.active {
+  background: rgba(239, 68, 68, 0.15);
   color: var(--danger);
-  border-color: rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.1);
 }
 
 /* アクションボタンの個別プレミアムスタイル */
