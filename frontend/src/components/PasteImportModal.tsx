@@ -7,6 +7,7 @@ import { resolveAddress } from '../utils/addressResolver';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import { findStaffByName, toHalfWidth, normalizeTargetTime } from '../types';
 import type { Staff, Schedule, Branch } from '../types';
+import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 interface PasteImportModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -268,6 +269,12 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
         }
         item[field] = val;
       });
+      // 時間に入らない文字は備考の頭へ移す（2026-12-22 上田さん「時間は必ず 以外数字と:/～しか入らないようにしたい」）
+      {
+        const { time, rest } = splitTargetTime(item.target_time);
+        item.target_time = time;
+        if (rest) item.notes = prependTimeRest(rest, item.notes);
+      }
       item.date = targetDate;
       itemsToValidate.push(item);
       validRowIndices.push(rowIdx);

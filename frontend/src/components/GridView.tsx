@@ -4,7 +4,7 @@ import { personDayCount } from '../utils/personDay';
 import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, getFullName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { isPersonalLeave } from '../utils/leave';
@@ -48,6 +48,7 @@ import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
+import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
@@ -96,6 +97,9 @@ const GRID_COLUMNS: (keyof Schedule)[] = [
   'result',
   'notes'
 ];
+
+// 1 つの変更（payload）で、時間から備考へ移した文字（貼り付けで同じ行の備考があとから来ても消えないように覚える）
+const timeRestOf = new WeakMap<object, string>();
 
 // 表の列。base は広い画面での幅（今までの幅）、min は画面が狭いときにこれより細くしない幅（px）
 // min は札（タイプ・種別・エリア・移動・同行者）や「16:00迄」が欠けない幅を実際に測って決めた。区分〜備考の min の合計は 1,224px で、
@@ -883,10 +887,23 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 1 つのセルの値を、保存する形にそろえて payload に入れる（貼り付けとセルの中での書き換えで共通）。
   // 備考は、もとの備考の同行のつながり・シートに送らない印を残す（sched の備考から）
+  // 時間に入らない文字（「9:15エントランス集合」の「エントランス集合」）は備考の頭へ移す（utils/targetTimeSplit.ts）。
+  // 同じ行で備考も貼り付けたときは、その備考の頭に足す
   const putCellValue = (payload: Partial<Schedule>, field: keyof Schedule, raw: string, sched?: Schedule) => {
     let val = raw;
-    if (field === 'notes') val = keepNoteMarkers(val, sched?.notes);
-    if (field === 'target_time') val = normalizeTargetTime(val);
+    if (field === 'notes') {
+      val = keepNoteMarkers(val, sched?.notes);
+      const rest = timeRestOf.get(payload);
+      if (rest) val = prependTimeRest(rest, val);
+    }
+    if (field === 'target_time') {
+      const { time, rest } = splitTargetTime(val);
+      val = time;
+      if (rest) {
+        timeRestOf.set(payload, rest);
+        payload.notes = prependTimeRest(rest, payload.notes !== undefined ? payload.notes : sched?.notes);
+      }
+    }
     if (field === 'time_limit') val = toHalfWidth(val);
     if (field === 'staff_name') {
       const matchedStaff = val ? findStaffByName(staff, val) : undefined;
@@ -2453,7 +2470,6 @@ export const GridView: React.FC<GridViewProps> = ({
                   </button>
                 ) : null;
                 // ＋の分（20px＋すき間 6px）は、長い名前の文字を小さくする計算から引く
-                const addSameSpace = addSameBtn ? 26 : 0;
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
@@ -2636,7 +2652,7 @@ export const GridView: React.FC<GridViewProps> = ({
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
                           {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
-                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46 + addSameSpace} full />
+                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46} full />
                           {addSameBtn}
                         </div>
                         </PersonHover>
@@ -2644,9 +2660,8 @@ export const GridView: React.FC<GridViewProps> = ({
                         schedule.staff_name ? (
                           <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
-                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', wordBreak: 'keep-all', overflowWrap: 'anywhere', fontSize: `max(11px, min(0.8rem, calc((100cqw - ${18 + addSameSpace}px) / ${[...getFullName(schedule.staff_name)].length})))` }}>
-                              {getFullName(schedule.staff_name)}
-                            </span>
+                            {/* 名簿に無い人（委託の会社名・「トーヨー」など）も、頭文字の丸付きの札にする（2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」） */}
+                            <NameBadge name={schedule.staff_name} fitReservePx={46} full />
                             {addSameBtn}
                           </div>
                           </PersonHover>

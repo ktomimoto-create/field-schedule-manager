@@ -107,6 +107,7 @@ function parseMonthGrid_(values, year, month) {
         // 同行者がセルの中で改行されている（「吉沼\n池宮」）→ カンマ区切りに
         var rawCo = String(cells[colOf.co_worker] || '');
         item.co_worker = rawCo ? rawCo.split(/\s*\n\s*/).map(function (s) { return s.trim(); }).filter(String).join(',') : '';
+        moveTimeRestToNotes_(item); // 時間に入らない文字は備考の頭へ（sheet-sync.gs）
         day.rows.push(item);
       }
     }
