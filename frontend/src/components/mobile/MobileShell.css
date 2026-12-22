@@ -1416,12 +1416,34 @@ body.is-m-shell .schedule-sidebar-content .schedule-time-chip {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* 「詳細」を開く行 */
-body.is-m-shell .schedule-sidebar-content .sm-details-toggle {
-  border-radius: 16px;
+/* 「詳細」: 外の枠を 1 枚の角丸の面にし、開く行はその中の見出し（枠を付けない）。
+   前は外の四角い枠（PC の .sm-details）と開く行の丸い枠が二重で、上でずれて重なっていた（2026-12-22 上田さん「詳細だけなんか枠が変に重なってて変」） */
+body.is-m-shell .schedule-sidebar-content .sm-details {
   border: 0.5px solid var(--m-field-line);
-  background: rgba(118, 118, 128, 0.16);
+  border-radius: 18px;
+  background: rgba(118, 118, 128, 0.12);
+  overflow: hidden;
+}
+body.is-m-shell .schedule-sidebar-content .sm-details-toggle {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: #fff;
+  font-size: 14px;
+}
+body.is-m-shell .schedule-sidebar-content .sm-details-toggle:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+body.is-m-shell .schedule-sidebar-content .sm-details-title {
+  color: #fff;
+}
+body.is-m-shell .schedule-sidebar-content .sm-details-summary {
+  color: rgba(235, 235, 245, 0.45);
+}
+body.is-m-shell .schedule-sidebar-content .sm-details-body {
+  padding: 0 12px 14px;
 }
 
 /* 下のボタン: ガラスの丸いボタン。保存はアクセントの色を薄く透かす（塗りつぶさない） */
@@ -1455,9 +1477,8 @@ body.is-m-shell .cd-input-label {
 .m-fe-wrap .fe-picker-item,
 .m-fe-wrap .fe-search {
   border: 0.5px solid rgba(255, 255, 255, 0.14);
+  /* 背景は黒なのでぼかし（backdrop-filter）は付けない（iPhone では中の文字までにじんで見える） */
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .m-fe-wrap .fe-next {
@@ -1702,4 +1723,24 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
 /* 日付の欄に曜日を足したので、狭いスマホではカレンダーの小さなアイコンを外して「2026/12/22（火）」を全部見せる */
 body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
   display: none;
+}
+
+/* ---- 上の行のボタン（拠点・日付・お試し中・アカウントなど）は、ぼかしを付けない ----
+   2026-12-22 上田さん（iPhone の画面写真）「ぼやけてる」→ 一番上（「東」「12/22（火）」の行）。
+   上に重なる物は無く、ぼかし（backdrop-filter）を付けた部品の中の文字を iPhone の Safari が粗く描いてにじんで見えていた。
+   上の行の背景は黒なので、ぼかしをやめ、同じ色の面（不透明）にする。流した中身が下を通っても、ボタンの面で隠れる */
+.m-shell .m-top .m-glass,
+.m-shell .m-top .m-map-date {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: linear-gradient(180deg, #303034, #1f1f23);
+}
+/* 黒い背景の上のガラスのボタン（前の日・次の日・結果の選択肢・「予定の画面を開く」・切り替えの粒など）もぼかしは外す。
+   後ろが黒なので見た目は変わらず、中の文字がにじまない。メニュー・下のタブ・シートは中身の上に重なるので、ぼかしのまま */
+.m-shell .m-gbtn.m-glass,
+.m-shell .m-gcap.m-glass,
+.m-shell .m-choice.m-glass,
+.m-shell .m-seg-knob.m-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
