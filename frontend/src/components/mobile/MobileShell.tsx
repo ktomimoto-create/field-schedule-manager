@@ -308,12 +308,14 @@ function TabBar<K extends string>({
       aria-label="画面の切り替え"
     >
       {/* 止まっている間の枠（タブの下）と、動いている間の水のしずく（タブの上）。どちらも useLiquidTabbar が動かす。
-          しずくの中はレンズ: 真ん中（is-core）は写しを拡大して透明なまま大きく映し、外に行くほど（is-mid → is-rim）
-          写しを縮めて外側の絵を回り込ませ、色ずれでにじませる（iOS のリキッドグラスの屈折） */}
+          しずくの中はレンズ: 真ん中（is-core）は写しを拡大して透明なまま大きく映し、外の輪ほど（is-mid → is-edge → is-rim）
+          写しを縮めて外側の絵を回り込ませ、外へ向かって伸びるように色をにじませる（iOS のリキッドグラスの屈折）。
+          輪どうしは重ねない（重ねると写しが二重の残像に見える）。にじむ向きを左右で外向きにするため、
+          外の 2 つの輪は左半分（is-l）と右半分（is-r）に分ける */}
       <div className="m-lens" />
       <div className="m-water" aria-hidden="true">
         <div className="m-lens-view">
-          {(['is-core', 'is-mid', 'is-rim'] as const).map(band => (
+          {(['is-core', 'is-mid', 'is-edge is-l', 'is-edge is-r', 'is-rim is-l', 'is-rim is-r'] as const).map(band => (
             <div key={band} className={`m-lens-band ${band}`}>
               <div className="m-lens-row">
                 {tabs.map(t => (

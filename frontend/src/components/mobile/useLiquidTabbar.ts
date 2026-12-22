@@ -8,9 +8,10 @@ import { startTransition, useEffect, useRef, type RefObject } from 'react'
  *   見た目は --g（0〜1）で、止まっている黒っぽい枠と水のしずくを少しずつ入れ替える（クラスで一気に切り替えない）
  * - 指でなぞるとレンズが付いてきて、離した所のタブを選ぶ
  * - 止まっている間は、選んでいるタブの下に黒っぽい枠として座る
- * - しずくはレンズ。中にタブのアイコンと文字の写し（.m-lens-row）を 3 枚置き、
- *   真ん中（.is-core）は 1.25 倍に拡大して透明なまま大きく映し、外に行くほど（.is-mid 1.08 倍 → .is-rim 0.88 倍）
- *   縮めて外側の絵を回り込ませる（ふちほど色ずれでにじませる）。しずくが伸び縮みしても、中の写しは縦横同じ倍率に戻して映す。
+ * - しずくはレンズ。中にタブのアイコンと文字の写し（.m-lens-row）を輪ごとに置き、
+ *   真ん中（.is-core）は 1.25 倍に拡大して透明なまま大きく映し、外の輪ほど（.is-mid 1.12 倍 → .is-edge 0.98 倍 → .is-rim 0.86 倍）
+ *   縮めて外側の絵を回り込ませる（外の輪ほど、外へ向かって伸びるように色をにじませる。外の 2 つの輪は左右に分けた 2 枚ずつ）。
+ *   輪どうしは重ねない（重ねると倍率の違う写しが二重の残像に見える。2026-12-22 上田さん「残像ではなく伸びるようににじんでた」）。しずくが伸び縮みしても、中の写しは縦横同じ倍率に戻して映す。
  *   動いている間は帯より一回り大きくなり、上下にはみ出す
  *   （2026-12-22 上田さん「水なので、下のアイコンとかが水面に揺れるように見えないとダメ」、iOS の電話アプリのスクショ「水の感じはこれね」）
  * レンズは毎フレーム transform と --g だけを書く（幅や上下を書き換えると、そのたびに組み直しが起きてカクつく）。
@@ -36,10 +37,12 @@ export function useLiquidTabbar(
     if (!lens) return
     const tabs = [...bar.querySelectorAll<HTMLElement>(':scope > .m-tab')]
     // レンズの段: 真ん中ほど拡大し、ふちほど縮める（動いている間の倍率 1 + mag）
+    const rows = (sel: string) => [...bar.querySelectorAll<HTMLElement>(`.m-lens-band.${sel} .m-lens-row`)]
     const bands = [
-      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-core .m-lens-row'), mag: 0.25 },
-      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-mid .m-lens-row'), mag: 0.08 },
-      { el: bar.querySelector<HTMLElement>('.m-lens-band.is-rim .m-lens-row'), mag: -0.12 },
+      { els: rows('is-core'), mag: 0.25 },
+      { els: rows('is-mid'), mag: 0.12 },
+      { els: rows('is-edge'), mag: -0.02 },
+      { els: rows('is-rim'), mag: -0.14 },
     ]
     const PAD = 5
     const GROW_X = 0.32 // 動いている間のしずくのふくらみ（横）
@@ -82,7 +85,7 @@ export function useLiquidTabbar(
         width = w
         lens.style.width = `${w}px`
         if (water) water.style.width = `${w}px`
-        for (const b of bands) if (b.el) b.el.style.width = `${w * count}px`
+        for (const b of bands) for (const el of b.els) el.style.width = `${w * count}px`
       }
       const tf = `translate3d(${PAD + x}px, 0, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
       lens.style.transform = tf
@@ -91,7 +94,7 @@ export function useLiquidTabbar(
       bar.style.setProperty('--g', k.toFixed(3))
       // 止まっている間（k が 0）はしずくが見えないので、写しは動かさない
       if (k > 0.001) {
-        for (const b of bands) lensRow(b.el, w, 1 + b.mag * k, sx, sy)
+        for (const b of bands) for (const el of b.els) lensRow(el, w, 1 + b.mag * k, sx, sy)
       }
     }
     const frame = (now: number) => {
