@@ -9,8 +9,10 @@
 //   1. x-waypoint-token（Waypoint のログインの access token）を Waypoint の Supabase の /auth/v1/user に渡し、メールを得る
 //      （x-waypoint-apikey は Waypoint の公開キー。sb_publishable_… か、ref が Waypoint の anon の JWT だけを受ける）
 //   2. そのメールが開発者の一覧にあるか、Waypoint の staff の role が manager / developer / admin なら通す（Waypoint の App.tsx と同じ決め方）
-// 返すもの: 指定の日（cur）と前の日（prev）を、FE動態の repo.ts の fetchAcDay と同じ材料・同じ範囲で 1 日ずつ。
-//   （FE動態の画面も前の日をもう 1 回 fetchAcDay して「前日に測っていない人」を出す。判定は画面で行う＝FE動態の judgeDay を移したもの）
+// 返すもの:
+//   { date } → 指定の日（cur）と前の日（prev）を、FE動態の repo.ts の fetchAcDay と同じ材料・同じ範囲で 1 日ずつ。
+//     （FE動態の画面も前の日をもう 1 回 fetchAcDay して「前日に測っていない人」を出す。判定は画面で行う＝FE動態の judgeDay を移したもの）
+//   { month: 'YYYY-MM' } → その月全体の材料を、FE動態の fetchAcMonth と同じ範囲で（月・年の表。2026-12-22 第 2 段）
 // 読むだけ。書き込み（区分の修正・名前の紐付けなど）はしない。
 //
 // 置き方: verify_jwt は false（Waypoint のトークンは共有 Supabase では検証できないため、上の 1・2 で確かめる）。
@@ -127,6 +129,42 @@ const fetchDay = async (db: Db, date: string) => {
   return { date, checks, reservations, leaves, duties, overrides, overrideLogs, notices, outages };
 };
 
+/** 1000 行ずつ最後まで読む（PostgREST は 1 回 1000 行まで。FE動態の rawRestGetAll と同じ） */
+const readAll = async (make: (from: number, to: number) => PromiseLike<Res>, what: string): Promise<unknown[]> => {
+  const out: unknown[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const page = ok(await make(offset, offset + 999), what);
+    out.push(...page);
+    if (page.length < 1000) break;
+  }
+  return out;
+};
+
+const isMonth = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+
+/** 月全体の材料（FE動態の fetchAcMonth と同じ範囲。月の初日 0:00 〜 翌月の初日 0:00、日本時間） */
+const fetchMonth = async (db: Db, month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  const first = `${month}-01`;
+  const last = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+  const f = new Date(`${first}T00:00:00+09:00`).toISOString();
+  const t = new Date(`${next}T00:00:00+09:00`).toISOString();
+  const [drivers, checks, reservations, leaves, duties, vehicles, nameLinks, overrides, rsvLinks, outages] = await Promise.all([
+    db.from('fd_ac_drivers').select('id,last_name,first_name,email,notice_email,status,excluded').then(r => ok(r, 'drivers')),
+    readAll((a, b) => db.from('fd_ac_checks').select('*').gte('measured_at', f).lt('measured_at', t).order('measured_at', { ascending: true }).order('id', { ascending: true }).range(a, b), 'checks'),
+    readAll((a, b) => db.from('fd_ac_reservations').select('*').lt('starts_at', t).gt('ends_at', f).order('starts_at', { ascending: true }).order('rsv_no', { ascending: true }).range(a, b), 'reservations'),
+    readAll((a, b) => db.from('fd_ac_leaves').select('id,work_date,raw_name,driver_id,kind,source,evidence,active').gte('work_date', first).lte('work_date', last).eq('active', true).order('work_date', { ascending: true }).order('id', { ascending: true }).range(a, b), 'leaves'),
+    readAll((a, b) => db.from('fd_ac_duties').select('work_date,raw_name,kind,evidence,active').gte('work_date', first).lte('work_date', last).eq('active', true).order('work_date', { ascending: true }).order('id', { ascending: true }).range(a, b), 'duties'),
+    db.from('fd_ac_vehicles').select('reg_no,model,base_user,funnavi_facility,daily_exempt').then(r => ok(r, 'vehicles')),
+    db.from('fd_ac_name_links').select('id,source,raw_name,driver_id,active').eq('active', true).then(r => ok(r, 'name_links')),
+    readAll((a, b) => db.from('fd_ac_overrides').select('work_date,driver_id,category,reason').gte('work_date', first).lte('work_date', last).order('work_date', { ascending: true }).order('driver_id', { ascending: true }).range(a, b), 'overrides'),
+    readAll((a, b) => db.from('fd_ac_rsv_links').select('rsv_no,driver_id').order('rsv_no', { ascending: true }).range(a, b), 'rsv_links'),
+    db.from('fd_ac_outages').select('work_date,reason').gte('work_date', first).lte('work_date', last).then(r => ok(r, 'outages')),
+  ]);
+  return { date: first, drivers, checks, reservations, leaves, duties, vehicles, nameLinks, overrides, rsvLinks, outages };
+};
+
 Deno.serve(async req => {
   const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) });
@@ -136,7 +174,12 @@ Deno.serve(async req => {
     const check = await checkWaypointUser(req.headers.get('x-waypoint-token') ?? '', req.headers.get('x-waypoint-apikey') ?? '');
     if (!check.ok) return json({ error: check.error }, check.status, origin);
 
-    const body = (await req.json().catch(() => ({}))) as { date?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { date?: unknown; month?: unknown };
+    if (body.month !== undefined) {
+      if (!isMonth(body.month)) return json({ error: '月（YYYY-MM）を指定してください' }, 400, origin);
+      const mdb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+      return json({ month: await fetchMonth(mdb, body.month) }, 200, origin);
+    }
     if (!isDate(body.date)) return json({ error: '日付（YYYY-MM-DD）を指定してください' }, 400, origin);
     const date = body.date;
     const prev = shiftDate(date, -1);
