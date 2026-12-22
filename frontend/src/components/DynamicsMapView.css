@@ -592,9 +592,13 @@
   /* 位置・遅れ・注意・目の列が見出しの幅に収まるよう、すき間は詰める（2026-12-21 遅れの列を足したとき） */
   gap: 4px;
   margin-left: auto;
-  /* 名前の右の残りの幅をバーに使う */
-  flex: 1 1 auto;
+  /* 名前の右の残りの幅をバーに使う。基準の幅を 0 にして、バーの中身の幅で顔写真が押しつぶされないようにする
+     （auto のままだと狭い画面で顔写真が 31px などに縮み、行ごとに列が 1px ずれた。2026-12-22） */
+  flex: 1 1 0;
   min-width: 0;
+}
+.dm-board .board-column-header > .staff-avatar {
+  flex-shrink: 0;
 }
 /* 名前の幅をそろえて、バーの始まりを全員で同じ位置にする */
 .dm-board .board-column-header {
@@ -661,6 +665,30 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
+}
+/* 見出しの乗り物の枠（幅は固定。無い人も空の枠を取り、全員のバーの始まりをそろえる。2026-12-22）。
+   幅は一番長い番号（「90-82」などの 5 文字）が切れずに入る 6em（実測 65px） */
+.dm-head-mode {
+  flex: 0 0 6em;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.72rem;
+}
+.dm-head-mode .auto-transport {
+  height: 20px;
+  padding: 0 5px;
+  gap: 3px;
+  font-size: 1em;
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-head-mode .auto-transport svg {
+  width: 11px;
+  height: 11px;
 }
 .dm-fold-all {
   margin-left: auto;
@@ -1309,13 +1337,6 @@
 .dm-notice[data-open]:hover { filter: brightness(1.12); }
 .dm-notice[data-open]:focus-visible { outline: 2px solid #d97706; outline-offset: 1px; }
 
-/* 人の見出しの下の移動のバッジ（表の「移動」と同じ .auto-transport。2026-12-22 上田さん「Funnaviの車両・電車も進めて」） */
-.dm-transport-row {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px 0 52px;
-  min-width: 0;
-}
 .dm-card-rows dd.dm-card-transport {
   flex-direction: column;
   align-items: flex-start;

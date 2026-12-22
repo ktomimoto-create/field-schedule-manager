@@ -851,16 +851,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             }}
             renderBelowHeader={m => {
               const list = personNotices.get(`id:${m.id}`);
-              const p = personById.get(m.id);
-              const tr = p ? transportByKey.get(p.key) : null;
-              if (!list?.length && !tr) return null;
+              // 移動のバッジは見出しの中（勤務の状態の丸とバーの間）に出す。下の行に出すと、たたんだときに下の枠に当たる
+              if (!list?.length) return null;
               return (
                 <div className="dm-below-head">
-                {tr && (
-                  <div className="dm-transport-row">
-                    <TransportBadge transport={tr} />
-                  </div>
-                )}
                 {!!list?.length && (
                 <ul className="dm-notices is-person" aria-label={`${getShortName(m.name)} さんの全体事項`}>
                   {list!.map(n => (
@@ -879,8 +873,17 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               if (!p) return null;
               const st = STATUS[p.status];
               const left = Math.max(0, p.visits.length - p.doneCount);
+              const tr = transportByKey.get(p.key) ?? null;
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
+                  {/* 人 → 勤務の状態 → 乗り物 → バー の順に並べる（2026-12-22 上田さん「人、勤務状況、車両、バーの横並びがいいかと」） */}
+                  <span className="dm-head-dot" title={st.label}>
+                    <StatusDot status={p.status} />
+                  </span>
+                  {/* 乗り物の枠は幅を固定し、無い人も空の枠を取って全員のバーの始まりをそろえる */}
+                  <span className="dm-head-mode">
+                    {tr && <TransportBadge transport={tr.label === '自家用車' ? { ...tr, label: '自家用' } : tr} />}
+                  </span>
                   <span
                     className="dm-progress"
                     role="progressbar"
@@ -900,9 +903,6 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   </span>
                   <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
                     残り<b className="dm-num">{left}</b>
-                  </span>
-                  <span className="dm-head-dot" title={st.label}>
-                    <StatusDot status={p.status} />
                   </span>
                   {/* 位置の最終更新（今日は「◯分」前まで出す。勤務中で 15 分より古ければ黄色） */}
                   <span
