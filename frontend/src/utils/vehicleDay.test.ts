@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isBikeModel, plateLabel, transportOf, type VehicleUse } from './vehicleDay'
+import { isBikeModel, personTransportOf, plateLabel, transportOf, TRANSPORT_SVG, type VehicleUse } from './vehicleDay'
+import type { Staff } from '../types'
 
 const use = (o: Partial<VehicleUse>): VehicleUse => ({ reg_no: '8991', model: 'N-BOX', users: ['池宮'], funnavi: true, starts_at: '2026-12-17T23:00:00Z', ends_at: '2026-12-18T11:00:00Z', ...o })
 
@@ -61,5 +62,30 @@ describe('transportOf（自家用車に決めている人）', () => {
   })
   it('同じ苗字でも名前が違えば今までどおり', () => {
     expect(transportOf('清水 太郎', [], '2026-12-21', '2026-12-21')?.label).toBe('電車')
+  })
+})
+
+describe('personTransportOf（動態マップ・FE画面の人ごとの移動）', () => {
+  const today = '2026-12-18'
+  const fts = { id: 1, name: '池宮 拓也', employee_code: '1234', default_course: '3', branch: 'tokyo' } as unknown as Staff
+  const visit = (o: { transport?: string | null; division?: string | null; work_type?: string | null } = {}) => ({ transport: null, division: '障害', work_type: '障害', ...o })
+  it('東京の FTS の人は Fun-navi から（表と同じ）', () => {
+    expect(personTransportOf(fts, [visit()], [use({})], today, today)).toMatchObject({ kind: 'car', label: '89-91' })
+  })
+  it('予定に手で入れた移動があれば、それを出す（種類は文字から）', () => {
+    expect(personTransportOf(fts, [visit(), visit({ transport: '電車' })], [use({})], today, today)).toMatchObject({ kind: 'train', label: '電車', manual: true })
+    expect(personTransportOf(fts, [visit({ transport: '社用車 12-34' })], null, today, today)).toMatchObject({ kind: 'car', label: '社用車 12-34', manual: true })
+  })
+  it('大阪の人・委託の人・委託の予定だけの人には自動で出さない', () => {
+    expect(personTransportOf({ ...fts, branch: 'osaka' } as Staff, [visit()], [use({})], today, today)).toBeNull()
+    expect(personTransportOf({ ...fts, default_course: '95' } as Staff, [visit()], [use({})], today, today)).toBeNull()
+    expect(personTransportOf(fts, [visit({ division: '委託' })], [use({})], today, today)).toBeNull()
+  })
+  it('予定が無い日・名簿に無い人', () => {
+    expect(personTransportOf(fts, [], [use({})], today, today)).toMatchObject({ kind: 'car' })
+    expect(personTransportOf(undefined, [visit()], [use({})], today, today)).toBeNull()
+  })
+  it('ピンの印は 3 種類とも線の形がある', () => {
+    for (const k of ['car', 'bike', 'train'] as const) expect(TRANSPORT_SVG[k]).toMatch(/<(path|circle) /)
   })
 })
