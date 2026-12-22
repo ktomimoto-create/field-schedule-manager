@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatLastLogin, lastLoginMap } from './lastLogin'
+import { formatLastLogin, isOnlineNow, lastLoginMap, onlineEmailSet } from './lastLogin'
 
 // 基準: 2026-12-18 16:20 JST
 const NOW = new Date('2026-12-18T07:20:00Z')
@@ -31,5 +31,24 @@ describe('lastLoginMap', () => {
     const m = lastLoginMap([{ email: ' K_Ueda@fts.co.jp ', last_sign_in_at: '2026-12-18T07:05:00Z' }, { email: null, last_sign_in_at: null }])
     expect(m.get('k_ueda@fts.co.jp')).toBe('2026-12-18T07:05:00Z')
     expect(m.size).toBe(1)
+  })
+
+  it('最後に開いていた時刻があればそちらを使う（サインインが 12/18 でも今日開いていれば今日）', () => {
+    const m = lastLoginMap([
+      { email: 't_nouyama@fts.co.jp', last_sign_in_at: '2026-12-18T01:29:00Z', last_seen_at: '2026-12-22T01:40:00Z' },
+      { email: 'never@fts.co.jp', last_sign_in_at: null, last_seen_at: null },
+    ])
+    expect(m.get('t_nouyama@fts.co.jp')).toBe('2026-12-22T01:40:00Z')
+    expect(m.get('never@fts.co.jp')).toBeNull()
+  })
+})
+
+describe('onlineEmailSet / isOnlineNow', () => {
+  it('いま開いている人をメールで引ける（同じ人の複数のタブは 1 つ）', () => {
+    const s = onlineEmailSet([{ email: 'T_Nouyama@fts.co.jp ' }, { email: 't_nouyama@fts.co.jp' }, { email: null }])
+    expect(s.size).toBe(1)
+    expect(isOnlineNow(s, 't_nouyama@fts.co.jp')).toBe(true)
+    expect(isOnlineNow(s, 'k_ueda@fts.co.jp')).toBe(false)
+    expect(isOnlineNow(undefined, 't_nouyama@fts.co.jp')).toBe(false)
   })
 })

@@ -52,6 +52,8 @@ import { OnlinePeople } from './components/shared/OnlinePeople';
 import { groupOnline, type OnlinePresence } from './utils/onlinePeople';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
+import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
+import { onlineEmailSet } from './utils/lastLogin';
 import './styles/timeline.css';
 
 
@@ -1194,6 +1196,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       });
     return () => { channel.unsubscribe(); };
   }, [user?.email, myOnlineName]);
+  // 開いている間、最後に開いていた時刻を記録する（マスタ管理の最終ログイン。デモのログインは記録しない）
+  useLastSeenHeartbeat(!!user && !String(user.id).startsWith('demo-'));
+  const onlineEmails = useMemo(() => onlineEmailSet(user?.email ? onlinePresences : []), [onlinePresences, user?.email]);
   // ログアウトしたあとは前の一覧を出さない
   const onlineGroups = useMemo(() => groupOnline(user?.email ? onlinePresences : [], staff, user?.email), [onlinePresences, staff, user?.email]);
 
@@ -2616,6 +2621,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     workTypes={workTypes}
                     onRefresh={() => fetchData(false)}
                     onClearSchedules={handleClearAllSchedules}
+                    onlineEmails={onlineEmails}
                   />
                 )}
                 {canViewAll && activeTab === 'analytics' && (

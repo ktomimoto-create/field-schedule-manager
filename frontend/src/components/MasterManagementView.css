@@ -493,6 +493,24 @@
   white-space: nowrap;
   line-height: 1.5;
 }
+/* いま Waypoint を開いている人（最終ログインの列） */
+.master-online-now {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  line-height: 1.5;
+  color: var(--success, #10b981);
+  font-weight: 700;
+}
+.master-online-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--success, #10b981);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--success, #10b981) 70%, transparent);
+}
 .master-last-login .master-num {
   font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
   font-variant-numeric: tabular-nums;
