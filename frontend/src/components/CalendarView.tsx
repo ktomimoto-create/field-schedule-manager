@@ -9,6 +9,9 @@ import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingC
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
+import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { AddedBadge } from './shared/AddedBadge';
+import { usePlaceLabel } from '../utils/usePlaceLabel';
 import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
@@ -494,6 +497,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const weeks = getWeeksInMonth(currentDate);
   const calendarDates = weeks.flatMap(week => week.map(d => d.dateStr));
+  // エリアのバッジ（行動予定表と同じ。県別・エリアが空の予定は物件マスタの住所から読む）。表に出ている週の予定だけを見る
+  const calendarDateSet = new Set(calendarDates);
+  const placeOf = usePlaceLabel(schedules.filter(s => calendarDateSet.has(s.date)));
 
   const FIELD_ORDER: (keyof Schedule)[] = [
     'request_number',
@@ -2353,9 +2359,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </span>
               )}
               <span className="property-cell-text cell-clamp-2" style={{ flex: 1 }}>
-                {cleanMetadata(value)}
+                <FcPropertyName propertyName={cleanMetadata(value)} unitNumber={schedule.unit_number} isLrt={isLrtSchedule(schedule)} />
               </span>
             </div>
+            {/* 追加のバッジは行動予定表と同じく物件名の枠の外（右）に */}
+            <AddedBadge schedule={schedule} />
             {!isTemp && (
               <button
                 type="button"
@@ -2374,6 +2382,47 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </button>
             )}
           </div>
+          {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
+            <div className="cell-fill-handle" />
+          )}
+        </td>
+      );
+    }
+
+    // タイプ・BOX・種別・依頼番号・エリアは、行動予定表と同じバッジ・リンクで出す（2026-12-22 上田さん「行動予定表をベースに」）
+    if (field === 'type' || field === 'box' || field === 'work_type' || field === 'request_number' || field === 'area') {
+      const isChip = field !== 'request_number';
+      const place = field === 'area' ? placeOf(schedule) : null;
+      return (
+        <td
+          id={cellId}
+          className={`${cellClass}${isChip ? ' chip-cell' : ''}`}
+          style={style}
+          title={title ? cleanMetadata(title) : undefined}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => handleCellMouseDown(e, schedule.date, rowIndex, field, schedId, schedule)}
+          onMouseEnter={() => handleCellMouseEnter(schedule.date, rowIndex, field)}
+          onDoubleClick={() => {
+            if (isLockedByOther) {
+              alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+              return;
+            }
+            startEditingCell(schedId, field);
+          }}
+        >
+          {field === 'type' ? (
+            <TypeChip type={cleanMetadata(value)} />
+          ) : field === 'box' ? (
+            <BoxChip box={cleanMetadata(value)} />
+          ) : field === 'work_type' ? (
+            <WorkTypeChip workType={cleanMetadata(value)} />
+          ) : field === 'request_number' ? (
+            <FcRequestNumber requestNumber={cleanMetadata(value)} unitNumber={schedule.unit_number} />
+          ) : place ? (
+            <PlaceChip place={place} />
+          ) : (
+            cleanMetadata(value)
+          )}
           {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
             <div className="cell-fill-handle" />
           )}
@@ -2402,43 +2451,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             startEditingCell(schedId, field);
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', flexWrap: 'wrap' }}>
-            {coWorkersList.map((stName, idx) => {
-              const matchedStaff = findStaffByName(staff, stName);
-              const avatarUrl = matchedStaff?.avatar_url;
-              const shortName = getShortName(stName);
-
-              return (
-                <div key={idx} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '1px 3px', borderRadius: '3px' }}>
-                  {avatarUrl ? (
-                    <img 
-                      src={avatarUrl} 
-                      alt={shortName} 
-                      style={{ width: '18px', height: '18px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} 
-                    />
-                  ) : (
-                    <div style={{ 
-                      width: '18px', 
-                      height: '18px', 
-                      borderRadius: '50%', 
-                      backgroundColor: 'var(--primary, #4f46e5)', 
-                      color: 'white', 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center', 
-                      fontSize: '0.6rem', 
-                      fontWeight: 'bold',
-                      flexShrink: 0
-                    }}>
-                      {shortName.substring(0, 1)}
-                    </div>
-                  )}
-                  <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-                    {shortName}
-                  </span>
-                </div>
-              );
-            })}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', flexWrap: 'wrap', containerType: 'inline-size' }}>
+            {/* 同行者も対応者と同じ顔付きの札（行動予定表と同じ）。列に入らない長い名前は文字を小さくして、切らずに出す */}
+            {coWorkersList.map((stName, idx) => (
+              <NameBadge key={idx} name={stName} member={findStaffByName(staff, stName)} fitReservePx={46} />
+            ))}
           </div>
           {!readOnly && isBottomRightSelectedCell(schedule.date, rowIndex, field) && (
             <div className="cell-fill-handle" />
@@ -3483,18 +3500,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}`}>
                         <colgroup>
                           <col style={{ width: '100px' }} /> {/* 依頼番号 (一番左へ配置) */}
-                          <col style={{ width: '65px' }} /> {/* タイプ (見切れ防止のため幅を確保) */}
-                          <col style={{ width: '45px' }} /> {/* BOX */}
+                          <col style={{ width: '80px' }} /> {/* タイプ（バッジが入る幅。行動予定表と同じ 80px） */}
+                          <col style={{ width: '56px' }} /> {/* BOX（3 桁のバッジが入る幅。行動予定表と同じ 56px） */}
                           <col style={{ width: '65px' }} /> {/* 号機 */}
                           <col style={{ width: '200px' }} /> {/* 物件名 (2行折り返し時に収まりやすいよう拡張) */}
                           <col style={{ width: '105px' }} /> {/* 種別 (「依頼者承認済」が見切れないよう拡張) */}
                           <col style={{ width: '250px' }} /> {/* 作業内容 (3行折り返し時にしっかり読めるよう拡張) */}
                           <col style={{ width: '75px' }} /> {/* 時間 */}
                           <col style={{ width: '115px' }} /> {/* 対応者 (FE/SF/FR等委託スタッフの見切れ防止のため拡張) */}
-                          <col style={{ width: '75px' }} /> {/* エリア */}
+                          <col style={{ width: '104px' }} /> {/* エリア（「東久留米市」など 5 文字のバッジが入る幅） */}
                           <col style={{ width: '65px' }} /> {/* 県別 */}
                           <col style={{ width: '65px' }} /> {/* 移動 */}
-                          <col style={{ width: '85px' }} /> {/* 同行者 */}
+                          <col style={{ width: '112px' }} /> {/* 同行者（顔付きの札。「AFC合同」など 5 文字の名前も読める大きさで入る幅） */}
                           <col style={{ width: '45px' }} /> {/* TIME */}
                           <col style={{ width: '150px' }} /> {/* 備考 */}
                         </colgroup>
@@ -3718,44 +3735,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                             startEditingCell(schedule.id, 'staff_name');
                                           }}
                                         >
+                                          {/* 対応者は行動予定表と同じ顔付きの札。長い名前は列に入るよう文字を小さくする */}
                                           {staffMember ? (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', width: '100%' }}>
-                                              {staffMember.avatar_url ? (
-                                                <img 
-                                                  src={staffMember.avatar_url} 
-                                                  alt={staffMember.name} 
-                                                  style={{ width: '22px', height: '22px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} 
-                                                />
-                                              ) : (
-                                                <div style={{ 
-                                                  width: '22px', 
-                                                  height: '22px', 
-                                                  borderRadius: '50%', 
-                                                  backgroundColor: 'var(--primary, #4f46e5)', 
-                                                  color: 'white', 
-                                                  display: 'flex', 
-                                                  alignItems: 'center', 
-                                                  justifyContent: 'center', 
-                                                  fontSize: staffMember.name.match(/^(FE|SF|FR)/i) ? '0.52rem' : '0.65rem', 
-                                                  fontWeight: 'bold',
-                                                  flexShrink: 0
-                                                }}>
-                                                  {(() => {
-                                                    const match = staffMember.name.match(/^(FE|SF|FR)/i);
-                                                    if (match) return match[1].toUpperCase();
-                                                    return getShortName(staffMember.name).substring(0, 1);
-                                                  })()}
-                                                </div>
-                                              )}
-                                              <span className="staff-tag-cell" style={{ borderLeft: '3px solid var(--primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {getShortName(staffMember.name)}
-                                              </span>
+                                            <div style={{ display: 'flex', alignItems: 'center', width: '100%', containerType: 'inline-size' }}>
+                                              <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46} />
                                             </div>
                                           ) : (
                                             schedule.staff_name ? (
-                                              <span className="staff-tag-cell" style={{ borderLeft: '3px solid #6b7280' }}>
-                                                {getShortName(schedule.staff_name)}
-                                              </span>
+                                              <div style={{ display: 'flex', alignItems: 'center', width: '100%', containerType: 'inline-size' }}>
+                                                <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
+                                                  {getShortName(schedule.staff_name)}
+                                                </span>
+                                              </div>
                                             ) : (
                                               <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
                                             )

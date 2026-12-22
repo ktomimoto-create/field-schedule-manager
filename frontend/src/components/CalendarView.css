@@ -2543,3 +2543,9 @@
 .month-head-tools {
   margin-left: auto;
 }
+
+/* 表のタイプ・BOX・種別・エリアのバッジは、行動予定表と同じく列の真ん中に（2026-12-22） */
+.day-calendar-table td.chip-cell {
+  text-align: center;
+  vertical-align: middle;
+}
