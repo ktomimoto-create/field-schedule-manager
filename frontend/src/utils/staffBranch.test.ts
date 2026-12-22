@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isOsakaDefaultEmail, makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './staffBranch'
+import { findProfileInBranch, isOsakaDefaultEmail, makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './staffBranch'
 
 const profiles = [
   { display_name: '片山章太', email: 's_katayama@fts.co.jp', employee_id: null, department: '福岡支店' },
@@ -63,5 +63,30 @@ describe('opensInOsaka（東京・大阪を選んだことがない予定管理�
   it('名簿に当たらなくても OSAKA_DEFAULT_EMAILS の人は大阪で開く', () => {
     expect(opensInOsaka(undefined, 'N_Ikejiri@fts.co.jp')).toBe(true)
     expect(opensInOsaka(undefined, 'k_ueda@fts.co.jp')).toBe(false)
+  })
+})
+
+describe('findProfileInBranch（メンバーにいない人の名前から、同じ拠点の名簿の人を探す）', () => {
+  const list = [
+    { display_name: '近藤　美佳', email: 'm_kondo@fts.co.jp', department: null },
+    { display_name: '近藤舞紀', email: 'ma_kondo@fts.co.jp', department: 'エンジニアリング事業部' },
+    { display_name: '坂田学', email: null, department: 'エンジニアリング事業部（大阪）' },
+    { display_name: '佐藤健文', email: 't_sato@fts.co.jp', department: 'エンジニアリング事業部' },
+    { display_name: '佐藤一郎', email: 'i_sato@fts.co.jp', department: 'エンジニアリング事業部' },
+  ]
+  it('苗字だけでも、その拠点に 1 人なら当てる（部署の無い人は数えない）', () => {
+    expect(findProfileInBranch(list, '近藤', 'tokyo')?.display_name).toBe('近藤舞紀')
+  })
+  it('拠点が違えば当てない', () => {
+    expect(findProfileInBranch(list, '近藤', 'osaka')).toBeUndefined()
+    expect(findProfileInBranch(list, '坂田', 'osaka')?.display_name).toBe('坂田学')
+  })
+  it('同じ苗字が 2 人いれば決めない。氏名まで書いてあれば当てる（空白は無視）', () => {
+    expect(findProfileInBranch(list, '佐藤', 'tokyo')).toBeUndefined()
+    expect(findProfileInBranch(list, '佐藤 健文', 'tokyo')?.display_name).toBe('佐藤健文')
+  })
+  it('空の名前では探さない', () => {
+    expect(findProfileInBranch(list, '', 'tokyo')).toBeUndefined()
+    expect(findProfileInBranch(list, null, 'tokyo')).toBeUndefined()
   })
 })

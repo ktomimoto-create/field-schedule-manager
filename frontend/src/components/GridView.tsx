@@ -4,10 +4,11 @@ import { personDayCount } from '../utils/personDay';
 import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
+import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch, resolveScheduleBranch } from '../types';
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { isPersonalLeave } from '../utils/leave';
+import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
 import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
@@ -125,6 +126,8 @@ const GRID_COLS: Record<GridColKey, FitColumn> = {
 };
 
 interface GridViewProps {
+  /** エンジ名簿の全員（予定表のメンバーにいない人の顔・情報カードに使う） */
+  profiles?: ProfileCard[];
   /** 見ている日・拠点の予定完了確定（確定していなければ null、DB の準備がまだなら undefined） */
   dayClose?: DayClose | null;
   /** 予定完了確定・取り消し（予定管理者だけ渡す） */
@@ -167,6 +170,7 @@ interface GridViewProps {
 }
 
 export const GridView: React.FC<GridViewProps> = ({
+  profiles = [],
   viewMode: viewModeProp,
   focusRequest,
   dayClose,
@@ -602,7 +606,9 @@ export const GridView: React.FC<GridViewProps> = ({
     .filter(s => s.date === selectedDate && isPersonalLeave(s))
     .map(s => {
       const st = staff.find(st => st.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
-      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || ''), member: st };
+      // メンバーにいない人（シートの「近藤」など）は、行の拠点のエンジ名簿から 1 人に絞れたときだけ顔と情報を出す
+      const profile = st ? undefined : findProfileInBranch(profiles, s.staff_name, resolveScheduleBranch(s));
+      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || ''), member: st, profile };
     })
     .filter(h => h.name)
     .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
@@ -621,8 +627,9 @@ export const GridView: React.FC<GridViewProps> = ({
     const [, m, d] = selectedDate.split('-');
     return m && d ? `${Number(m)}/${Number(d)}` : undefined;
   })();
-  const personHoverProps = (member: Staff | undefined, name: string) => ({
+  const personHoverProps = (member: Staff | undefined, name: string, profile?: ProfileCard) => ({
     member,
+    profile,
     name,
     dateLabel: personDayLabel,
     getCount: () => personDayCount(
@@ -2216,11 +2223,11 @@ export const GridView: React.FC<GridViewProps> = ({
       {(holidayStaff.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
-          {holidayStaff.map(({ name, member }) => (
-            <PersonHover key={name} {...personHoverProps(member, member?.name || name)}>
+          {holidayStaff.map(({ name, member, profile }) => (
+            <PersonHover key={name} {...personHoverProps(member, member?.name || name, profile)}>
               <span className="holiday-badge" style={{ gap: '6px' }}>
                 {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-                <StaffFace name={name} avatarUrl={member?.avatar_url} />
+                <StaffFace name={name} avatarUrl={member?.avatar_url ?? profile?.avatar_url} />
                 {name}
               </span>
             </PersonHover>
@@ -2237,11 +2244,12 @@ export const GridView: React.FC<GridViewProps> = ({
                       <span className="day-notice-sep">：</span>
                       {n.people.map((p, i) => {
                         const member = staff.find(x => x.id === p.schedule.staff_id) ?? findStaffByName(staff, p.schedule.staff_name);
+                        const profile = member ? undefined : findProfileInBranch(profiles, p.schedule.staff_name, resolveScheduleBranch(p.schedule));
                         return (
                           <span key={p.schedule.id} className="day-notice-person" {...noticeOpenProps(p.schedule, `${n.title}：${p.name}${p.extra}`)}>
                             {i > 0 && <span className="day-notice-sep">・</span>}
-                            <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name)}>
-                              <StaffFace name={p.name} avatarUrl={member?.avatar_url} />
+                            <PersonHover {...personHoverProps(member, member?.name || p.schedule.staff_name || p.name, profile)}>
+                              <StaffFace name={p.name} avatarUrl={member?.avatar_url ?? profile?.avatar_url} />
                               {p.name}{p.extra}
                             </PersonHover>
                           </span>

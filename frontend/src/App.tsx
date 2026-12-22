@@ -26,7 +26,7 @@ import { useViewport } from './hooks/useViewport';
 import { supabase, talkScriptSupabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
-import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles } from './utils/staffBranch';
+import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles, type ProfileCard } from './utils/staffBranch';
 import { todayJst } from './utils/timeline/dates';
 import { applyLrtOrders, fetchLrtSchedules, LrtLoadError, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
@@ -162,6 +162,8 @@ function App() {
   // ログインユーザーのアバター表示用: talkscript-flow profiles のメール→avatar_url 対応表
   // （Azure ログインの user_metadata には写真URLが入らず、staff 未登録の管理側ユーザーもいるため）
   const [profileAvatarByEmail, setProfileAvatarByEmail] = useState<Record<string, string>>({});
+  // エンジ名簿の全員（予定表のメンバーにいない人の顔・情報カードに使う）
+  const [profileCards, setProfileCards] = useState<ProfileCard[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkType[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1250,6 +1252,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         });
       }
       setProfileAvatarByEmail(Object.fromEntries(profilesMapByEmail));
+      setProfileCards(!profilesRes.error && profilesRes.data ? (profilesRes.data as ProfileCard[]) : []);
 
       // PostgreSQLの予定データを型変換して格納
       const schedulesData: Schedule[] = (schedulesRes.data || []).map((s: any) => ({
@@ -2537,6 +2540,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 )}
                 {activeTab === 'action' && shownDayView !== 'gantt' && (
                   <GridView
+                    profiles={profileCards}
                     viewMode={shownDayView}
                     initialMyScheduleOnly={!canViewAll || openedFromFe}
                     feEvents={feEvents}
