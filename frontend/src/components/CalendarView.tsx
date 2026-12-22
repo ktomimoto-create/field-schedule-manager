@@ -7,7 +7,7 @@ import { applyHolidayDuty, fetchHolidayDuty, holidayCompanions, isOffDay, type H
 import { getHolidaySet } from '../utils/holidays';
 import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingCount';
 
-import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft, Undo2, Redo2 } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
@@ -20,8 +20,18 @@ import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
 import { SheetRemnantRow, SheetNoticeBar } from './shared/SheetSync';
 import { useConfirm } from './shared/useConfirm';
+
+// 予定の無い行（空き行）に貼り付けた、まだ作っていない予定。key は空き行の仮の id
+type NewRowDraft = {
+  key: string;
+  date: string;
+  /** 貼り付けた列（黄色の点線で出す） */
+  fields: Partial<Schedule>;
+  /** 作るときの対応者・コース・区分（空き行の人、または貼り付けた対応者） */
+  base: Partial<Schedule>;
+};
 import { CellDiffList } from './shared/CellDiffList';
-import { beforeOf, cellDiffs, conflictsOf, emptyHistory, pushHistory, redoStep, undoStep, type CellChange, type CellHistory } from '../utils/cellEdits';
+import { applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory } from '../utils/cellEdits';
 import { dayRowSlot, remnantInsertAt } from '../utils/sheetSync';
 import './CalendarView.css';
 
@@ -430,7 +440,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // セルの書き換えは行動予定表と同じく、確かめのポップを出してから保存し、Ctrl+Z / Ctrl+Y で戻す・やり直す
   const [confirm, confirmElement] = useConfirm();
   const cellHistoryRef = useRef<CellHistory>(emptyHistory());
+  const [cellHistory, setCellHistoryState] = useState<CellHistory>(emptyHistory);
+  const setCellHistory = (h: CellHistory) => { cellHistoryRef.current = h; setCellHistoryState(h); };
   const committingRef = useRef(false);
+  // 貼り付けはすぐには保存しない。まだ保存していない分（下書き）として黄色の点線で出し、
+  // そのセルを出るとき（ほかのセルや画面を押す・矢印キー・Enter）に確認のポップを出して「更新する」で保存する。Esc で取り消し（行動予定の表と同じ）。
+  // 予定のある行は CellChange、予定の無い行（空き行）は作る予定の下書き
+  const [draft, setDraftState] = useState<CellChange[]>([]);
+  const draftRef = useRef<CellChange[]>([]);
+  const setDraft = (next: CellChange[]) => { draftRef.current = next; setDraftState(next); };
+  const [newDraft, setNewDraftState] = useState<NewRowDraft[]>([]);
+  const newDraftRef = useRef<NewRowDraft[]>([]);
+  const setNewDraft = (next: NewRowDraft[]) => { newDraftRef.current = next; setNewDraftState(next); };
+  const hasDraft = () => draftRef.current.length > 0 || newDraftRef.current.length > 0;
+  // 画面に出す行（まだ保存していない分を重ねる）。行の番号・id は変えない
+  const shownRow = (s: Schedule | undefined): Schedule | undefined => {
+    if (!s) return s;
+    if (typeof s.id === 'number') return draft.length ? applyDraft(s, draft) : s;
+    const n = newDraft.find(d => d.key === s.id);
+    return n ? ({ ...s, ...n.base, ...n.fields, id: s.id } as Schedule) : s;
+  };
+  // まだ保存していないセルは黄色の点線
+  const draftCls = (id: Schedule['id'], field: keyof Schedule): string => {
+    if (typeof id === 'number') return draft.length && draftHas(draft, id, field) ? ' cell-draft' : '';
+    const n = newDraft.find(d => d.key === id);
+    return n && field in n.fields ? ' cell-draft' : '';
+  };
 
   const startEditingCell = React.useCallback((id: number | string, field: keyof Schedule) => {
     // LRT の予定と、見るだけ（閲覧者）のときはセル編集せず、詳細画面を開く（空き行は何もしない）
@@ -1522,34 +1557,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       const after: Partial<Schedule> = { ...payload };
       delete after.id;
       const change: CellChange = { id: Number(scheduleId), name: original.property_name || '（物件名なし）', before: beforeOf(original, after), after };
-      const cells = cellDiffs(change.before, change.after).length;
-      if (cells === 0 || committingRef.current) return;
-      committingRef.current = true;
-      try {
-        const ok = await confirm({
-          title: `${cells} か所のセルを更新しますか？`,
-          body: <CellDiffList changes={[change]} />,
-          confirmLabel: '更新する',
-          cancelLabel: 'セルの書き換えを取り消す',
-          dismissOnBackdrop: false,
-          wide: true,
-        });
-        if (!ok) {
-          flashToast('セルの書き換えを取り消しました');
-          return;
-        }
-        await onSave(payload);
-        cellHistoryRef.current = pushHistory(cellHistoryRef.current, { label: 'セルの書き換え', changes: [change] });
-        // 貼り付けの「元に戻す」より新しい変更になるので、Ctrl+Z はこの書き換えから戻す
-        lastPasteBackupRef.current = null;
-        setPasteToast(null);
-        flashToast(`更新しました（セルの書き換え・${cells} か所）。Ctrl+Z で戻せます`);
-      } catch (err) {
-        console.error('Failed to update schedule via inline edit:', err);
-        alert('保存に失敗しました。');
-      } finally {
-        committingRef.current = false;
-      }
+      // 貼り付けてまだ保存していない分があれば、一緒に確かめる（行動予定の表と同じ）
+      if (cellDiffs(change.before, change.after).length === 0) return;
+      await commitDraft([change], 'セルの書き換え');
     }
   };
 
@@ -1559,9 +1569,126 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
   };
 
+  const countCells = (changes: CellChange[]) => changes.reduce((n, ch) => n + cellDiffs(ch.before, ch.after).length, 0);
+  const monthDay = (d: string) => { const [, m, dd] = d.split('-'); return `${Number(m)}/${Number(dd)}`; };
+  // 空き行に貼った分から作る予定（今までの貼り付けと同じ既定値）
+  const createPayloadOf = (n: NewRowDraft): Partial<Schedule> => ({
+    status: 'free', date: n.date, work_type: 'フリー', property_name: '（物件名未定）', is_transferred: 0,
+    type: '', box: '', unit_number: '', description: '', target_time: '', area: '', prefecture: '',
+    transport: '', co_worker: '', request_number: '', time_limit: '', notes: '',
+    ...n.fields,
+    ...n.base,
+  });
+  const createSummary = (n: NewRowDraft) => {
+    const v = cleanMetadata(n.fields.property_name || n.fields.description || n.fields.request_number || '（物件名未定）');
+    return v.length > 40 ? `${v.slice(0, 40)}…` : v;
+  };
+
+  // まだ保存していない分を確かめて保存する。extra はセルの中で書き換えた分（今の下書きに重ねる）
+  const commitDraft = async (extra: CellChange[] = [], kind = '貼り付け') => {
+    if (committingRef.current) return;
+    const pending = hasDraft();
+    const label = pending && extra.length > 0 ? '貼り付け・書き換え' : kind;
+    const merged = extra.length ? mergeDraft(draftRef.current, extra) : draftRef.current;
+    const changes = effectiveChanges(merged);
+    const creates = newDraftRef.current;
+    if (changes.length === 0 && creates.length === 0) {
+      if (pending) { setDraft([]); setNewDraft([]); }
+      return;
+    }
+    setDraft(merged);
+    committingRef.current = true;
+    try {
+      const cells = countCells(changes);
+      const ok = await confirm({
+        title: changes.length
+          ? `${cells} か所のセルを更新しますか？${creates.length ? `（新しい予定も ${creates.length} 件作ります）` : ''}`
+          : `新しい予定を ${creates.length} 件作りますか？`,
+        body: (
+          <>
+            {changes.length > 0 && <CellDiffList changes={changes} />}
+            {creates.length > 0 && (
+              <ul className="cell-diff-list">
+                {creates.slice(0, 8).map(n => (
+                  <li key={n.key}>
+                    <span className="cell-diff-where">新しい予定・{monthDay(n.date)}・{n.base.staff_name || '担当なし'}</span>
+                    <span className="cell-diff-values"><span className="cell-diff-to">{createSummary(n)}</span></span>
+                  </li>
+                ))}
+                {creates.length > 8 && <li className="cell-diff-more">ほか {creates.length - 8} 件</li>}
+              </ul>
+            )}
+          </>
+        ),
+        confirmLabel: '更新する',
+        cancelLabel: `${label}を取り消す`,
+        dismissOnBackdrop: false,
+        wide: true,
+      });
+      if (!ok) {
+        flashToast(`${label}を取り消しました`);
+        return;
+      }
+      const saved: CellChange[] = [];
+      const failed: string[] = [];
+      for (const ch of changes) {
+        try {
+          await onSave({ id: ch.id, ...ch.after });
+          saved.push(ch);
+        } catch (err) {
+          console.error('Failed to save cell change in CalendarView:', err);
+          failed.push(ch.name);
+        }
+      }
+      let made = 0;
+      for (const n of creates) {
+        try {
+          await onSave(createPayloadOf(n));
+          made++;
+        } catch (err) {
+          console.error('Failed to create schedule from paste in CalendarView:', err);
+          failed.push(`${monthDay(n.date)} の新しい予定`);
+        }
+      }
+      if (failed.length) alert(`保存できなかった予定があります：${failed.join('、')}`);
+      if (saved.length) {
+        setCellHistory(pushHistory(cellHistoryRef.current, { label, changes: saved }));
+        // 予定全体の貼り付けの「元に戻す」より新しい変更になるので、Ctrl+Z はこの変更から戻す
+        lastPasteBackupRef.current = null;
+        setPasteToast(null);
+      }
+      if (!failed.length) {
+        if (saved.length && made) flashToast(`更新しました（${label}・${cells} か所・新しい予定 ${made} 件）。セルの変更は Ctrl+Z で戻せます`);
+        else if (saved.length) flashToast(`更新しました（${label}・${cells} か所）。Ctrl+Z で戻せます`);
+        else flashToast(`新しい予定を ${made} 件作りました`);
+      }
+    } finally {
+      setDraft([]);
+      setNewDraft([]);
+      committingRef.current = false;
+    }
+  };
+
+  const discardDraft = () => {
+    if (!hasDraft()) return;
+    setDraft([]);
+    setNewDraft([]);
+    flashToast('貼り付けを取り消しました');
+  };
+
   // 戻す・やり直す（セルの書き換え）。その後ほかで変わっていたら、上書きしてよいか確かめる（行動予定表と同じ）
   const runHistory = async (dir: 'undo' | 'redo') => {
     if (readOnly || committingRef.current) return;
+    // 貼り付けたばかり（まだ保存していない）なら、Ctrl+Z はその貼り付けの取り消し
+    if (dir === 'undo' && hasDraft()) {
+      discardDraft();
+      return;
+    }
+    // 予定全体の貼り付け（行のコピー）の直後なら、今までどおりその貼り付けを戻す
+    if (dir === 'undo' && lastPasteBackupRef.current) {
+      void handleUndoPaste();
+      return;
+    }
     const step = dir === 'undo' ? undoStep(cellHistoryRef.current) : redoStep(cellHistoryRef.current);
     if (!step) {
       flashToast(dir === 'undo' ? '戻せる変更はありません' : 'やり直せる変更はありません');
@@ -1592,7 +1719,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         alert(`保存できなかった予定があります：${failed.join('、')}`);
         return;
       }
-      cellHistoryRef.current = step.history;
+      setCellHistory(step.history);
       const n = step.entry.changes.reduce((k, ch) => k + cellDiffs(ch.before, ch.after).length, 0);
       flashToast(`${dir === 'undo' ? '元に戻しました' : 'やり直しました'}（${step.entry.label}・${n} か所）`);
     } finally {
@@ -1601,7 +1728,35 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   };
   // キー操作（下の useEffect）からは、いつも今の画面の runHistory を呼ぶ
   const runHistoryRef = useRef(runHistory);
-  useLayoutEffect(() => { runHistoryRef.current = runHistory; });
+  const draftActionsRef = useRef({ commit: commitDraft, discard: discardDraft });
+  useLayoutEffect(() => {
+    runHistoryRef.current = runHistory;
+    draftActionsRef.current = { commit: commitDraft, discard: discardDraft };
+  });
+
+  // その場所（日・行・列）が、まだ保存していないセルか
+  const isDraftAt = (dateStr: string, rowIndex: number, field: keyof Schedule): boolean => {
+    const s = getSortedDaySchedules(dateStr)[rowIndex];
+    if (!s) return false;
+    if (typeof s.id === 'number') return draftHas(draftRef.current, s.id, field);
+    const n = newDraftRef.current.find(d => d.key === s.id);
+    return !!n && field in n.fields;
+  };
+
+  // まだ保存していない分があるとき、そのセルの外を押したら確かめる（確認のポップ・書き換え中の欄・選択肢の中は除く）
+  useEffect(() => {
+    if (draft.length === 0 && newDraft.length === 0) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest('.cd-backdrop') || t.closest('.inline-edit-input') || t.closest('.inline-edit-select') || t.closest('[role="listbox"]')) return;
+      const td = t.closest('td[id^="cell-"]');
+      const m = td?.id.match(/^cell-(\d{4}-\d{2}-\d{2})-(\d+)-([a-z_0-9]+)$/);
+      if (m && isDraftAt(m[1], Number(m[2]), m[3] as keyof Schedule)) return;
+      void commitDraft();
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  });
 
   // ドラッグのグローバル監視
   React.useEffect(() => {
@@ -1659,6 +1814,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
+      // 貼り付けてまだ保存していない分: Esc で取り消し、Enter で確かめて保存（行動予定の表と同じ）
+      if ((draftRef.current.length || newDraftRef.current.length) && e.key === 'Escape') {
+        e.preventDefault();
+        draftActionsRef.current.discard();
+        return;
+      }
+      if ((draftRef.current.length || newDraftRef.current.length) && e.key === 'Enter') {
+        e.preventDefault();
+        void draftActionsRef.current.commit();
+        return;
+      }
+
       // スプレッドシート完全準拠: Escapeキーでコピー破線マーキー枠および選択枠を解除
       if (e.key === 'Escape') {
         if (calendarCopiedRangeRef.current || copiedSchedule) {
@@ -1690,11 +1857,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       // Ctrl + Z (元に戻す)。直前が貼り付けならその貼り付けを、ほかはセルの書き換えを戻す
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
-        if (lastPasteBackupRef.current) {
-          handleUndoPaste();
-        } else {
-          void runHistoryRef.current('undo');
-        }
+        void runHistoryRef.current('undo');
         return;
       }
       // Ctrl + Y / Ctrl + Shift + Z (やり直す)
@@ -1780,6 +1943,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         const nextField = FIELD_ORDER[nextFieldIdx];
         const daySchedules = getSortedDaySchedules(nextDateStr);
         const sched = daySchedules[nextRowIndex];
+        // 貼り付けてまだ保存していないセルから出るときは確かめる
+        if ((draftRef.current.length || newDraftRef.current.length) && !isDraftAt(nextDateStr, nextRowIndex, nextField)) {
+          void draftActionsRef.current.commit();
+        }
         if (sched) {
           setSelectedCell({ id: sched.id, field: nextField });
           setSelectedScheduleId(sched.id);
@@ -2004,38 +2171,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         const startColAbs = getColAbsoluteIndex(startCoord.dateStr, effectiveStartField);
         const startRowIndex = startCoord.rowIndex;
 
-        // ★既存予定の上書き事故防止ガード:
-        // 貼り付け対象の行に、すでに既存の実データ（空行・未割当ではない予定）が存在するか確認
-        const overwrittenRealSchedules: Schedule[] = [];
-        for (let rOffset = 0; rOffset < parsedRows.length; rOffset++) {
-          const targetRowIndex = startRowIndex + rOffset;
-          const blended = getSortedDaySchedules(startCoord.dateStr);
-          const targetSched = blended[targetRowIndex];
-          if (targetSched && !isTempSchedule(targetSched)) {
-            if (targetSched.property_name || targetSched.staff_name) {
-              overwrittenRealSchedules.push(targetSched);
-            }
-          }
-        }
-
-        if (overwrittenRealSchedules.length > 0) {
-          const sampleList = overwrittenRealSchedules
-            .slice(0, 3)
-            .map(s => `・${s.property_name || '（物件名なし）'} (${s.staff_name || '担当未設定'})`)
-            .join('\n');
-          const extraMsg = overwrittenRealSchedules.length > 3 ? `\n...他 ${overwrittenRealSchedules.length - 3} 件` : '';
-          const confirmMsg = `⚠️ 【既存予定への上書き警告】\n貼り付け先のセルに既存の予定が ${overwrittenRealSchedules.length} 件含まれています。\n\n${sampleList}${extraMsg}\n\nこの既存予定を上書きして貼り付けを実行しますか？\n（※誤って貼り付けた場合でも、直後に Ctrl + Z で元に戻せます）`;
-          if (!window.confirm(confirmMsg)) {
-            return;
-          }
-        }
-
-        // ★Undo用に変更前の実データをバックアップ
-        lastPasteBackupRef.current = {
-          overwrittenSchedules: overwrittenRealSchedules.map(s => ({ ...s }))
-        };
-
-        const promises: Promise<void>[] = [];
         const rowUpdates: Record<string, {
           targetSched: Schedule;
           targetDateStr: string;
@@ -2162,83 +2297,45 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             }
           }
 
-          // 二重ループ完了後に、行ごとに1回だけ onSave を呼び出す
+          // すぐには保存しない。まだ保存していない分（黄色の点線）にして、セルを出るとき・Enter で確かめる（行動予定の表と同じ）。
+          // 予定のある行はセルの変更、予定の無い行（空き行）は作る予定の下書きにする
+          const added: CellChange[] = [];
+          let creates = newDraftRef.current;
           for (const key of Object.keys(rowUpdates)) {
             const rowData = rowUpdates[key];
             if (rowData.isTargetTemp) {
-              const payload: Partial<Schedule> = {
-                status: 'free',
+              const tempKey = String(rowData.targetSched.id);
+              const prev = creates.find(n => n.key === tempKey);
+              const next: NewRowDraft = {
+                key: tempKey,
                 date: rowData.targetDateStr,
-                work_type: 'フリー',
-                property_name: '（物件名未定）',
-                is_transferred: 0,
-                type: '',
-                box: '',
-                unit_number: '',
-                description: '',
-                target_time: '',
-                area: '',
-                prefecture: '',
-                transport: '',
-                co_worker: '',
-                request_number: '',
-                time_limit: '',
-                notes: '',
-                ...rowData.updateFields,
-                staff_id: rowData.nextStaffId,
-                staff_name: rowData.nextStaffName,
-                course: rowData.nextCourse,
-                division: rowData.nextDivision
+                fields: { ...(prev?.fields ?? {}), ...rowData.updateFields },
+                base: { staff_id: rowData.nextStaffId, staff_name: rowData.nextStaffName, course: rowData.nextCourse, division: rowData.nextDivision },
               };
-              promises.push(onSave(payload));
+              creates = prev ? creates.map(n => (n.key === tempKey ? next : n)) : [...creates, next];
             } else {
-              // 既存行への貼り付け時：
-              // もし1行全体の貼り付け（10列以上）の場合、コピー元で空欄だった項目も含めて綺麗に置換（キメラ化・古いゴミ残存防止）
-              const cleanBase = isFullRowPaste ? {
-                type: '',
-                box: '',
-                unit_number: '',
-                property_name: '（物件名未定）',
-                work_type: 'フリー',
-                description: '',
-                target_time: '',
-                area: '',
-                prefecture: '',
-                transport: '',
-                co_worker: '',
-                request_number: '',
-                time_limit: '',
-                notes: ''
+              // 1 行全体の貼り付け（10 列以上）は、コピー元で空欄だった項目も含めて置き換える（古い値が残らないように）
+              const cleanBase: Partial<Schedule> = isFullRowPaste ? {
+                type: '', box: '', unit_number: '', property_name: '（物件名未定）', work_type: 'フリー', description: '',
+                target_time: '', area: '', prefecture: '', transport: '', co_worker: '', request_number: '', time_limit: '', notes: '',
               } : {};
-
-              const payload: Partial<Schedule> = {
+              const after: Partial<Schedule> = { ...cleanBase, ...rowData.updateFields };
+              added.push({
                 id: Number(rowData.targetSched.id),
-                date: rowData.targetDateStr,
-                ...cleanBase,
-                ...rowData.updateFields,
-                staff_id: rowData.nextStaffId,
-                staff_name: rowData.nextStaffName,
-                course: rowData.nextCourse,
-                division: rowData.nextDivision
-              };
-              promises.push(onSave(payload));
+                name: rowData.targetSched.property_name || '（物件名なし）',
+                before: beforeOf(rowData.targetSched, after),
+                after,
+              });
             }
           }
-
-          if (promises.length > 0) {
-            // お試しモード・本番モードともにデータ競合を防ぐためシーケンシャルに実行
-            for (const p of promises) {
-              await p;
-            }
+          const next = effectiveChanges(mergeDraft(draftRef.current, added));
+          setDraft(next);
+          setNewDraft(creates);
+          if (next.length === 0 && creates.length === 0) {
+            flashToast('貼り付けても変わるセルはありませんでした');
+            return;
           }
-
-          // ★貼り付け完了トースト（Undoボタン付き）
-          const pasteCount = Object.keys(rowUpdates).length;
-          setPasteToast({
-            message: `📋 ${pasteCount}件の予定を貼り付けました`
-          });
-          if (pasteToastTimerRef.current) clearTimeout(pasteToastTimerRef.current);
-          pasteToastTimerRef.current = setTimeout(() => setPasteToast(null), 8000);
+          flashToast('貼り付けました（まだ保存していません）。セルを出ると確認します。Esc で取り消し');
         } catch (err) {
           console.error('Failed to paste cells:', err);
           alert('貼り付けに失敗しました。');
@@ -2389,7 +2486,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
     const value = schedule[field];
     const selectionClass = getSelectionClassName(schedule.date, rowIndex, field);
-    const cellClass = `${className} ${selectionClass} ${searchMatchClass}`;
+    const cellClass = `${className} ${selectionClass} ${searchMatchClass}${draftCls(schedule.id, field)}`;
     
     if (field === 'staff_name') {
       const matchedStaff = staff.find(st => st.id === schedule.staff_id) || findStaffByName(staff, value as string | null | undefined);
@@ -3061,6 +3158,39 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             >
               <WrapText size={16} />
             </button>
+            {/* セルの変更を戻す・やり直す（行動予定の表と同じ。表のときだけ。位置がずれないよう、カードでも場所は取っておく） */}
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  className={`cal-icon-btn${viewMode !== 'table' || isLanes ? ' is-placeholder' : ''}`}
+                  onClick={() => { void runHistory('undo'); }}
+                  disabled={viewMode !== 'table' || isLanes || (!draft.length && !newDraft.length && !pasteToast && cellHistory.past.length === 0)}
+                  tabIndex={viewMode !== 'table' || isLanes ? -1 : 0}
+                  title={draft.length || newDraft.length
+                    ? '貼り付けを取り消す（Ctrl+Z）'
+                    : cellHistory.past.length
+                      ? `元に戻す（Ctrl+Z）：${cellHistory.past[cellHistory.past.length - 1].label}`
+                      : '元に戻す（Ctrl+Z）：戻せる変更はありません'}
+                  aria-label="元に戻す"
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={`cal-icon-btn${viewMode !== 'table' || isLanes ? ' is-placeholder' : ''}`}
+                  onClick={() => { void runHistory('redo'); }}
+                  disabled={viewMode !== 'table' || isLanes || cellHistory.future.length === 0}
+                  tabIndex={viewMode !== 'table' || isLanes ? -1 : 0}
+                  title={cellHistory.future.length
+                    ? `やり直す（Ctrl+Y）：${cellHistory.future[0].label}`
+                    : 'やり直す（Ctrl+Y）：やり直せる変更はありません'}
+                  aria-label="やり直す"
+                >
+                  <Redo2 size={16} />
+                </button>
+              </>
+            )}
             {!readOnly && (
             <button
               type="button"
@@ -3836,7 +3966,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 />
                               );
                             }
-                            const schedule = daySchedules[rowIndex];
+                            const schedule = shownRow(daySchedules[rowIndex]);
                             if (schedule) {
                               const staffMember = staff.find(st => st.id === schedule.staff_id);
                                const isCancelled = schedule.status === 'cancelled';
@@ -3990,7 +4120,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       return (
                                         <td 
                                           id={`cell-${day.dateStr}-${rowIndex}-staff_name`}
-                                          className={`${statusClass} ${isToday ? 'today-td' : ''} ${getSelectionClassName(day.dateStr, rowIndex, 'staff_name')} ${staffSearchClass}${hideCls('staff_name')}`}
+                                          className={`${statusClass} ${isToday ? 'today-td' : ''} ${getSelectionClassName(day.dateStr, rowIndex, 'staff_name')} ${staffSearchClass}${hideCls('staff_name')}${draftCls(schedule.id, 'staff_name')}`}
                                           style={{ padding: '0.35rem 0.35rem' }}
                                           title={staffMember ? staffMember.name : (schedule.staff_name || undefined)}
                                           onClick={(e) => e.stopPropagation()}
