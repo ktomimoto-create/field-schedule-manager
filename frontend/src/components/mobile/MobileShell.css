@@ -122,6 +122,17 @@
   padding: calc(var(--m-top) + 58px) 16px calc(120px + env(safe-area-inset-bottom));
   -webkit-overflow-scrolling: touch;
 }
+/* 中身が短いうちから 1px だけはみ出させ、最初からスクロールできる枠として描かせる。
+   iPhone では、開いた直後（読み込み中で中身が画面より短い）に描かれた枠が、あとで中身が伸びても指で流せないことがある
+   （2026-12-22 上田さん「アプリ開いたとき、今日の縦スクロールが効かない」。手元では再現できず、実機で確認待ち）。
+   幅 1px の浮かせた柱を -1px の余白で打ち消すので、並びには影響しない */
+.m-scroller::before {
+  content: "";
+  float: left;
+  width: 1px;
+  margin-right: -1px;
+  height: calc(100% + 1px);
+}
 .m-scroller::-webkit-scrollbar {
   width: 0;
 }
@@ -783,32 +794,58 @@ img.m-avatar {
     inset 0 -1.5px 1px rgba(255, 255, 255, 0.22),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
 }
-/* レンズの下地は帯と同じ色にして、下の本物のタブを隠す（しずくは透明に見える） */
+/* レンズの下地は帯と同じ色で塗りつぶし、下の本物のタブを隠す（しずくは透明に見える）。
+   透かすと下の本物のタブがうっすら見え、写しと二重の残像になる（2026-12-22 上田さん「残像ではなく伸びるようににじんでた」）。
+   色は一覧の上の帯の実測（上 56,56,58・下 48,48,50） */
 .m-lens-view {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   overflow: hidden;
-  background: rgba(38, 38, 42, 0.88);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: linear-gradient(180deg, rgb(56, 56, 58), rgb(48, 48, 50));
 }
 .m-lens-band {
   position: absolute;
   inset: 0;
 }
-/* 真ん中: 拡大した写し。中間・ふちの写しがその上に重なる */
-/* 中間: ほぼ等倍。うっすら色ずれ */
-.m-lens-band.is-mid {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 66%, #000 74%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 66%, #000 74%);
-  filter: drop-shadow(-0.8px 0 0 rgba(40, 230, 170, 0.5)) drop-shadow(0.8px 0 0 rgba(110, 90, 255, 0.5));
+/* 輪ごとの写し。輪どうしは 2% だけぼかしてつなぎ、重ねない（重ねると倍率の違う写しが二重の残像に見える。
+   2026-12-22 上田さん「残像ではなく伸びるようににじんでた」）。外の輪ほど縮め、外へ向かって伸びるように色をにじませる。
+   にじみは同じ向きの小さな影を重ねて作り、左半分は左へ、右半分は右へ伸ばす */
+.m-lens-band.is-l {
+  clip-path: inset(0 50% 0 0);
 }
-/* ふち: 縮めた写し（外側の絵が回り込む）。左右に強めの色ずれを付けてにじませる */
+.m-lens-band.is-r {
+  clip-path: inset(0 0 0 50%);
+}
+.m-lens-band.is-core {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 59%, transparent 61%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 59%, transparent 61%);
+}
+.m-lens-band.is-mid {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 59%, #000 61%, #000 73%, transparent 75%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 59%, #000 61%, #000 73%, transparent 75%);
+}
+.m-lens-band.is-edge {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 73%, #000 75%, #000 85%, transparent 87%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 73%, #000 75%, #000 85%, transparent 87%);
+}
+.m-lens-band.is-edge.is-l {
+  filter: drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.3)) drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.22));
+}
+.m-lens-band.is-edge.is-r {
+  filter: drop-shadow(1px 0 0 rgba(110, 90, 255, 0.3)) drop-shadow(1px 0 0 rgba(110, 90, 255, 0.22));
+}
 .m-lens-band.is-rim {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 88%, #000 94%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 88%, #000 94%);
-  filter: drop-shadow(-1.5px 0 0 rgba(40, 230, 170, 0.75)) drop-shadow(1.5px 0 0 rgba(110, 90, 255, 0.75));
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 85%, #000 87%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 85%, #000 87%);
+}
+.m-lens-band.is-rim.is-l {
+  filter: drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.32)) drop-shadow(-2px 0 0 rgba(40, 230, 170, 0.24))
+    drop-shadow(-4px 0 0 rgba(40, 230, 170, 0.16));
+}
+.m-lens-band.is-rim.is-r {
+  filter: drop-shadow(1px 0 0 rgba(110, 90, 255, 0.32)) drop-shadow(2px 0 0 rgba(110, 90, 255, 0.24))
+    drop-shadow(4px 0 0 rgba(110, 90, 255, 0.16));
 }
 .m-lens-row {
   position: absolute;
@@ -1751,6 +1788,16 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
 .m-shell .m-seg-knob.m-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* ---- ページそのものの背景 ----
+   iOS 26 の Safari は、上の端（時刻の帯の下）にページ（html・body）の背景色を元にした影を重ねる。
+   ダークテーマの body は #0b0f19（青みのある黒）なので、上が青みがかった灰色にかすんで見えていた
+   （2026-12-22 上田さん「上がまだぼやけている」。写真の上の端は (8,9,14) で、#0b0f19 を黒へ薄めた色と一致）。
+   スマホの画面が出ている間は、html と body も画面と同じ黒にする */
+html:has(body.is-m-shell),
+body.is-m-shell {
+  background: #000;
 }
 
 /* ---- 画面の上の端（時刻の帯）の固定の帯 ----
