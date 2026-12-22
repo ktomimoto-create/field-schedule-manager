@@ -1281,9 +1281,10 @@
   padding: 0;
   list-style: none;
 }
+/* 見出しの下線に当たらないよう、上に 8px あける（下のカードまでも 8px）（2026-12-22 上田さん「帰社後面談の枠が上と当たってない？」） */
 .dm-notices.is-person {
   margin: 0;
-  padding: 0 12px 8px 52px;
+  padding: 8px 12px 0 52px;
 }
 .dm-notice {
   display: flex;
