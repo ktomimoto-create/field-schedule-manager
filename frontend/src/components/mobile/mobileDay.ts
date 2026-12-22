@@ -71,13 +71,17 @@ export const orderRuns = (runs: Schedule[]): Schedule[] => {
   return [...orderFinishedFirst(live), ...cancelled]
 }
 
-/** その日の予定を人ごとにまとめる（名簿の順。担当の無い予定は最後に「担当なし」でまとめる） */
+/**
+ * その日の予定を人ごとにまとめる（名簿の順）。
+ * 担当の無い予定は出さない（2026-12-22 上田さん「スマホ側で、担当なしは要らないよね」。件数もこの一覧から数えるので、上の件数からも外れる）
+ */
 export const peopleOfDay = (daySchedules: Schedule[], staff: Staff[]): PersonDay[] => {
   const groups = new Map<string, { staff?: Staff; name: string; runs: Schedule[] }>()
   for (const s of daySchedules) {
     if (!isFieldRun(s)) continue
     const st = staffOf(s, staff)
-    const name = st ? getShortName(st.name) : getShortName(s.staff_name || '') || '担当なし'
+    const name = st ? getShortName(st.name) : getShortName(s.staff_name || '')
+    if (!name) continue
     const key = st ? `id:${st.id}` : `name:${name}`
     const g = groups.get(key) ?? { staff: st, name, runs: [] }
     g.runs.push(s)

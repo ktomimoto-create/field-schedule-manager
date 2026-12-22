@@ -715,13 +715,13 @@ ${description || ''}
             </div>
           )}
 
-          {/* 状態（通常・仮予定・確定・キャンセル） */}
+          {/* 状態（フリー・仮予定・確定・キャンセル）。「通常 (フリー)」は括弧が枠に触れて窮屈だったので「フリー」だけにする（2026-12-22 上田さん「通常って要らなくない？」） */}
           <div className="status-toggle sm-status" style={{ opacity: (isEffectiveLocked || readOnly) ? 0.6 : 1, pointerEvents: (isEffectiveLocked || readOnly) ? 'none' : 'auto' }}>
             <div 
               className={`status-toggle-btn free ${status === 'free' ? 'active' : ''}`}
               onClick={() => !(isEffectiveLocked || readOnly) && setStatus('free')}
             >
-              通常 (フリー)
+              フリー
             </div>
             <div 
               className={`status-toggle-btn draft ${status === 'draft' ? 'active' : ''}`}

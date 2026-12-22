@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, Megaphone, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -28,6 +28,7 @@ import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../ut
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { TimelineView } from './TimelineView';
 import { isResultClosed } from '../utils/result';
+import { weekdayJa } from '../utils/timeline/dates';
 import DatePicker from './shared/DatePicker';
 import './DynamicsMapView.css';
 
@@ -277,6 +278,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
   // 一覧の検索（氏名・物件名・号機・依頼番号・エリア・県）
   const [query, setQuery] = useState('');
+  // スマホ（compact）は検索の欄を「…」の「名前で探す」を押したときだけ出す（2026-12-22 上田さん「MAPはもっとシンプルに操作したい」）
+  const [searchOpen, setSearchOpen] = useState(false);
   const tokens = useMemo(() => searchTokens(query), [query]);
   /** 一覧に出す人（状態の札と検索で絞る） */
   const listed = useMemo(
@@ -718,6 +721,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   return (
     <div className={`dm-view${settings.listOpen ? '' : ' is-list-closed'}${compact ? ' is-compact' : ''}`}>
       <aside className="dm-side" hidden={!settings.listOpen}>
+        {/* スマホ（compact）は日付を上の見出しで選ぶので、ここの日付の行は出さない */}
+        {!compact && (
         <div className="dm-date">
           <button type="button" className="dm-date-btn" onClick={() => shiftDay(-1)} title="前の日" aria-label="前の日">
             <ChevronLeft size={16} />
@@ -733,7 +738,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             trigger={
               <>
                 <Calendar size={16} aria-hidden />
-                <span className="dm-date-label dm-num">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}{today === realToday ? '（今日）' : ''}</span>
+                <span className="dm-date-label"><span className="dm-num">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}</span>（{weekdayJa(today)}{today === realToday ? '・今日' : ''}）</span>
               </>
             }
             triggerClassName="dm-date-trigger"
@@ -747,7 +752,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             <button type="button" className="dm-date-today" onClick={() => onDateChange?.(realToday)}>今日</button>
           )}
         </div>
-        {isSandbox && <div className="dm-note">お試しモードの記録で表示しています</div>}
+        )}
+        {/* スマホは上の「お試し中」の印で分かるので、この案内は出さない */}
+        {isSandbox && !compact && <div className="dm-note">お試しモードの記録で表示しています</div>}
+        {(!compact || searchOpen || query) && (
         <div className="dm-search-row">
           <label className="dm-search">
             <Search size={14} aria-hidden className="dm-search-icon" />
@@ -756,10 +764,20 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="氏名・物件名・号機・依頼番号で絞り込み"
+              autoFocus={compact && searchOpen && !query}
               aria-label="一覧を絞り込む"
             />
-            {query && (
-              <button type="button" className="dm-search-clear" onClick={() => setQuery('')} title="検索を消す" aria-label="検索を消す">
+            {(query || compact) && (
+              <button
+                type="button"
+                className="dm-search-clear"
+                onClick={() => {
+                  setQuery('');
+                  if (compact) setSearchOpen(false);
+                }}
+                title="検索を消す"
+                aria-label="検索を消す"
+              >
                 <X size={14} />
               </button>
             )}
@@ -777,6 +795,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             <span className="dm-num">{shownCount}/{listed.length}</span>
           </button>
         </div>
+        )}
+        {/* 状態の札はスマホでは出さない（人の行の丸の色で分かる。絞り込みは地図の「…」から） */}
+        {!compact && (
         <div className="dm-filters" role="group" aria-label="状態で絞り込み">
           <button type="button" className={`dm-chip${filter === 'all' ? ' is-active' : ''}`} onClick={() => setFilter('all')}>
             すべて <b className="dm-num">{people.length}</b>
@@ -800,6 +821,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}
           </button>
         </div>
+        )}
 
         {topNotices.length > 0 && (
           <ul className="dm-notices" aria-label="全体事項">
@@ -951,75 +973,199 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         </div>
         {/* 地図の操作（左上）。右上は人のカードを出すので空けておく */}
         <div className="dm-tools" role="toolbar" aria-label="地図の操作">
-          <span className="dm-tool-group">
-            <button
-              type="button"
-              className="dm-tool"
-              onClick={() => updateSettings({ listOpen: !settings.listOpen })}
-              title={settings.listOpen ? '一覧を閉じて地図を広げる' : '一覧を開く'}
-              aria-label={settings.listOpen ? '一覧を閉じる' : '一覧を開く'}
-            >
-              {settings.listOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-            </button>
-          </span>
-          <span className="dm-tool-group" ref={kindMenuRef}>
-            <button
-              type="button"
-              className="dm-tool"
-              aria-expanded={kindMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setKindMenuOpen(o => !o)}
-              title={`地図の種類（いま: ${mapKindLabel(settings.kind, usingGoogle)}）`}
-              aria-label="地図の種類"
-            >
-              <Layers size={16} />
-            </button>
-            {kindMenuOpen && (
-              <div className="dm-tool-menu" role="menu" aria-label="地図の種類">
-                {MAP_KINDS.map(k => (
+          {compact ? (
+            /* スマホ: 地図の上は「…」と追従・全員を表示だけ。地図の種類・拠点から近い FE・雨雲・名前で探す・一覧・状態の絞り込みは「…」の中（2026-12-22 上田さん「MAPはもっとシンプルに操作したい、ごちゃごちゃしてる」） */
+            <span className="dm-tool-group" ref={kindMenuRef}>
+              <button
+                type="button"
+                className="dm-tool"
+                aria-expanded={kindMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setKindMenuOpen(o => !o)}
+                title="地図の設定"
+                aria-label="地図の設定"
+              >
+                <MoreHorizontal size={18} />
+              </button>
+              {kindMenuOpen && (
+                <div className="dm-tool-menu is-more" role="menu" aria-label="地図の設定">
+                  <div className="dm-tool-menu-h">地図の種類</div>
+                  {MAP_KINDS.map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={settings.kind === k}
+                      className="dm-tool-menu-item"
+                      onClick={() => {
+                        updateSettings({ kind: k });
+                        setKindMenuOpen(false);
+                      }}
+                    >
+                      <span>{mapKindLabel(k, usingGoogle)}</span>
+                      {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    </button>
+                  ))}
+                  <div className="dm-tool-menu-h">表示</div>
                   <button
-                    key={k}
                     type="button"
-                    role="menuitemradio"
-                    aria-checked={settings.kind === k}
+                    role="menuitemcheckbox"
+                    aria-checked={placesOpen}
                     className="dm-tool-menu-item"
                     onClick={() => {
-                      updateSettings({ kind: k });
+                      setPlacesOpen(o => !o);
                       setKindMenuOpen(false);
                     }}
                   >
-                    <span>{mapKindLabel(k, usingGoogle)}</span>
-                    {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    <span className="dm-tool-menu-label"><Pin size={16} aria-hidden />拠点から近い FE</span>
+                    {placesOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
                   </button>
-                ))}
-              </div>
-            )}
-          </span>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={settings.weather}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      setRainAt(null);
+                      updateSettings({ weather: !settings.weather });
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span className="dm-tool-menu-label"><CloudRain size={16} aria-hidden />雨雲・台風</span>
+                    {settings.weather ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      setSearchOpen(true);
+                      if (!settings.listOpen) updateSettings({ listOpen: true });
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span className="dm-tool-menu-label"><Search size={16} aria-hidden />名前・物件で探す</span>
+                    <span aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={!settings.listOpen}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      updateSettings({ listOpen: !settings.listOpen });
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span className="dm-tool-menu-label"><PanelLeftClose size={16} aria-hidden />地図だけにする</span>
+                    {!settings.listOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                  <div className="dm-tool-menu-h">出す人</div>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={filter === 'all'}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      setFilter('all');
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span className="dm-tool-menu-label">すべて<b className="dm-num">{people.length}</b></span>
+                    {filter === 'all' ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                  {STATUS_ORDER.filter(st => counts[st] > 0 || filter === st).map(st => (
+                    <button
+                      key={st}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={filter === st}
+                      className="dm-tool-menu-item"
+                      onClick={() => {
+                        setFilter(filter === st ? 'all' : st);
+                        setKindMenuOpen(false);
+                      }}
+                    >
+                      <span className="dm-tool-menu-label"><StatusDot status={st} size={10} />{STATUS[st].label}<b className="dm-num">{counts[st]}</b></span>
+                      {filter === st ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </span>
+          ) : (
+            <>
           <span className="dm-tool-group">
-            <button
-              type="button"
-              className="dm-tool"
-              aria-pressed={placesOpen}
-              onClick={() => setPlacesOpen(o => !o)}
-              title={placesOpen ? '拠点から近い FE を閉じる' : '拠点から近い FE（拠点を選ぶと、勤務中の人を近い順に出す）'}
-              aria-label="拠点から近い FE"
-            >
-              <Pin size={16} />
-            </button>
-            <button
-              type="button"
-              className="dm-tool"
-              aria-pressed={settings.weather}
-              onClick={() => {
-                setRainAt(null);
-                updateSettings({ weather: !settings.weather });
-              }}
-              title={settings.weather ? '気象防災情報を隠す' : '気象防災情報（雨雲 5時間前〜5時間後・台風。気象庁）'}
-              aria-label="気象防災情報"
-            >
-              <CloudRain size={16} />
-            </button>
-          </span>
+              <button
+                type="button"
+                className="dm-tool"
+                onClick={() => updateSettings({ listOpen: !settings.listOpen })}
+                title={settings.listOpen ? '一覧を閉じて地図を広げる' : '一覧を開く'}
+                aria-label={settings.listOpen ? '一覧を閉じる' : '一覧を開く'}
+              >
+                {settings.listOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+              </button>
+            </span>
+            <span className="dm-tool-group" ref={kindMenuRef}>
+              <button
+                type="button"
+                className="dm-tool"
+                aria-expanded={kindMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setKindMenuOpen(o => !o)}
+                title={`地図の種類（いま: ${mapKindLabel(settings.kind, usingGoogle)}）`}
+                aria-label="地図の種類"
+              >
+                <Layers size={16} />
+              </button>
+              {kindMenuOpen && (
+                <div className="dm-tool-menu" role="menu" aria-label="地図の種類">
+                  {MAP_KINDS.map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={settings.kind === k}
+                      className="dm-tool-menu-item"
+                      onClick={() => {
+                        updateSettings({ kind: k });
+                        setKindMenuOpen(false);
+                      }}
+                    >
+                      <span>{mapKindLabel(k, usingGoogle)}</span>
+                      {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </span>
+            <span className="dm-tool-group">
+              <button
+                type="button"
+                className="dm-tool"
+                aria-pressed={placesOpen}
+                onClick={() => setPlacesOpen(o => !o)}
+                title={placesOpen ? '拠点から近い FE を閉じる' : '拠点から近い FE（拠点を選ぶと、勤務中の人を近い順に出す）'}
+                aria-label="拠点から近い FE"
+              >
+                <Pin size={16} />
+              </button>
+              <button
+                type="button"
+                className="dm-tool"
+                aria-pressed={settings.weather}
+                onClick={() => {
+                  setRainAt(null);
+                  updateSettings({ weather: !settings.weather });
+                }}
+                title={settings.weather ? '気象防災情報を隠す' : '気象防災情報（雨雲 5時間前〜5時間後・台風。気象庁）'}
+                aria-label="気象防災情報"
+              >
+                <CloudRain size={16} />
+              </button>
+            </span>
+            </>
+          )}
           <span className="dm-tool-group">
             <button
               type="button"
