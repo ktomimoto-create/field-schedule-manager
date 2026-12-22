@@ -2580,6 +2580,9 @@
 }
 .month-lane-head.matrix-day-header-super {
   display: block;
+  /* 表の見出しは 42px の固定だが、カードでは日付・曜日・移行済みが 2 段になるので中身の高さにする（下の休暇の札に重ならない） */
+  height: auto;
+  min-height: 42px;
 }
 .month-lane-free.matrix-freespace-header {
   display: block;

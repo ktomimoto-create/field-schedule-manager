@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
-import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule } from '../types';
+import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
+import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
+import { isCancelledSchedule } from '../utils/result';
+import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { getFreeRowStaff, matchesStaffCourse } from '../utils/freeRowStaff';
 import { applyHolidayDuty, fetchHolidayDuty, holidayCompanions, isOffDay, type HolidayDuty } from '../utils/holidayDuty';
@@ -279,6 +282,8 @@ const InlineInput: React.FC<InlineInputProps> = ({
 };
 
 interface CalendarViewProps {
+  /** エンジ名簿の全員（予定表のメンバーにいない人の顔に使う） */
+  profiles?: ProfileCard[];
   /** 表示（カード一覧 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'table';
   schedules: Schedule[];
@@ -307,6 +312,7 @@ interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
+  profiles = [],
   viewMode: viewModeProp,
   schedules,
   staff,
@@ -751,11 +757,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       }
 
       blended.sort(compareSchedules);
+      // 担当者ごとに、終わった予定（完了・NG）を上へ・終わった時刻の早い順に（行動予定表の表と同じ。
+      // 2026-12-22 上田さん「月間でもその人の予定では、上から終わった順にしてほしい」）
+      const ordered = orderFinishedFirstByStaff(blended);
 
       // 区分の絞り込み（フリーの行を作ったあとで絞る。フリーかどうかは全部の予定で決める）
       map[targetDate] = filterDivision === 'all'
-        ? blended
-        : blended.filter(s => keepRowForDivision(s, filterDivision, internalWorkTypes, staff));
+        ? ordered
+        : ordered.filter(s => keepRowForDivision(s, filterDivision, internalWorkTypes, staff));
     });
 
     return map;
@@ -3303,7 +3312,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   
                                   const showPropName = group.property_name && !['（社内用務）', '（休暇）'].includes(group.property_name);
                                   // 行動予定表の公休・全体事項と同じく、人は顔（写真が無ければ頭文字）＋名前で出し、社内予定にはメガホンを付ける（2026-12-22 上田さん）
-                                  const people = group.staff_names.map(n => ({ name: n, member: findStaffByName(staff, n) }));
+                                  // メンバーにいない人（シートの「近藤」など）は、予定の拠点のエンジ名簿で 1 人に絞れれば顔写真を出す（行動予定表の公休と同じ）
+                                  const groupBranch = resolveScheduleBranch(group.items[0]);
+                                  const people = group.staff_names.map(n => {
+                                    const member = findStaffByName(staff, n);
+                                    return { name: n, member, faceUrl: member ? undefined : findProfileInBranch(profiles, n, groupBranch)?.avatar_url };
+                                  });
                                   const kindLabel = isHoliday ? group.work_type : `${group.work_type}${group.target_time ? ` ${group.target_time}` : ''}`;
 
                                   return (
@@ -3316,9 +3330,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                       >
                                         {!isHoliday && <Megaphone size={12} className="freespace-badge-icon" aria-hidden="true" />}
                                         <span className="freespace-badge-kind">{kindLabel}{people.length > 0 || showPropName ? '：' : ''}</span>
-                                        {people.map(({ name, member }) => (
+                                        {people.map(({ name, member, faceUrl }) => (
                                           <span key={name} className="freespace-badge-person">
-                                            <StaffAvatar member={member} name={name} size={16} />
+                                            <StaffAvatar member={member} name={name} size={16} faceUrl={faceUrl} />
                                             {getShortName(name)}
                                           </span>
                                         ))}
@@ -3728,10 +3742,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   }
                   if (isLanes) {
                     // カード: 行動予定表のカード一覧と同じレーン。表の仮の行（フリー・未定の空き）は出さず、
-                    // キャンセルの担当を外した表示用の行は元の予定に戻す（レーンはキャンセルも担当のところに出す）
+                    // キャンセルの予定も出さない（行動予定表のカードと同じ。2026-12-22 上田さん「なんでキャンセルしたのが表示されるの？」）
                     const laneSchedules = daySchedules
                       .filter(s => !isTempSchedule(s))
-                      .map(s => scheduleById.get(String(s.id)) ?? s);
+                      .map(s => scheduleById.get(String(s.id)) ?? s)
+                      .filter(s => !isCancelledSchedule(s));
                     return (
                       <div
                         key={day.dateStr}

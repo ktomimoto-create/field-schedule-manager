@@ -11,9 +11,11 @@ import './ScheduleCards.css';
 
 type LockInfo = { userEmail: string; userName: string; startedAt: number; sessionId?: string; mode?: string };
 
-export const StaffAvatar: React.FC<{ member?: Staff; name: string; size?: number }> = ({ member, name, size = 22 }) => {
-  if (member?.avatar_url) {
-    return <img className="sc-avatar" src={member.avatar_url} alt={name} style={{ width: size, height: size }} />;
+// faceUrl: メンバーにいない人でも、エンジ名簿から顔写真が分かったときに渡す（utils/staffBranch.ts の findProfileInBranch）
+export const StaffAvatar: React.FC<{ member?: Staff; name: string; size?: number; faceUrl?: string | null }> = ({ member, name, size = 22, faceUrl }) => {
+  const url = member?.avatar_url || faceUrl;
+  if (url) {
+    return <img className="sc-avatar" src={url} alt={name} style={{ width: size, height: size }} />;
   }
   const prefix = name.match(/^(FE|SF|FR)/i);
   return (
