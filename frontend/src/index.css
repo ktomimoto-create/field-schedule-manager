@@ -1281,19 +1281,6 @@ main {
   border-left-color: #2dd4bf;
 }
 
-.lrt-error-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 0.8rem;
-  color: var(--text-primary);
-  background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-}
-
 /* LRT の工事予定の詳細（見るだけ） */
 .modal-content.lrt-detail {
   max-width: 480px;

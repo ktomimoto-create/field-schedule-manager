@@ -18,6 +18,13 @@
 .dark-theme .dcr-bar {
   --dcr: #fbbf24;
 }
+/* 同じ形の赤い帯（LRT の予定を読めないとき）。完了確定していない日の帯の上に並べる */
+.dcr-bar.dcr-bar--danger {
+  --dcr: #dc2626;
+}
+.dark-theme .dcr-bar.dcr-bar--danger {
+  --dcr: #f87171;
+}
 
 .dcr-head {
   display: inline-flex;
@@ -27,6 +34,11 @@
   color: var(--dcr);
   font-weight: 700;
   white-space: nowrap;
+}
+
+.dcr-note {
+  color: var(--text-secondary);
+  min-width: 0;
 }
 
 .dcr-days {
