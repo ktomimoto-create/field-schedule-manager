@@ -24,6 +24,8 @@ import { fetchAddressesByUnit, geocodeAddress, type LatLng } from '../utils/geoc
 import { dwellMinutes, dwellSince } from '../utils/dwell';
 import { navUrl } from '../utils/navUrl';
 import './FeActionView.css';
+import { TransportBadge } from './TransportBadge';
+import { personTransportOf, useVehicleDay } from '../utils/vehicleDay';
 
 // FE のスマホ画面: 次に押すボタンを 1 つだけ出す（勤務開始 → 出発 → 到着 → 作業完了 → 勤務終了）。
 // FE動態（fe-dotai #/fe）を移したもの。押したときの位置も一緒に記録する。
@@ -89,6 +91,9 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   );
   const myEvents = useMemo(() => feEvents.filter(e => e.staff_id === staffId && e.work_date === today), [feEvents, staffId, today]);
   const day = useMemo(() => buildDayState(visits, myEvents), [visits, myEvents]);
+  // 今日の移動（Fun-navi の車・バイク・電車。表の「移動」と同じ決まり。2026-12-22 上田さん）
+  const vehicleUses = useVehicleDay(today, staff);
+  const myTransport = useMemo(() => personTransportOf(member, visits, vehicleUses, today, today), [member, visits, vehicleUses, today]);
 
   // 「ナビ」の宛先: 今日の訪問の号機 → 物件マスタの住所（予定の物件名と食い違う号機は使わない）
   const [addrByUnit, setAddrByUnit] = useState<Record<string, string>>({});
@@ -303,7 +308,10 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         <StaffAvatar member={member} name={member?.name || ''} size={36} />
         <div className="fe-head-text">
           <span className="fe-name">{member ? member.name : ''}</span>
-          <span className="fe-date">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}の予定</span>
+          <span className="fe-date-row">
+            <span className="fe-date">{today.replace(/^(\d+)-(\d+)-(\d+)$/, (_, _y, m, d) => `${Number(m)}月${Number(d)}日`)}の予定</span>
+            {myTransport && <TransportBadge transport={myTransport} />}
+          </span>
         </div>
         <span className="fe-progress sc-num" title="完了した訪問 / 今日の訪問">{doneCount}/{day.visits.length}</span>
         {onOpenSchedules && (
