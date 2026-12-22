@@ -550,8 +550,29 @@
 }
 
 .freespace-badge:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  /* 浮かせる（translateY）とちらつくので、明るさだけ変える */
+  filter: brightness(1.12);
+}
+/* 休暇・社内予定の札の中身: 種類 → 人（顔＋名前）→ 説明。アイコンと文字は横並びで上下の真ん中 */
+.freespace-badge {
+  gap: 6px;
+  line-height: 1;
+  height: 28px;
+  box-sizing: border-box;
+}
+.freespace-badge-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.freespace-badge-person .sc-avatar {
+  flex-shrink: 0;
+}
+.freespace-badge-icon {
+  flex-shrink: 0;
+}
+.freespace-badge-desc {
+  font-weight: 400;
 }
 
 /* 休みバッジ (赤系) */
@@ -589,8 +610,7 @@
 }
 
 .badge-companion:hover {
-  transform: none;
-  box-shadow: none;
+  filter: none;
 }
 
 /* インライン簡易フォーム */
@@ -2412,4 +2432,114 @@
   min-width: 132px;
   font-size: 0.78rem;
   line-height: 1.4;
+}
+
+/* ===== 月間予定表の見出し（行動予定表の見出しと同じ 2 段の作り。2026-12-22） ===== */
+.month-head {
+  gap: 0.35rem;
+}
+.month-head-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.month-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.month-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  flex-shrink: 0;
+  color: var(--primary, #6366f1);
+  background: color-mix(in srgb, var(--primary, #6366f1) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary, #6366f1) 30%, transparent);
+}
+.month-head-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.month-head-nav {
+  margin-left: 0.4rem;
+}
+.month-head-month {
+  min-width: 150px;
+}
+.month-head-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+/* 件数の札（行動予定表の「本日の残件数」と同じ 32px の札） */
+.month-count {
+  --c: var(--primary, #6366f1);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px 0 10px;
+  border-radius: 10px;
+  white-space: nowrap;
+  line-height: 1;
+  background: color-mix(in srgb, var(--c) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+}
+.month-count.is-transfer {
+  --c: #f59e0b;
+}
+.month-count.is-transfer.is-zero {
+  --c: #10b981;
+}
+.month-count-icon {
+  color: var(--c);
+  flex-shrink: 0;
+}
+.month-count-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.month-count-num {
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--c);
+}
+.month-count-unit {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.month-head-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border-glass);
+}
+.month-head-filters,
+.month-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.month-head-tools {
+  margin-left: auto;
 }

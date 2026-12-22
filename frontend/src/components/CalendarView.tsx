@@ -7,7 +7,7 @@ import { applyHolidayDuty, fetchHolidayDuty, holidayCompanions, isOffDay, type H
 import { getHolidaySet } from '../utils/holidays';
 import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingCount';
 
-import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarSearch, CalendarCheck, WrapText, ClipboardPaste, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
 import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
@@ -2665,82 +2665,97 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // 月カレンダーの右の詳細（週の描画の中で、選んだ日のときに組み立てる）
   let cardPanel: React.ReactNode = null;
 
+  // 見出しの件数の札: 見ている月の予定と、そのうち行動予定へまだ移していない件数。
+  // 数え方は日ごとの「行動予定へ移行（N件）」と同じ（休暇・社内予定・休みの人の予定・コース番号の無い同行は数えない。区分の絞り込みに従う）
+  const monthHeadCounts = (() => {
+    const ym = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
+    const internalTypes = workTypes.filter(t => t.is_internal === 1 && t.name !== '休暇').map(t => t.name);
+    const inMonth = schedules.filter(s => typeof s.date === 'string' && s.date.startsWith(ym));
+    const offIds = new Map<string, Set<number>>();
+    const offNames = new Map<string, Set<string>>();
+    for (const s of inMonth) {
+      if (s.work_type !== '休暇') continue;
+      if (s.staff_id) (offIds.get(s.date) ?? offIds.set(s.date, new Set()).get(s.date)!).add(s.staff_id);
+      if (s.staff_name) (offNames.get(s.date) ?? offNames.set(s.date, new Set()).get(s.date)!).add(s.staff_name.trim());
+    }
+    let total = 0;
+    let untransferred = 0;
+    for (const s of inMonth) {
+      if (s.work_type === '休暇' || (s.work_type && internalTypes.includes(s.work_type))) continue;
+      if (!keepRowForDivision(s, filterDivision, internalTypes, staff)) continue;
+      if (s.staff_id && offIds.get(s.date)?.has(s.staff_id)) continue;
+      if (s.staff_name && offNames.get(s.date)?.has(s.staff_name.trim())) continue;
+      if (s.notes && s.notes.includes('[__parent_id:') && !String(s.course || '').trim()) continue;
+      total++;
+      if (s.is_transferred !== 1) untransferred++;
+    }
+    return { total, untransferred };
+  })();
+
   return (
     <div className="matrix-board-container card">
-      <div className="matrix-header">
-        <div className="matrix-title-nav">
-          <h2>月間予定表</h2>
-        </div>
-        <div className="matrix-controls">
-          <div className="matrix-nav-buttons date-group">
-            <div className="month-nav" role="group" aria-label="月の移動">
-              <button type="button" className="cal-icon-btn" onClick={handlePrevMonth} title={`${getPrevMonthName()}へ`} aria-label={`${getPrevMonthName()}へ`}>
+      {/* 見出し: 行動予定表（GridView）と同じ 2 段の作り。1 段目に題名・月の移動・予定を追加・件数の札、2 段目に絞り込み・検索と表示の切り替え（2026-12-22 上田さん「見出しをもっとリッチに」） */}
+      <div className="matrix-header month-head">
+        <div className="month-head-top">
+          <div className="month-head-left">
+            <span className="month-head-icon" aria-hidden="true"><Table2 size={18} /></span>
+            <h2 className="month-head-title">月間予定表</h2>
+            <div className="date-nav-controls month-head-nav" role="group" aria-label="月の移動">
+              <button type="button" className="btn btn-secondary btn-sm-nav" onClick={handlePrevMonth} title={`${getPrevMonthName()}へ`} aria-label={`${getPrevMonthName()}へ`}>
                 <ChevronLeft size={16} />
               </button>
-              <span className="month-nav-label">{formatJapaneseMonth()}</span>
-              <button type="button" className="cal-icon-btn" onClick={handleNextMonth} title={`${getNextMonthName()}へ`} aria-label={`${getNextMonthName()}へ`}>
+              <DatePicker
+                value={getLocalDateString(currentDate)}
+                onChange={v => {
+                  if (v) setCurrentDate(new Date(`${v}T00:00:00`));
+                }}
+                noClear
+                trigger={
+                  <span className="current-date-display month-head-month">
+                    <CalendarIcon size={16} style={{ marginRight: '6px' }} />
+                    {formatJapaneseMonth()}
+                  </span>
+                }
+                triggerClassName="grid-date-trigger"
+                title="日付を指定して移動"
+                aria-label="日付を指定して移動"
+              />
+              <button type="button" className="btn btn-secondary btn-sm-nav" onClick={handleNextMonth} title={`${getNextMonthName()}へ`} aria-label={`${getNextMonthName()}へ`}>
                 <ChevronRight size={16} />
               </button>
+              <button type="button" className="btn btn-secondary btn-sm-nav btn-today-icon" onClick={handleToday} title="今日へ" aria-label="今日へ">
+                <CalendarCheck size={16} />
+              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-add-schedule btn-add-inline"
+                  onClick={() => onOpenAddModal(getLocalDateString(currentDate))}
+                  title="新規予定を追加"
+                >
+                  <Plus size={16} />
+                  予定を追加
+                </button>
+              )}
             </div>
-            <DatePicker
-              value={getLocalDateString(currentDate)}
-              onChange={v => {
-                if (v) setCurrentDate(new Date(`${v}T00:00:00`));
-              }}
-              noClear
-              trigger={<CalendarSearch size={16} />}
-              triggerClassName="cal-icon-btn"
-              title="日付を指定して移動"
-              aria-label="日付を指定して移動"
-            />
-            <button type="button" className="cal-icon-btn" onClick={handleToday} title="今日へ" aria-label="今日へ">
-              <CalendarCheck size={16} />
-            </button>
           </div>
-          <div className="matrix-nav-buttons action-group">
-            {!viewModeProp && (
-            <div className="view-mode-switch" role="group" aria-label="表示の切替">
-              <button type="button" className={`view-mode-btn ${viewMode === 'card' ? 'active' : ''}`} onClick={() => setViewMode('card')} title="カード一覧で表示" aria-pressed={viewMode === 'card'}>
-                <LayoutList size={16} />
-              </button>
-              <button type="button" className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`} onClick={() => setViewMode('table')} title="表で表示" aria-pressed={viewMode === 'table'}>
-                <Table2 size={16} />
-              </button>
+          <div className="month-head-right">
+            <div className="month-count" title="見ている月の予定の件数（休暇・社内予定・休みの人の予定は数えない。区分の絞り込みに従う）">
+              <CalendarIcon size={16} className="month-count-icon" aria-hidden="true" />
+              <span className="month-count-title">今月の予定</span>
+              <span className="month-count-num">{monthHeadCounts.total}</span>
+              <span className="month-count-unit">件</span>
             </div>
-            )}
-            {/* 全文表示（表のときだけ。位置がずれないよう、カードでも場所は取っておく） */}
-            <button
-              type="button"
-              className={`cal-icon-btn ${showFullText ? 'active' : ''}${viewMode !== 'table' ? ' is-placeholder' : ''}`}
-              disabled={viewMode !== 'table'}
-              tabIndex={viewMode !== 'table' ? -1 : 0}
-              onClick={() => setShowFullText(!showFullText)}
-              title={showFullText ? '全文表示中（押すと 2〜3 行の表示に戻す）' : '物件名・作業内容・備考を折り返して全文表示する'}
-              aria-label="全文表示"
-              aria-pressed={showFullText}
-            >
-              <WrapText size={16} />
-            </button>
-            {!readOnly && (<>
-            <button
-              type="button"
-              className="cal-icon-btn"
-              onClick={onOpenPasteImportModal}
-              title="Excel やスプレッドシートからコピーした予定を貼り付け"
-              aria-label="スプレッドシートから貼り付け"
-            >
-              <ClipboardPaste size={16} />
-            </button>
-            <button 
-              className="btn btn-primary btn-sm-nav" 
-              onClick={() => onOpenAddModal(getLocalDateString(currentDate))} 
-              title="新規予定を追加"
-            >
-              <Plus size={14} style={{ marginRight: '4px' }} />
-              <span className="btn-text-full">予定を追加</span>
-              <span className="btn-text-short">予定追加</span>
-            </button>
-            </>)}
+            <div className={`month-count is-transfer${monthHeadCounts.untransferred === 0 ? ' is-zero' : ''}`} title="そのうち、まだ行動予定へ移行していない予定の件数">
+              <ArrowRightLeft size={16} className="month-count-icon" aria-hidden="true" />
+              <span className="month-count-title">行動予定へ未移行</span>
+              <span className="month-count-num">{monthHeadCounts.untransferred}</span>
+              <span className="month-count-unit">件</span>
+            </div>
+          </div>
+        </div>
+        <div className="matrix-controls month-head-bottom">
+          <div className="month-head-filters">
             <Select
               className="form-control calendar-division-select"
               value={filterDivision}
@@ -2769,6 +2784,42 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </button>
               )}
             </div>
+          </div>
+          <div className="month-head-tools">
+            {!viewModeProp && (
+            <div className="view-mode-switch" role="group" aria-label="表示の切替">
+              <button type="button" className={`view-mode-btn ${viewMode === 'card' ? 'active' : ''}`} onClick={() => setViewMode('card')} title="カード一覧で表示" aria-pressed={viewMode === 'card'}>
+                <LayoutList size={16} />
+              </button>
+              <button type="button" className={`view-mode-btn ${viewMode === 'table' ? 'active' : ''}`} onClick={() => setViewMode('table')} title="表で表示" aria-pressed={viewMode === 'table'}>
+                <Table2 size={16} />
+              </button>
+            </div>
+            )}
+            {/* 全文表示（表のときだけ。位置がずれないよう、カードでも場所は取っておく） */}
+            <button
+              type="button"
+              className={`cal-icon-btn ${showFullText ? 'active' : ''}${viewMode !== 'table' ? ' is-placeholder' : ''}`}
+              disabled={viewMode !== 'table'}
+              tabIndex={viewMode !== 'table' ? -1 : 0}
+              onClick={() => setShowFullText(!showFullText)}
+              title={showFullText ? '全文表示中（押すと 2〜3 行の表示に戻す）' : '物件名・作業内容・備考を折り返して全文表示する'}
+              aria-label="全文表示"
+              aria-pressed={showFullText}
+            >
+              <WrapText size={16} />
+            </button>
+            {!readOnly && (
+            <button
+              type="button"
+              className="cal-icon-btn"
+              onClick={onOpenPasteImportModal}
+              title="Excel やスプレッドシートからコピーした予定を貼り付け"
+              aria-label="スプレッドシートから貼り付け"
+            >
+              <ClipboardPaste size={16} />
+            </button>
+            )}
           </div>
         </div>
       </div>
@@ -2998,14 +3049,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                   const isHoliday = group.work_type === '休暇';
                                   const badgeClass = isHoliday ? 'badge-holiday' : 'badge-internal';
                                   
-                                  const staffLabel = group.staff_names.length > 0 ? ` (${group.staff_names.map(n => getShortName(n)).join(', ')})` : '';
-                                  const timeLabel = group.target_time ? ` ${group.target_time}` : '';
                                   const showPropName = group.property_name && !['（社内用務）', '（休暇）'].includes(group.property_name);
-                                  const descLabel = showPropName ? ` - ${group.property_name}` : '';
-                                  
-                                  const displayLabel = isHoliday
-                                    ? `${group.work_type}:${staffLabel}`
-                                    : `${group.work_type}:${timeLabel}${staffLabel}${descLabel}`;
+                                  // 行動予定表の公休・全体事項と同じく、人は顔（写真が無ければ頭文字）＋名前で出し、社内予定にはメガホンを付ける（2026-12-22 上田さん）
+                                  const people = group.staff_names.map(n => ({ name: n, member: findStaffByName(staff, n) }));
+                                  const kindLabel = isHoliday ? group.work_type : `${group.work_type}${group.target_time ? ` ${group.target_time}` : ''}`;
 
                                   return (
                                     <div key={group.key} className="freespace-badge-container">
@@ -3015,7 +3062,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                         onClick={() => { if (!readOnly) handleBadgeClick(day.dateStr, group); }}
                                         title={readOnly ? undefined : 'クリックして予定を編集・取消'}
                                       >
-                                        {displayLabel}
+                                        {!isHoliday && <Megaphone size={12} className="freespace-badge-icon" aria-hidden="true" />}
+                                        <span className="freespace-badge-kind">{kindLabel}{people.length > 0 || showPropName ? '：' : ''}</span>
+                                        {people.map(({ name, member }) => (
+                                          <span key={name} className="freespace-badge-person">
+                                            <StaffAvatar member={member} name={name} size={16} />
+                                            {getShortName(name)}
+                                          </span>
+                                        ))}
+                                        {showPropName && <span className="freespace-badge-desc">{group.property_name}</span>}
                                       </button>
 
                                       {/* 簡易編集ポップアップ */}
