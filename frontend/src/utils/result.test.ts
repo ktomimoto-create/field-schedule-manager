@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isResultClosed, resultChange, resultLabel, isCancelledSchedule, markCancelledCoWorkerChildren, hideAssigneesIfCancelled } from './result'
+import { isResultClosed, resultChange, resultLabel, isCancelledSchedule, markCancelledCoWorkerChildren, hideAssigneesIfCancelled, revertFromCancelFields } from './result'
 import { makeSchedule } from '../test/factories'
 
 describe('isResultClosed（その日の対応が済んだ結果）', () => {
@@ -97,5 +97,21 @@ describe('hideAssigneesIfCancelled（キャンセルの予定は対応者・同�
   it('キャンセルでない予定はそのまま返す', () => {
     const s = makeSchedule({ status: 'confirmed', result: '完了', staff_id: 5, co_worker: '高倉' })
     expect(hideAssigneesIfCancelled(s)).toBe(s)
+  })
+})
+
+describe('revertFromCancelFields', () => {
+  it('キャンセルの予定を未対応に戻すと、区分は未定・対応者・同行者・移動・コースは空', () => {
+    expect(revertFromCancelFields({ status: 'cancelled', result: 'キャンセル' }, '')).toEqual({
+      division: '未定', staff_id: null, staff_name: '', co_worker: null, transport: null, course: null,
+    })
+    // 結果だけキャンセル（予定は確定）の行も同じ
+    expect(revertFromCancelFields({ status: 'confirmed', result: 'キャンセル' }, '')?.division).toBe('未定')
+  })
+  it('キャンセルから完了・NG にしたとき、キャンセルでない予定を未対応にしたときは何も変えない', () => {
+    expect(revertFromCancelFields({ status: 'cancelled', result: 'キャンセル' }, '完了')).toBeNull()
+    expect(revertFromCancelFields({ status: 'cancelled', result: 'キャンセル' }, 'NG')).toBeNull()
+    expect(revertFromCancelFields({ status: 'confirmed', result: '完了' }, '')).toBeNull()
+    expect(revertFromCancelFields(undefined, '')).toBeNull()
   })
 })
