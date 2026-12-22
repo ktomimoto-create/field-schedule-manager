@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22h',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: 'スマホの下のタブ',
+        items: [
+          '下のタブのしずくを、iPhone のレンズのような見え方にしました。真ん中ではアイコンと文字が大きく映り、ふちでは外側の絵が縮んで回り込み、色がにじみます。しずくは動いている間、帯より一回り大きくなります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22g',
     date: '2026-12-22',
     sections: [
