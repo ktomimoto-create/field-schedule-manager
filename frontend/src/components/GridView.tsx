@@ -19,8 +19,7 @@ import { StaffTimelineBoard } from './StaffTimelineBoard';
 import { useDayPlanContext } from '../utils/dayPlan';
 import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
-import { type Progress, workTypeKey } from '../utils/scheduleDisplay';
-import { placeToneTitle } from '../utils/placeTone';
+import { type Progress } from '../utils/scheduleDisplay';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
 import { orderPlaces } from '../utils/areaOrder';
 import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
@@ -34,7 +33,7 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
-import { boxText } from '../utils/addedSchedule';
+import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
@@ -48,7 +47,7 @@ import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
-import { fcPropertyUrl, fcRequestUrl } from '../utils/fcLink';
+import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
 import {
   applyDraft, beforeOf, cellDiffs, conflictsOf, draftHas, effectiveChanges, emptyHistory, FIELD_LABELS,
@@ -500,13 +499,7 @@ export const GridView: React.FC<GridViewProps> = ({
   const placeOf = usePlaceLabel(schedules);
   const placeChipOf = (s: Schedule): React.ReactNode => {
     const place = placeOf(s);
-    if (!place) return null;
-    return (
-      <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
-        <span className="grid-place-dot" aria-hidden="true" />
-        <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
-      </span>
-    );
+    return place ? <PlaceChip place={place} /> : null;
   };
   // 移動のバッジ（手で入れた「移動」はそのまま、空なら Fun-navi から自動）。人ごとにまとめる表示では人の枠のバーの下に出す
   const transportBadgeOf = (s: Schedule): { key: string; node: React.ReactNode } | null => {
@@ -2448,19 +2441,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {(() => {
                         // 依頼番号を押すと FC の依頼の画面を別のタブで開く（社内ネットのみ）。セルの選択・編集はリンクの外を押す
                         const fcUrl = fcRequestUrl(schedule.request_number, schedule.unit_number);
-                        return fcUrl ? (
-                          <a
-                            className="fc-request-link"
-                            href={fcUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="FC でこの依頼を開く（社内ネットのみ）"
-                            onMouseDown={e => e.stopPropagation()}
-                            onDoubleClick={e => e.stopPropagation()}
-                          >
-                            {schedule.request_number}
-                          </a>
-                        ) : schedule.work_type === '障害' && !rowCancelled && !isLrt && !(schedule.request_number || '').trim() ? (
+                        return !fcUrl && schedule.work_type === '障害' && !rowCancelled && !isLrt && !(schedule.request_number || '').trim() ? (
                           // 障害で依頼番号が空なら「要入力」の印（シートの依頼番号が空のまま取り込まれた行など。2026-12-21 上田さん）
                           <button
                             type="button"
@@ -2480,7 +2461,7 @@ export const GridView: React.FC<GridViewProps> = ({
                             要入力
                           </button>
                         ) : (
-                          schedule.request_number
+                          <FcRequestNumber requestNumber={schedule.request_number} unitNumber={schedule.unit_number} />
                         );
                       })()}
                       {isBottomRightSelectedCell(rowIndex, 1) && <div className="cell-fill-handle" />}
@@ -2492,7 +2473,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
-                      {(schedule.type || '').trim() && <span className="grid-chip" title={`タイプ: ${schedule.type}`}>{schedule.type}</span>}
+                      <TypeChip type={schedule.type} />
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2502,7 +2483,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
-                      {boxText(schedule.box) && <span className="grid-chip is-box" title={`BOX: ${boxText(schedule.box)}`}>{boxText(schedule.box)}</span>}
+                      <BoxChip box={schedule.box} />
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2526,25 +2507,8 @@ export const GridView: React.FC<GridViewProps> = ({
                       <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1, minWidth: 0 }}>
                           {isLrt && <span className="lrt-badge">LRT</span>}
-                          {(() => {
-                            // 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん）
-                            const url = !isLrt ? fcPropertyUrl(schedule.unit_number) : null;
-                            return url && schedule.property_name ? (
-                              <a
-                                className="fc-property-link"
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title={`FC でこの物件（号機 ${schedule.unit_number}）を開く（社内ネットのみ）`}
-                                onMouseDown={e => e.stopPropagation()}
-                                onDoubleClick={e => e.stopPropagation()}
-                              >
-                                {schedule.property_name}
-                              </a>
-                            ) : (
-                              schedule.property_name
-                            );
-                          })()}
+                          {/* 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん） */}
+                          <FcPropertyName propertyName={schedule.property_name} unitNumber={schedule.unit_number} isLrt={isLrt} />
                         </div>
                         {/* 追加・編集中のバッジは、2 行で切る物件名の枠の外（右）に置く。長い物件名でも 3 行目に押し出されて切れない（2026-12-21 上田さん） */}
                         <AddedBadge schedule={schedule} />
@@ -2579,9 +2543,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 6)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 6)) e.stopPropagation(); }}
                     >
-                      {(schedule.work_type || '').trim() && (
-                        <span className={`grid-chip wt-chip wt-${workTypeKey(schedule.work_type)}`} title={`種別: ${schedule.work_type}`}>{schedule.work_type}</span>
-                      )}
+                      <WorkTypeChip workType={schedule.work_type} />
                       {isBottomRightSelectedCell(rowIndex, 6) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2620,14 +2582,7 @@ export const GridView: React.FC<GridViewProps> = ({
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
                           {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
-                          <span className="name-badge" style={{ fontSize: `min(0.8rem, calc((100cqw - ${46 + addSameSpace}px) / ${[...getShortName(staffMember.name)].length}))` }}>
-                            {staffMember.avatar_url ? (
-                              <img className="name-badge-face" src={staffMember.avatar_url} alt="" />
-                            ) : (
-                              <span className="name-badge-face is-initial" aria-hidden>{getShortName(staffMember.name).substring(0, 1)}</span>
-                            )}
-                            <span className="name-badge-text">{getShortName(staffMember.name)}</span>
-                          </span>
+                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46 + addSameSpace} />
                           {addSameBtn}
                         </div>
                         </PersonHover>
@@ -2693,17 +2648,9 @@ export const GridView: React.FC<GridViewProps> = ({
                             {/* 同行者も対応者と同じくアバター付き（月間予定の表と同じ出し方） */}
                             {coWorkersList.map((name, idx) => {
                               const member = findStaffByName(staff, name);
-                              const shortName = getShortName(name);
                               return (
                                 <PersonHover key={idx} {...personHoverProps(member, name)}>
-                                  <span className="name-badge">
-                                    {member?.avatar_url ? (
-                                      <img className="name-badge-face" src={member.avatar_url} alt="" />
-                                    ) : (
-                                      <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
-                                    )}
-                                    <span className="name-badge-text">{shortName}</span>
-                                  </span>
+                                  <NameBadge name={name} member={member} />
                                 </PersonHover>
                               );
                             })}
