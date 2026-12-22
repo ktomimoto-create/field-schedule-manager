@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22s',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: 'Excelで開く',
+        items: [
+          '期間を選ぶ窓で、日付の曜日が切れて見えていたのを直しました。窓が日付の長さに合わせて広がり、曜日まで全部出ます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22r',
     date: '2026-12-22',
     sections: [
