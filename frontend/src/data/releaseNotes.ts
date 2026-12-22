@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22h',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '動態マップの左の一覧',
+        items: [
+          '一覧を少し広げ、予定のカードの余白を詰めて低くしました。作業内容は 1 行だけ出します（全文は押して開く予定の画面で見られます）。',
+          '人をたたんだときに、全体事項の札が下の人の枠に当たらないようにしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22g',
     date: '2026-12-22',
     sections: [
