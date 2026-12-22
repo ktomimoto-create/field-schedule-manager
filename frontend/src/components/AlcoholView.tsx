@@ -1,16 +1,20 @@
 // アルコールチェック（日ごとの一覧・読むだけ）。FE動態（fe-dotai）の src/pages/AlcoholPage.tsx の日ごとの一覧を移したもの。
 // 判定は FE動態の judgeDay をそのまま使う（utils/alcohol/judge.ts）ので、同じ日の結果は FE動態と同じになる。
 // 材料は共有 Supabase の中継（fsm-alcohol-day）から読む。予定管理者・開発者だけが見られる。
-// 区分の修正・名前の紐付け・予約の紐付け・メールの承認と送信・名簿の変更の確認・月ごとの表は、まだ FE動態で行う（読むだけの第 1 段）。
+// 区分の修正・名前の紐付け・予約の紐付け・メールの承認と送信・名簿の変更の確認は、まだ FE動態で行う（読むだけ）。
+// 月ごとの表・年ごとの実施率と CSV は第 2 段で移した（AlcoholMonthView / AlcoholYearView）。
 // FE動態 origin/main 35bc392 の画面に合わせた（夜勤・スリーゼロ停止日・メールの状態・運転者に当たらない予約・手直しの履歴）。
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Mail, MailCheck, MailWarning, MailX, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Calendar1, CalendarDays, CalendarRange, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, MailCheck, MailWarning, MailX, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
 import DatePicker from './shared/DatePicker';
 import { Spinner } from './shared/Spinner';
 import { judgeDay } from '../utils/alcohol/judge';
 import { AC_CATEGORY_META, AC_DATA_SINCE, AC_FLAG_META, AC_SYNC_META, AC_SYNC_ORDER, isStale } from '../utils/alcohol/meta';
 import { fetchAcDays, prevDateOf, type AcDayData } from '../utils/alcohol/fetchDay';
 import type { AcCell, AcNoticeRecord, AcRow } from '../utils/alcohol/types';
+import type { Staff } from '../types';
+import { AlcoholMonthView } from './AlcoholMonthView';
+import { AlcoholYearView } from './AlcoholYearView';
 import './AlcoholView.css';
 
 const POLL_MS = 60_000;
@@ -78,12 +82,41 @@ const span = (from: string, to: string) => {
   return crosses ? `${md(a)}${hm(from)}〜${md(b)}${hm(to)}` : `${hm(from)}〜${hm(to)}`;
 };
 
+const shiftMonth = (month: string, diff: number) => {
+  const [y = 0, m = 1] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + diff, 1);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+};
+
+/** CSV を保存する（アプリの機能。FE動態と同じく、Excel で開けるよう BOM 付き・CRLF の文字を作って保存する） */
+const saveCsv = (text: string, filename: string) => {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+type View = 'day' | 'month' | 'year';
+
 interface Props {
   isSandbox: boolean;
+  /** 月・年の表の顔写真と社員番号の並び順に使う */
+  staff: Staff[];
 }
 
-export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
+export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
+  const [view, setView] = useState<View>('day');
   const [date, setDate] = useState(todayStr());
+  const [month, setMonth] = useState(() => todayStr().slice(0, 7));
+  const [year, setYear] = useState(() => todayStr().slice(0, 4));
+  const [tableReload, setTableReload] = useState(0);
+  const [makeCsv, setMakeCsv] = useState<(() => string) | null>(null);
+  // 関数を state に入れるので、setState の「関数なら呼ぶ」に当たらないよう包む
+  const onCsvReady = useCallback((make: (() => string) | null) => setMakeCsv(() => make), []);
   const [data, setData] = useState<{ date: string; cur: AcDayData; prev: AcDayData } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -94,6 +127,8 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
   // 「今すぐ読み直す」で 1 増やす。日付・お試しモード・この値が変わったら読み直し、そのあとは 1 分ごとに読み直す
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
+    // 月・年の表を見ている間は、日ごとの一覧を読み直さない
+    if (view !== 'day') return;
     let cancelled = false;
     const run = () =>
       fetchAcDays(date, isSandbox).then(
@@ -116,10 +151,20 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [date, isSandbox, reloadKey]);
+  }, [date, isSandbox, reloadKey, view]);
   const reload = () => {
+    if (view !== 'day') {
+      setTableReload(n => n + 1);
+      return;
+    }
     setLoading(true);
     setReloadKey(k => k + 1);
+  };
+  const pickView = (v: View) => {
+    if (v === 'month') setMonth((view === 'year' ? year + month.slice(4) : date.slice(0, 7)));
+    if (v === 'year') setYear((view === 'month' ? month : date).slice(0, 4));
+    setMakeCsv(null);
+    setView(v);
   };
 
   const shown = data && data.date === date ? data.cur : null;
@@ -219,26 +264,56 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox }) => {
       <div className="alc-head-bar">
         <h2 className="alc-title"><Wine size={18} aria-hidden />アルコールチェック</h2>
         <div className="alc-head-actions">
-          <button type="button" className="alc-icon-btn" title="前の日" aria-label="前の日" onClick={() => setDate(d => shiftDay(d, -1))}><ChevronLeft size={16} aria-hidden /></button>
-          <DatePicker value={date} onChange={v => v && setDate(v)} noClear aria-label="日付" trigger={<span className="alc-date">{dateLabel(date)}</span>} triggerClassName="alc-date-btn" />
-          <button type="button" className="alc-icon-btn" title="次の日" aria-label="次の日" onClick={() => setDate(d => shiftDay(d, 1))}><ChevronRight size={16} aria-hidden /></button>
-          <button type="button" className="alc-icon-btn" title="今すぐ読み直す" aria-label="今すぐ読み直す" onClick={reload} disabled={loading}>
-            {loading ? <Spinner size={16} /> : <RefreshCw size={16} aria-hidden />}
+          <span className="alc-view-switch" role="group" aria-label="表示">
+            <button type="button" className="alc-view-item" aria-pressed={view === 'day'} onClick={() => pickView('day')} title="日ごとの一覧" aria-label="日ごとの一覧"><Calendar1 size={16} aria-hidden /></button>
+            <button type="button" className="alc-view-item" aria-pressed={view === 'month'} onClick={() => pickView('month')} title="月ごとの表" aria-label="月ごとの表"><CalendarDays size={16} aria-hidden /></button>
+            <button type="button" className="alc-view-item" aria-pressed={view === 'year'} onClick={() => pickView('year')} title="年ごとの実施率" aria-label="年ごとの実施率"><CalendarRange size={16} aria-hidden /></button>
+          </span>
+          {view === 'day' ? (
+            <>
+              <button type="button" className="alc-icon-btn" title="前の日" aria-label="前の日" onClick={() => setDate(d => shiftDay(d, -1))}><ChevronLeft size={16} aria-hidden /></button>
+              <DatePicker value={date} onChange={v => v && setDate(v)} noClear aria-label="日付" trigger={<span className="alc-date">{dateLabel(date)}</span>} triggerClassName="alc-date-btn" />
+              <button type="button" className="alc-icon-btn" title="次の日" aria-label="次の日" onClick={() => setDate(d => shiftDay(d, 1))}><ChevronRight size={16} aria-hidden /></button>
+            </>
+          ) : view === 'month' ? (
+            <>
+              <button type="button" className="alc-icon-btn" title="前の月" aria-label="前の月" onClick={() => { setMakeCsv(null); setMonth(m => shiftMonth(m, -1)); }}><ChevronLeft size={16} aria-hidden /></button>
+              <span className="alc-period alc-date">{month.replace('-', '/')}</span>
+              <button type="button" className="alc-icon-btn" title="次の月" aria-label="次の月" onClick={() => { setMakeCsv(null); setMonth(m => shiftMonth(m, 1)); }}><ChevronRight size={16} aria-hidden /></button>
+              <button type="button" className="alc-icon-btn" title="CSV で保存" aria-label="CSV で保存" disabled={!makeCsv} onClick={() => makeCsv && saveCsv(makeCsv(), `alcohol-check-${month}.csv`)}><Download size={16} aria-hidden /></button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="alc-icon-btn" title="前の年" aria-label="前の年" onClick={() => { setMakeCsv(null); setYear(y => String(Number(y) - 1)); }}><ChevronLeft size={16} aria-hidden /></button>
+              <span className="alc-period alc-date">{year}</span>
+              <button type="button" className="alc-icon-btn" title="次の年" aria-label="次の年" onClick={() => { setMakeCsv(null); setYear(y => String(Number(y) + 1)); }}><ChevronRight size={16} aria-hidden /></button>
+              <button type="button" className="alc-icon-btn" title="CSV で保存" aria-label="CSV で保存" disabled={!makeCsv} onClick={() => makeCsv && saveCsv(makeCsv(), `alcohol-check-rate-${year}.csv`)}><Download size={16} aria-hidden /></button>
+            </>
+          )}
+          <button type="button" className="alc-icon-btn" title="今すぐ読み直す" aria-label="今すぐ読み直す" onClick={reload} disabled={view === 'day' && loading}>
+            {view === 'day' && loading ? <Spinner size={16} /> : <RefreshCw size={16} aria-hidden />}
           </button>
         </div>
       </div>
       <p className="alc-note">
-        区分の修正・名前や予約の紐付け・メールの送信・月ごとの表は、いまは FE動態で行います（ここは読むだけ）。{isSandbox && 'お試しモードでは見本のデータを出しています。'}
+        区分の修正・名前や予約の紐付け・メールの送信は、いまは FE動態で行います（ここは読むだけ）。{isSandbox && 'お試しモードでは見本のデータを出しています。'}
       </p>
 
-      {error && (
+      {view === 'month' && (
+        <AlcoholMonthView month={month} isSandbox={isSandbox} reloadKey={tableReload} staff={staff} onPickDay={d => { setDate(d); setView('day'); }} onCsvReady={onCsvReady} />
+      )}
+      {view === 'year' && (
+        <AlcoholYearView year={year} isSandbox={isSandbox} reloadKey={tableReload} staff={staff} onPickMonth={m => { setMakeCsv(null); setMonth(m); setView('month'); }} onCsvReady={onCsvReady} />
+      )}
+
+      {view === 'day' && error && (
         <div className="alc-notice alc-notice-bad" role="alert">
           <AlertTriangle size={16} aria-hidden />
           <span>読み込めませんでした: {error}</span>
         </div>
       )}
 
-      {!shown && !error ? (
+      {view !== 'day' ? null : !shown && !error ? (
         <div className="alc-loading"><Spinner size={24} /></div>
       ) : shown && result ? (
         <>

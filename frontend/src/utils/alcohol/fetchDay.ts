@@ -16,25 +16,40 @@ export const prevDateOf = (date: string): string => new Date(Date.parse(`${date}
 type Shared = Pick<AcDayData, 'drivers' | 'vehicles' | 'nameLinks' | 'sync' | 'changes' | 'rsvLinks'>;
 type DayPart = Omit<AcDayData, keyof Shared>;
 
-export const fetchAcDays = async (date: string, sandbox: boolean): Promise<{ cur: AcDayData; prev: AcDayData }> => {
-  if (sandbox) return { cur: demoAcDay(date), prev: demoAcDay(prevDateOf(date)) };
+/** 中継（fsm-alcohol-day）に Waypoint のログインを付けて頼む。中継が返した理由（「予定管理者・開発者だけが見られます」など）があればそれを出す */
+const callRelay = async (body: Record<string, string>, what: string): Promise<unknown> => {
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
   if (!token) throw new Error('ログインが確かめられません。ログインし直してください');
   const { data, error } = await withTimeout(
     talkScriptSupabase.functions.invoke('fsm-alcohol-day', {
-      body: { date },
+      body,
       headers: { 'x-waypoint-token': token, 'x-waypoint-apikey': (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '' },
     }),
-    20_000,
-    'アルコールチェックの読み込み'
+    30_000,
+    what
   );
   if (error) {
-    // 中継が返した理由（「予定管理者・開発者だけが見られます」など）があればそれを出す
     const ctx = (error as { context?: Response }).context;
-    const body = ctx && typeof ctx.json === 'function' ? ((await ctx.json().catch(() => null)) as { error?: string } | null) : null;
-    throw new Error(body?.error || error.message || '読み込めませんでした');
+    const res = ctx && typeof ctx.json === 'function' ? ((await ctx.json().catch(() => null)) as { error?: string } | null) : null;
+    throw new Error(res?.error || error.message || '読み込めませんでした');
   }
-  const d = data as { shared: Shared; cur: DayPart; prev: DayPart };
+  return data;
+};
+
+export const fetchAcDays = async (date: string, sandbox: boolean): Promise<{ cur: AcDayData; prev: AcDayData }> => {
+  if (sandbox) return { cur: demoAcDay(date), prev: demoAcDay(prevDateOf(date)) };
+  const d = (await callRelay({ date }, 'アルコールチェックの読み込み')) as { shared: Shared; cur: DayPart; prev: DayPart };
   return { cur: { ...d.shared, ...d.cur }, prev: { ...d.shared, ...d.prev } };
+};
+
+/** 月全体の材料（FE動態の fetchAcMonth と同じ範囲。月・年の表に使う）。お試しモードは見本のデータ */
+export const fetchAcMonth = async (month: string, sandbox: boolean): Promise<AcDayInput> => {
+  if (sandbox) {
+    const t = new Date();
+    const today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    return { ...demoAcDay(today), date: `${month}-01` };
+  }
+  const d = (await callRelay({ month }, 'アルコールチェックの月の読み込み')) as { month: AcDayInput };
+  return d.month;
 };
