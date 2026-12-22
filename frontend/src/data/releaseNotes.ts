@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22zc',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '行動予定の表',
+        items: [
+          'キャンセルの予定を「未対応に戻す」と、区分は「未定」に、対応者・同行者・移動は空になるようにしました（担当を決め直してください）。',
+          '行動予定表から「キャンセル」で入った予定でも、結果のボタンから「未対応に戻す」を選べるようにしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22zb',
     date: '2026-12-22',
     sections: [
