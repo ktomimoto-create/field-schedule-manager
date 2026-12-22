@@ -10,6 +10,13 @@ export interface ProfileForBranch {
   department?: string | null;
 }
 
+// 人の情報カード・アイコンに使うエンジ名簿の 1 行（予定表のメンバーにいない人にも使う）
+export interface ProfileCard extends ProfileForBranch {
+  avatar_url?: string | null;
+  section?: string | null;
+  telephone?: string | null;
+}
+
 interface StaffKey {
   name?: string | null;
   email?: string | null;
@@ -53,4 +60,21 @@ export function staffBranchFromProfiles(st: StaffKey, match: (st: StaffKey) => P
 export function opensInOsaka(matched: Pick<Staff, 'branch' | 'email'> | undefined, loginEmail: string | null | undefined): boolean {
   if (matched && resolveStaffBranch(matched as Staff) === 'osaka') return true;
   return isOsakaDefaultEmail(loginEmail);
+}
+
+// 予定表のメンバー（staff）にいない人の名前（シートからは「近藤」のように苗字だけで入ることもある）から、
+// エンジ名簿の人を探す。拠点（部署から決めたもの）が同じ人の中で、氏名が一致する人、無ければ氏名がその名前で始まる人が
+// 1 人だけのときに返す。2 人以上いれば決めない（2026-12-22 上田さん「近藤て、東京ならアイコン出せるのでは」）
+export function findProfileInBranch<P extends ProfileForBranch>(
+  profiles: P[],
+  name: string | null | undefined,
+  branch: Branch,
+): P | undefined {
+  const n = normName(name);
+  if (!n) return undefined;
+  const inBranch = profiles.filter(p => branchFromDepartment(p.department) === branch);
+  const exact = inBranch.filter(p => normName(p.display_name) === n);
+  if (exact.length > 0) return exact.length === 1 ? exact[0] : undefined;
+  const head = inBranch.filter(p => normName(p.display_name).startsWith(n));
+  return head.length === 1 ? head[0] : undefined;
 }

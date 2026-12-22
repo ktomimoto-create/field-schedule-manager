@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { Building2, CalendarDays, IdCard, Mail, MapPin, Phone } from 'lucide-react';
 import type { Staff } from '../../types';
-import { BRANCH_NAMES, resolveStaffBranch } from '../../types';
+import { BRANCH_NAMES, branchFromDepartment, resolveStaffBranch } from '../../types';
+import type { ProfileCard } from '../../utils/staffBranch';
 import type { PersonDayCount } from '../../utils/personDay';
 import './PersonHover.css';
 
@@ -17,6 +18,8 @@ const GAP = 6;
 interface Props {
   /** 名簿の人（名簿にいなければ undefined） */
   member?: Staff;
+  /** メンバーにいない人のエンジ名簿の行（あれば顔・所属・電話・メールを出す） */
+  profile?: ProfileCard;
   /** 画面に出ている名前（名簿にいないときの見出し） */
   name: string;
   /** その日の予定の件数（カードを開いたときに数える。出さないときは undefined） */
@@ -30,7 +33,7 @@ interface Props {
 
 interface Pos { left: number; top: number; place: 'below' | 'above' }
 
-export const PersonHover: React.FC<Props> = ({ member, name, getCount, dateLabel, children, className, style }) => {
+export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, dateLabel, children, className, style }) => {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const openTimer = useRef<number | null>(null);
@@ -91,9 +94,12 @@ export const PersonHover: React.FC<Props> = ({ member, name, getCount, dateLabel
     return () => window.removeEventListener('scroll', closeNow, true);
   }, [open, closeNow]);
 
-  const title = member?.full_name || member?.name || name;
-  const branch = member ? BRANCH_NAMES[resolveStaffBranch(member)] : null;
-  const affiliation = [member?.department, member?.section].filter(Boolean).join(' / ');
+  const outsider = !member && profile ? profile : undefined;
+  const title = member?.full_name || member?.name || outsider?.display_name?.trim() || name;
+  const outsiderBranch = outsider ? branchFromDepartment(outsider.department) : undefined;
+  const branch = member ? BRANCH_NAMES[resolveStaffBranch(member)] : outsiderBranch ? BRANCH_NAMES[outsiderBranch] : null;
+  const affiliation = [member?.department ?? outsider?.department, member?.section ?? outsider?.section].filter(Boolean).join(' / ');
+  const faceUrl = member?.avatar_url || outsider?.avatar_url || undefined;
   const count = open && getCount ? getCount() : undefined;
 
   return (
@@ -120,8 +126,8 @@ export const PersonHover: React.FC<Props> = ({ member, name, getCount, dateLabel
           onDoubleClick={e => e.stopPropagation()}
         >
           <div className="person-card-head">
-            {member?.avatar_url ? (
-              <img className="person-card-face" src={member.avatar_url} alt="" />
+            {faceUrl ? (
+              <img className="person-card-face" src={faceUrl} alt="" />
             ) : (
               <span className="person-card-face is-initial">{title.substring(0, 1)}</span>
             )}
@@ -144,6 +150,18 @@ export const PersonHover: React.FC<Props> = ({ member, name, getCount, dateLabel
               <dt><IdCard size={16} />社員番号</dt>
               <dd className="person-card-num">{member.employee_code || <span className="person-card-none">未登録</span>}</dd>
             </dl>
+          ) : outsider ? (
+            <>
+              <dl className="person-card-rows">
+                <dt><Building2 size={16} />所属</dt>
+                <dd>{affiliation || <span className="person-card-none">名簿に無し</span>}</dd>
+                <dt><Phone size={16} />電話</dt>
+                <dd className="person-card-num">{outsider.telephone || <span className="person-card-none">名簿に無し</span>}</dd>
+                <dt><Mail size={16} />メール</dt>
+                <dd className="person-card-mail">{outsider.email || <span className="person-card-none">未登録</span>}</dd>
+              </dl>
+              <p className="person-card-missing">予定表のメンバーには未登録です（名前から名簿の人を出しています）</p>
+            </>
           ) : (
             <p className="person-card-missing">予定表のメンバーに登録がありません</p>
           )}
