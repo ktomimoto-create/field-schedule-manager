@@ -2238,6 +2238,10 @@ tr:hover .cell-edit-modal-btn {
 }
 .grid-chip.division-chip.is-consign { --chip: #64748b; }
 .dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; color: color-mix(in srgb, var(--chip) 70%, var(--text-primary)); box-shadow: none; }
+/* 未定は FTS の色を引き継がず、塗らない点線の枠だけ（2026-12-22 上田さん「未定のバッジ色がFTSと同じなのですが」）。
+   作業の種別のバッジがほとんどの色を使っているので、色ではなく形で「まだ決まっていない」と見せる */
+.grid-chip.division-chip.is-undecided { --chip: #64748b; border-style: dashed; background: transparent; color: var(--text-secondary); }
+.dark-theme .grid-chip.division-chip.is-undecided { --chip: #94a3b8; color: var(--text-secondary); box-shadow: none; }
 /* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
 .grid-place-chip {
   --place-color: var(--text-secondary);
