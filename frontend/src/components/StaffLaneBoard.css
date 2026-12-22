@@ -410,6 +410,16 @@
   line-height: 18px;
 }
 /* 時間指定がある訪問は時刻を枠で囲み、号機と見分ける（見込みの時刻は枠なしの薄い字） */
+/* 時間の欄に長い文（「直メン 作業前後は…へ連絡要」など）が入った予定でも、番号・号機と同じ段に収める
+   （折り返すと番号・号機の段がカードの上に隠れる）。全文はマウスを合わせると出る（title） */
+.lane-time {
+  max-width: 7em;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .lane-time.is-set {
   padding: 0 5px;
   border: 1px solid var(--border-glass);

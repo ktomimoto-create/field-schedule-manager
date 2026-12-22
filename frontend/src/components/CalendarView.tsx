@@ -9,6 +9,7 @@ import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingC
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
+import { StaffLaneBoard } from './StaffLaneBoard';
 import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
@@ -351,6 +352,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     try { localStorage.setItem('field_app_month_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
   }, [personBlockView]);
 
+  // 月間予定表の表とカードの切り替え（カードは行動予定表のカード一覧と同じ、担当ごとに訪問を横に並べるレーン）。
+  // 2026-12-22 上田さん「カード表示もあると尚良し」
+  const [tableLayout, setTableLayout] = useState<'rows' | 'lanes'>(() => {
+    try { return localStorage.getItem('field_app_month_table_layout') === 'lanes' ? 'lanes' : 'rows'; } catch { return 'rows'; }
+  });
+  React.useEffect(() => {
+    try { localStorage.setItem('field_app_month_table_layout', tableLayout); } catch { /* noop */ }
+  }, [tableLayout]);
+
   // カード表示で「空き」の名前を開いている日
   const [openFreeDays, setOpenFreeDays] = useState<Set<string>>(() => new Set());
   // 月カレンダー: 右の詳細に出している日と、詳細で開いている担当
@@ -383,6 +393,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     try { localStorage.setItem('field_app_calendar_view_mode', ownViewMode); } catch { /* noop */ }
   }, [ownViewMode]);
   const viewMode = viewModeProp ?? ownViewMode;
+  const isLanes = viewMode === 'table' && tableLayout === 'lanes';
 
 
   // クイック追加用の状態変数
@@ -511,6 +522,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // エリアのバッジ（行動予定表と同じ。県別・エリアが空の予定は物件マスタの住所から読む）。表に出ている週の予定だけを見る
   const calendarDateSet = new Set(calendarDates);
   const placeOf = usePlaceLabel(schedules.filter(s => calendarDateSet.has(s.date)));
+  // 表示用に手を入れた行（キャンセルの担当を外したもの）から、元の予定に戻すため
+  const scheduleById = new Map(schedules.map(s => [String(s.id), s]));
 
   const FIELD_ORDER: (keyof Schedule)[] = [
     'request_number',
@@ -1537,6 +1550,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return;
       }
 
+      // カード（レーン）のときは表のセルが無いので、表のキー操作はしない
+      if (isLanes) {
+        return;
+      }
+
       // 見るだけ（閲覧者）: 消す・切り取り・元に戻すなど、中身を変えるキーは使わない（コピーと移動はできる）
       if (readOnly && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && ['x', 'z', 'y', 'd'].includes(e.key.toLowerCase())))) {
         return;
@@ -2182,7 +2200,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePasteEvent);
     };
-  }, [selectedScheduleId, copiedSchedule, selectedEmptyCell, selectedCell, schedules, staff, workTypes, editingCell, readOnly]);
+  }, [selectedScheduleId, copiedSchedule, selectedEmptyCell, selectedCell, schedules, staff, workTypes, editingCell, readOnly, isLanes]);
 
   // コンテキストメニュー非表示用
   React.useEffect(() => {
@@ -2897,11 +2915,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </button>
             </div>
             )}
-            {/* 人ごとにまとめる（行動予定表と同じボタン。表のときだけ） */}
+            {/* 表とカードの切り替え（行動予定表と同じアイコン。月間予定表のときだけ） */}
+            {viewMode === 'table' && (
+            <div className="view-mode-switch" role="group" aria-label="表とカードの切替">
+              <button type="button" className={`view-mode-btn ${tableLayout === 'rows' ? 'active' : ''}`} onClick={() => setTableLayout('rows')} title="表で表示" aria-label="表" aria-pressed={tableLayout === 'rows'}>
+                <Table2 size={16} />
+              </button>
+              <button type="button" className={`view-mode-btn ${tableLayout === 'lanes' ? 'active' : ''}`} onClick={() => setTableLayout('lanes')} title="カードで表示（担当ごとに訪問を横に並べる）" aria-label="カード" aria-pressed={tableLayout === 'lanes'}>
+                <LayoutList size={16} />
+              </button>
+            </div>
+            )}
+            {/* 人ごとにまとめる（行動予定表と同じボタン。表のときだけ。カードのときは場所だけ取っておく） */}
             {viewMode === 'table' && (
               <button
                 type="button"
-                className={`cal-icon-btn ${personBlockView ? 'active' : ''}`}
+                className={`cal-icon-btn ${personBlockView ? 'active' : ''}${isLanes ? ' is-placeholder' : ''}`}
+                disabled={isLanes}
+                tabIndex={isLanes ? -1 : 0}
                 onClick={() => setPersonBlockView(v => !v)}
                 title={personBlockView ? '人ごとにまとめて表示中（押すと 1 行ずつの表示に戻す）' : '人ごとにまとめて表示する（人は左端の 1 枠、予定はその中に並ぶ）'}
                 aria-label="人ごとにまとめる"
@@ -2913,9 +2944,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             {/* 全文表示（表のときだけ。位置がずれないよう、カードでも場所は取っておく） */}
             <button
               type="button"
-              className={`cal-icon-btn ${showFullText ? 'active' : ''}${viewMode !== 'table' ? ' is-placeholder' : ''}`}
-              disabled={viewMode !== 'table'}
-              tabIndex={viewMode !== 'table' ? -1 : 0}
+              className={`cal-icon-btn ${showFullText ? 'active' : ''}${viewMode !== 'table' || isLanes ? ' is-placeholder' : ''}`}
+              disabled={viewMode !== 'table' || isLanes}
+              tabIndex={viewMode !== 'table' || isLanes ? -1 : 0}
               onClick={() => setShowFullText(!showFullText)}
               title={showFullText ? '全文表示中（押すと 2〜3 行の表示に戻す）' : '物件名・作業内容・備考を折り返して全文表示する'}
               aria-label="全文表示"
@@ -3586,6 +3617,32 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </span>
                         )}
                       </button>
+                    );
+                  }
+                  if (isLanes) {
+                    // カード: 行動予定表のカード一覧と同じレーン。表の仮の行（フリー・未定の空き）は出さず、
+                    // キャンセルの担当を外した表示用の行は元の予定に戻す（レーンはキャンセルも担当のところに出す）
+                    const laneSchedules = daySchedules
+                      .filter(s => !isTempSchedule(s))
+                      .map(s => scheduleById.get(String(s.id)) ?? s);
+                    return (
+                      <div
+                        key={day.dateStr}
+                        id={`day-block-${day.dateStr}`}
+                        className={`day-column-block month-lane-day ${isToday ? 'today-column' : ''} ${dayClass}`}
+                      >
+                        <div className={`matrix-day-header-super month-lane-head ${isToday ? 'today-header' : ''}`}>{dayHeaderContent}</div>
+                        <div className="matrix-freespace-header month-lane-free">{freeSpaceContent}</div>
+                        <StaffLaneBoard
+                          schedules={laneSchedules}
+                          staff={staff}
+                          canEdit={!readOnly}
+                          activeLocks={activeLocks}
+                          onOpenEditModal={onOpenEditModal}
+                          onAddForStaff={readOnly ? undefined : (staffName, targetTime) => onOpenAddModal(day.dateStr, { staffName, targetTime })}
+                          placeOf={placeOf}
+                        />
+                      </div>
                     );
                   }
                   const dayRemnantCount = remnantsByDate[day.dateStr]?.length ?? 0;
