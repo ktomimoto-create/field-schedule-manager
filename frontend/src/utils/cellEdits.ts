@@ -133,6 +133,8 @@ export const FIELD_LABELS: Partial<Record<keyof Schedule, string>> = {
   division: '区分', request_number: '依頼番号', type: 'タイプ', box: 'BOX', unit_number: '号機',
   property_name: '物件名', work_type: '種別', description: '作業内容', target_time: '時間',
   staff_name: '対応者', area: 'エリア', transport: '移動', co_worker: '同行者', result: '結果', notes: '備考',
+  // 月間予定表の列（対応者を変えるとコースと区分も一緒に変わる）
+  prefecture: '県別', time_limit: 'TIME', course: 'コース',
 };
 
 // 備考の裏の目印のうち、書き換えても残すもの（同行のつながり・シートに送らない印）。拠点の目印は保存（App.tsx）で付く
