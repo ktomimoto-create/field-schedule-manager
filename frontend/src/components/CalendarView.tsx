@@ -4028,9 +4028,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                           ) : (
                                             schedule.staff_name ? (
                                               <div style={{ display: 'flex', alignItems: 'center', width: '100%', containerType: 'inline-size' }}>
-                                                <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - 18px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
-                                                  {getShortName(schedule.staff_name)}
-                                                </span>
+                                                {/* 名簿に無い協力会社など（トーヨー・ソシオ・ALSOK大阪…）も、行動予定表と同じ頭文字の丸付きの札（2026-12-22 上田さん「月間では協力会社はアイコンない」） */}
+                                                <NameBadge name={schedule.staff_name} fitReservePx={46} />
                                               </div>
                                             ) : (
                                               <span style={{ color: '#94a3b8', fontStyle: 'italic', fontSize: '0.85rem' }}>未設定</span>
