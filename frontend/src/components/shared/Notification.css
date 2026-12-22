@@ -66,6 +66,17 @@
   color: #f87171;
 }
 
+/* 翌営業日 10:00 を過ぎても完了確定していない日がある知らせ（2026-12-22）。注意の琥珀色 */
+.nt-toast.nt-dayclose {
+  border-left-color: #b45309;
+}
+.nt-dayclose .nt-toast-body svg {
+  color: #b45309;
+}
+.dark-theme .nt-dayclose .nt-toast-body svg {
+  color: #fbbf24;
+}
+
 .nt-icon-btn {
   display: inline-flex;
   align-items: center;

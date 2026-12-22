@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Bell, Check, X } from 'lucide-react'
+import { AlertTriangle, Bell, Check, Lock, X } from 'lucide-react'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import './Notification.css'
 
 interface Props {
   notice: ProgressNotice | null
-  onOpen: (scheduleId: number) => void
+  /** 押したら開く（完了確定の知らせは notice.date の日へ） */
+  onOpen: (scheduleId: number, notice: ProgressNotice) => void
   /** 完了の通知に「確認した」（管理者確認）を出す。押すと管理者確認をして閉じる */
   onCheck?: (scheduleId: number) => void
   onClose: () => void
@@ -36,13 +37,13 @@ export function NotificationToast({ notice, onOpen, onCheck, onClose }: Props) {
       <button
         type="button"
         className="nt-toast-body"
-        title="表でこの予定の結果へ移る"
+        title={notice.kind === 'dayclose' ? 'その日の表へ移る' : '表でこの予定の結果へ移る'}
         onClick={() => {
-          onOpen(notice.scheduleId)
+          onOpen(notice.scheduleId, notice)
           onClose()
         }}
       >
-        {notice.kind === 'unassigned' ? <AlertTriangle size={16} /> : <Bell size={16} />}
+        {notice.kind === 'unassigned' ? <AlertTriangle size={16} /> : notice.kind === 'dayclose' ? <Lock size={16} /> : <Bell size={16} />}
         <span>{noticeText(notice)}</span>
       </button>
       {notice.kind === 'complete' && onCheck && (

@@ -89,3 +89,26 @@
     height: 40px;
   }
 }
+
+/* タブの件数（完了確定していない日の数など）。注意の琥珀色の小さな丸 */
+.view-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #b45309;
+  color: #fff;
+  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dark-theme .view-tab-badge {
+  background: #fbbf24;
+  color: #1f2937;
+}

@@ -1554,7 +1554,8 @@ tr:hover .cell-edit-modal-btn {
 .day-notice-icon { color: #d97706; flex: none; }
 .day-notice-sep { color: #b45309; }
 .day-notice-person { display: inline-flex; align-items: center; gap: 4px; }
-.day-notice-detail { font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif; font-variant-numeric: tabular-nums; }
+/* 時刻もまわりの文字と同じ書体にする（等幅版の BIZ UDゴシックだと、数字だけ漢字より上に浮いて見えた。2026-12-22 上田さん） */
+.day-notice-detail { font-family: inherit; font-variant-numeric: tabular-nums; }
 .dark-theme .day-notices-label { color: #fbbf24; }
 .dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }
@@ -1786,7 +1787,8 @@ tr:hover .cell-edit-modal-btn {
   font-weight: 700;
 }
 .day-close-time {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  /* 「完了確定」「上田晃平」と同じ書体にする（等幅版の BIZ UDゴシックだと、時刻だけ上に浮いて見えた。2026-12-22 上田さん） */
+  font-family: inherit;
   font-variant-numeric: tabular-nums;
 }
 .day-close-by {

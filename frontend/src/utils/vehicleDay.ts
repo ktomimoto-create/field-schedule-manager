@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { talkScriptSupabase } from '../supabaseClient';
-import type { Staff } from '../types';
+import type { Schedule, Staff } from '../types';
+import { resolveStaffBranch } from '../types';
+import { isOutsourceStaff } from './laneOrder';
+import { isConsignment } from './remainingCount';
 
 // その日にだれがどの車・バイクを使うか（共有 Supabase の fsm_vehicle_day。sql/shared/fsm_vehicle_day.sql）。
 // 元は FE動態（fe-dotai）が Fun-navi から取り込んでいる予約と車両の一覧。表の「移動」と、移動の見込みの車・電車に使う。
@@ -83,6 +86,35 @@ export const transportOf = (staffName: string | null | undefined, uses: VehicleU
   }
   if (date > today) return null;
   return { kind: 'train', label: '電車', title: '車・バイクの予約なし（電車・徒歩）' };
+};
+
+/**
+ * 人ごとのその日の移動（動態マップの一覧・カード・ピン、FE画面）。表の「移動」と同じ決まり:
+ * - その人のその日の予定に手で入れた「移動」があれば、それ（最初のもの）
+ * - 無ければ、東京の FTS の人だけ Fun-navi から自動（委託の人・委託の予定だけの人には出さない）
+ */
+export const personTransportOf = (
+  member: Staff | null | undefined,
+  daySchedules: Pick<Schedule, 'transport' | 'division' | 'work_type'>[],
+  uses: VehicleUse[] | null,
+  date: string,
+  today: string,
+): (DayTransport & { manual?: boolean }) | null => {
+  const manual = daySchedules.map(s => (s.transport || '').trim()).find(Boolean);
+  if (manual) {
+    const kind: TransportKind = /電車|徒歩|公共/.test(manual) ? 'train' : /バイク|二輪/.test(manual) ? 'bike' : 'car';
+    return { kind, label: manual, title: `移動: ${manual}`, manual: true };
+  }
+  if (!member || resolveStaffBranch(member) !== 'tokyo' || isOutsourceStaff(member)) return null;
+  if (daySchedules.length > 0 && daySchedules.every(s => isConsignment(s))) return null;
+  return transportOf(member.name, uses, date, today);
+};
+
+/** 地図のピン（HTML の文字列）に入れる小さな印（lucide の Car・Bike・TrainFront と同じ線） */
+export const TRANSPORT_SVG: Record<TransportKind, string> = {
+  car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
+  train: '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>',
 };
 
 /** その日の車の使い方を共有 Supabase から読む。読めなければ null（表の「移動」は空のまま、移動の見込みは今までどおり） */

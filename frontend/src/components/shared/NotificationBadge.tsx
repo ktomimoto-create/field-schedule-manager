@@ -8,7 +8,8 @@ import './Notification.css'
 interface Props {
   items: ProgressNotice[]
   unread: number
-  onOpen: (scheduleId: number) => void
+  /** 押したら開く（完了確定の知らせは notice.date の日へ） */
+  onOpen: (scheduleId: number, notice: ProgressNotice) => void
   onMarkAllRead: () => void
 }
 
@@ -82,7 +83,7 @@ export function NotificationBadge({ items, unread, onOpen, onMarkAllRead }: Prop
                 type="button"
                 className={`nt-item nt-${n.kind}`}
                 onClick={() => {
-                  onOpen(n.scheduleId)
+                  onOpen(n.scheduleId, n)
                   onMarkAllRead()
                   setOpen(false)
                 }}
