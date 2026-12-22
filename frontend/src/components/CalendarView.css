@@ -2584,3 +2584,10 @@
 .month-lane-free.matrix-freespace-header {
   display: block;
 }
+
+/* まだ保存していないセル（貼り付けた分。セルを出るときに確認のポップを出す。行動予定の表と同じ） */
+.day-calendar-table td.cell-draft {
+  background: rgba(234, 179, 8, 0.16) !important;
+  outline: 1px dashed #d97706;
+  outline-offset: -3px;
+}
