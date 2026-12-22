@@ -224,7 +224,8 @@ function Page({
   const [scrolled, setScrolled] = useState(false)
   return (
     <div className={`m-page${scrolled ? ' is-scrolled' : ''} ${className}`}>
-      <div className="m-edge" />
+      {/* 上端のぼかしの帯は、流している間だけ置く（visibility で隠しても iPhone では上がぼやけて見えたので、要素ごと出さない。2026-12-22 上田さん「上がぼやけているの直っていない」） */}
+      {scrolled && <div className="m-edge" />}
       <div className="m-top">
         <div className="m-top-side">{topLeft}</div>
         <div className="m-top-mid">{title}</div>
@@ -875,7 +876,17 @@ export function MobileShell(props: Props) {
         <div className="m-page is-map">
           <div className="m-top">
             <div className="m-top-side">{branchBtn}{sandboxPill}</div>
-            <div className="m-top-mid is-shown">地図</div>
+            {/* 日付は見出しを押して選ぶ（地図の下の日付の行はやめた。2026-12-22 上田さん「MAPはもっとシンプルに」） */}
+            <div className="m-top-mid is-shown is-date">
+              <DatePicker
+                value={date}
+                onChange={v => v && onDateChange(v)}
+                noClear
+                title="日付を選ぶ"
+                triggerClassName="m-map-date"
+                trigger={<>{dateLabel}<ChevronDown size={14} aria-hidden /></>}
+              />
+            </div>
             <div className="m-top-side is-right">{moreBtn}</div>
           </div>
           <div className="m-map-wrap dark-theme">{mapView}</div>
