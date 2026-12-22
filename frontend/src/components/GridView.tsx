@@ -42,6 +42,7 @@ import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adm
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson, type PersonNotice } from '../utils/dayNotices';
 import DatePicker from './shared/DatePicker';
+import { CellDiffList } from './shared/CellDiffList';
 import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
@@ -954,27 +955,8 @@ export const GridView: React.FC<GridViewProps> = ({
 
   const countCells = (changes: CellChange[]) => changes.reduce((n, c) => n + cellDiffs(c.before, c.after).length, 0);
 
-  // 確認のポップの本文：物件名・列・前 → 後（多いときは 8 か所まで）
-  const diffBody = (changes: CellChange[]) => {
-    const rows = changes.flatMap(c => cellDiffs(c.before, c.after).map(d => ({ ...d, id: c.id, name: c.name })));
-    const shown = rows.slice(0, 8);
-    const cut = (v: string) => (v.length > 40 ? `${v.slice(0, 40)}…` : v);
-    return (
-      <ul className="cell-diff-list">
-        {shown.map(d => (
-          <li key={`${d.id}-${String(d.field)}`}>
-            <span className="cell-diff-where">{d.name}・{FIELD_LABELS[d.field] ?? String(d.field)}</span>
-            <span className="cell-diff-values">
-              <span className={`cell-diff-from${d.from ? '' : ' is-empty'}`}>{d.from ? cut(d.from) : '（空）'}</span>
-              <span className="cell-diff-arrow">→</span>
-              <span className={`cell-diff-to${d.to ? '' : ' is-empty'}`}>{d.to ? cut(d.to) : '（空）'}</span>
-            </span>
-          </li>
-        ))}
-        {rows.length > shown.length && <li className="cell-diff-more">ほか {rows.length - shown.length} か所</li>}
-      </ul>
-    );
-  };
+  // 確認のポップの本文：物件名・列・前 → 後（多いときは 8 か所まで。月間予定表と共通の部品）
+  const diffBody = (changes: CellChange[]) => <CellDiffList changes={changes} />;
 
   // まだ保存していない分を確かめて保存する。extra はセルの中で書き換えた分（今の draft に重ねる）
   const commitDraft = async (extra: CellChange[] = [], kind = '貼り付け') => {

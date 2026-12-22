@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-22z',
+    date: '2026-12-22',
+    sections: [
+      {
+        heading: '月間予定',
+        items: [
+          '月間予定表のセルの書き換えを、行動予定の表と同じ操作にしました。セルを選んで F2・Enter で書き換えを始め、Enter・Tab で、変える前と後を並べた確認を出してから保存します。',
+          '保存したセルの書き換えは Ctrl+Z で元に戻し、Ctrl+Y（Ctrl+Shift+Z）でやり直せます。そのあとほかで変わっていたときは、上書きしてよいか確かめます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22y',
     date: '2026-12-22',
     sections: [
