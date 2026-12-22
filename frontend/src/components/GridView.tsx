@@ -4,12 +4,12 @@ import { personDayCount } from '../utils/personDay';
 import { PersonHover } from './shared/PersonHover';
 import XLSX from 'xlsx-js-style';
 import type { Schedule, Staff, UserRole, WorkType } from '../types';
-import { getShortName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
+import { getShortName, getFullName, cleanMetadata, splitCoWorkers, canManageSchedules, normalizeTargetTime, compareSchedules, toHalfWidth, findStaffByName, isLrtSchedule, resolveStaffBranch } from '../types';
 import { transportOf, useVehicleDay, type DayTransport } from '../utils/vehicleDay';
 import { buildFcAutofillPatch } from '../utils/fcAutofill';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -45,7 +45,8 @@ import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { gatherByStaff, orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { gatherByStaff, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
+import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
@@ -94,6 +95,29 @@ const GRID_COLUMNS: (keyof Schedule)[] = [
   'result',
   'notes'
 ];
+
+// 表の列。base は広い画面での幅（今までの幅）、min は画面が狭いときにこれより細くしない幅（px）
+// min は札（タイプ・種別・エリア・移動・同行者）や「16:00迄」が欠けない幅を実際に測って決めた。区分〜備考の min の合計は 1,224px で、
+// 横幅 1,280px ほどの画面（表の枠 1,224px）でも横スクロールが出ない（2026-12-22）
+type GridColKey = 'person' | 'division' | 'refno' | 'type' | 'box' | 'unit' | 'property' | 'kind' | 'work' | 'time' | 'staff' | 'area' | 'move' | 'co' | 'result' | 'memo';
+const GRID_COLS: Record<GridColKey, FitColumn> = {
+  person: { base: 132, min: 120 },
+  division: { base: 42, min: 40 },
+  refno: { base: 100, min: 84 },
+  type: { base: 80, min: 78 }, // 「WMKOP」など 5 文字が札に入る幅
+  box: { base: 56, min: 54 },
+  unit: { base: 65, min: 58 },
+  property: { base: 240, min: 104 },
+  kind: { base: 104, min: 102 }, // 「依頼者承認済」が札に入る幅
+  work: { base: 404, min: 126 },
+  time: { base: 68, min: 58 },
+  staff: { base: 130, min: 116 }, // 姓名で出すので広め（2026-12-22）
+  area: { base: 96, min: 94 },
+  move: { base: 96, min: 96 },
+  co: { base: 85, min: 62 },
+  result: { base: 128, min: 112 },
+  memo: { base: 130, min: 40 },
+};
 
 interface GridViewProps {
   /** 見ている日・拠点の予定完了確定（確定していなければ null、DB の準備がまだなら undefined） */
@@ -363,6 +387,13 @@ export const GridView: React.FC<GridViewProps> = ({
   useEffect(() => {
     try { localStorage.setItem('field_app_grid_person_block', personBlockView ? '1' : '0'); } catch { /* noop */ }
   }, [personBlockView]);
+  // 表の人の並び: 社員番号順（既定）かコース順か。この端末に覚える（2026-12-22 上田さん「社員番号かコースかで並び替えられるようにしたい（デフォルトは社員番号）」）
+  const [staffOrder, setStaffOrder] = useState<'code' | 'course'>(() => {
+    try { return localStorage.getItem('field_app_grid_staff_order') === 'course' ? 'course' : 'code'; } catch { return 'code'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_grid_staff_order', staffOrder); } catch { /* noop */ }
+  }, [staffOrder]);
   const [myScheduleOnly, setMyScheduleOnly] = useState(initialMyScheduleOnly);
   // 権限の読み込みが終わって作業者／管理者が分かったとき・FE 画面から開いたときに、既定の絞り込みを付け直す
   useEffect(() => {
@@ -643,6 +674,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // スクロールコンテナ参照および表示倍率変更時の中央位置維持（Center-anchored Zoom）用Ref
   const tableWrapperRef = useRef<HTMLDivElement | null>(null);
+  const [tableAvailW, setTableAvailW] = useState(0);
   const prevZoomRef = useRef<number>(zoomLevel);
   const lastScrollPosRef = useRef<{ left: number; top: number }>({ left: 0, top: 0 });
   const isZoomingRef = useRef<boolean>(false);
@@ -672,6 +704,7 @@ export const GridView: React.FC<GridViewProps> = ({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const copyToastTimerRef = useRef<any>(null);
 
+  const employeeCodeOf = (staffId: number) => staff.find(st => st.id === staffId)?.employee_code;
   // 表の並べ方（期間の Excel でも、日ごとに同じ並べ方にする）
   const sortForTable = (list: Schedule[]): Schedule[] => {
     const sortedRaw = [...list].sort((a, b) => {
@@ -698,7 +731,11 @@ export const GridView: React.FC<GridViewProps> = ({
     });
     // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
     // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
-    return sortColumn === 'default' ? orderFinishedFirstByStaff(gatherByStaff(sortedRaw)) : sortedRaw;
+    // 担当者どうしの順は、既定は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）。
+    // 切替ボタンでコース順（compareSchedules の順）にもできる
+    return sortColumn === 'default'
+      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : sortedRaw))
+      : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);
 
@@ -808,6 +845,17 @@ export const GridView: React.FC<GridViewProps> = ({
   // 人ごとにまとめる表示は、表・いつもの順のときだけ（号機・物件名などで並べ替えると人がばらけるので、1 行ずつの表示に戻す）。
   // 対応者の列（9 列目）は隠し、左端に人の枠を出す。行・列の番号（選択・コピー・貼り付け）は変えない
   const blockMode = personBlockView && viewMode === 'table' && sortColumn === 'default';
+
+  // 列の幅。広い画面では base のまま、狭い画面では横スクロールが出ないように細くする（utils/fitColumns.ts）。
+  // 表示倍率（zoom）をかけた表の中では px が倍率ぶん大きくなるので、枠の幅を倍率で割った幅に収める（2px は枠線）
+  const shownCols = (blockMode
+    ? ['person', 'refno', 'type', 'box', 'unit', 'property', 'kind', 'work', 'time', 'area', 'co', 'result', 'memo']
+    : ['division', 'refno', 'type', 'box', 'unit', 'property', 'kind', 'work', 'time', 'staff', 'area', 'move', 'co', 'result', 'memo']) as GridColKey[];
+  const fitted = fitColumnWidths(shownCols.map(k => GRID_COLS[k]), tableAvailW > 0 ? tableAvailW / (zoomLevel / 100) - 2 : 0);
+  const colW = (k: GridColKey): string => {
+    const i = shownCols.indexOf(k);
+    return `${i >= 0 ? fitted[i] : GRID_COLS[k].base}px`;
+  };
   const blocks: PersonBlock[] = blockMode ? personBlocks(viewSchedules) : [];
   const blockAt = new Map(blocks.map(b => [b.start, b]));
   // 人の付いた全体事項（帰社後面談：浅沼 など）は、その人の枠のバーの下にも出す（上の帯には全部残す）
@@ -1140,6 +1188,8 @@ export const GridView: React.FC<GridViewProps> = ({
             name={name}
             kind={b.kind}
             divisions={divisions}
+            // 名前は姓名で出す（2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」→「全員姓名で出す」）。頭文字の丸は名字の 1 文字目
+            full
             onAdd={canAdd ? () => addForStaff(name) : undefined}
             wrapName={(node, m, n) => <PersonHover {...personHoverProps(m, n)}>{node}</PersonHover>}
           />
@@ -1359,6 +1409,17 @@ export const GridView: React.FC<GridViewProps> = ({
     window.setTimeout(() => row?.classList.remove('focus-flash'), 2400);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.seq, rowIdsKey, viewMode, selectedDate]);
+
+  // 表の枠の幅（列幅を画面に収めるのに使う）
+  useEffect(() => {
+    const el = tableWrapperRef.current;
+    if (!el) return;
+    const measure = () => setTableAvailW(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [viewMode]);
 
   // スクロールコンテナ監視および表示倍率変更時の中央位置維持（Center-anchored Zoom）
   useEffect(() => {
@@ -1936,6 +1997,23 @@ export const GridView: React.FC<GridViewProps> = ({
               </button>
             )}
 
+            {/* 人の並び: 社員番号順 ⇔ コース順。今の並びのアイコンを出す（社員証＝社員番号順・道＝コース順） */}
+            {viewMode === 'table' && (
+              <button
+                type="button"
+                className="btn btn-my-schedule"
+                onClick={() => setStaffOrder(o => (o === 'code' ? 'course' : 'code'))}
+                title={sortColumn !== 'default'
+                  ? '人の並び（社員番号順・コース順）は、いつもの順のときだけ（並べ替えを戻すと効く）'
+                  : staffOrder === 'code'
+                    ? '人を社員番号順に並べています（押すとコース順）'
+                    : '人をコース順に並べています（押すと社員番号順）'}
+                aria-label={staffOrder === 'code' ? '人の並び: 社員番号順' : '人の並び: コース順'}
+              >
+                {staffOrder === 'code' ? <IdCard size={16} /> : <Route size={16} />}
+              </button>
+            )}
+
             {currentStaffId !== null && (
               <button 
                 className={`btn btn-my-schedule ${myScheduleOnly ? 'active' : ''}`} 
@@ -2223,12 +2301,12 @@ export const GridView: React.FC<GridViewProps> = ({
             zoom: `${zoomLevel}%`,
             minHeight: `calc(100% / ${zoomLevel / 100})`,
             width: '100%',
-            minWidth: '1380px',
+            minWidth: 0,
             display: 'flex',
             flexDirection: 'column',
           } : {
             width: '100%',
-            minWidth: '1380px',
+            minWidth: 0,
             minHeight: '100%',
             display: 'flex',
             flexDirection: 'column',
@@ -2267,13 +2345,13 @@ export const GridView: React.FC<GridViewProps> = ({
           <table className={`spreadsheet-table ${showFullText ? 'show-full-text' : ''}${blockMode ? ' person-block-mode' : ''}`}>
           <thead>
             <tr>
-              {blockMode && <th className="person-block-th" style={{ width: '132px' }}>対応者</th>}
-              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '42px', textAlign: 'center' }}>区分</th>
-              <th style={{ width: '100px' }}>依頼番号</th>
-              <th style={{ width: '80px', textAlign: 'center' }}>タイプ</th>
-              <th style={{ width: '56px', textAlign: 'center' }}>BOX</th>
+              {blockMode && <th className="person-block-th" style={{ width: colW('person') }}>対応者</th>}
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: colW('division'), textAlign: 'center' }}>区分</th>
+              <th style={{ width: colW('refno') }}>依頼番号</th>
+              <th style={{ width: colW('type'), textAlign: 'center' }}>タイプ</th>
+              <th style={{ width: colW('box'), textAlign: 'center' }}>BOX</th>
               <th 
-                style={{ width: '65px', cursor: 'pointer', userSelect: 'none' }} 
+                style={{ width: colW('unit'), cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('unit_number')}
                 title="クリックで号機順に並び替え"
               >
@@ -2283,7 +2361,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 </div>
               </th>
               <th 
-                style={{ width: '240px', cursor: 'pointer', userSelect: 'none' }} 
+                style={{ width: colW('property'), cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('property_name')}
                 title="クリックで物件名順に並び替え"
               >
@@ -2292,11 +2370,11 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'property_name' ? 1 : 0.35, color: sortColumn === 'property_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '104px', textAlign: 'center' }}>種別</th>
+              <th style={{ width: colW('kind'), textAlign: 'center' }}>種別</th>
               {/* 作業内容は広め（2026-12-21 上田さん「作業内容はワイド広くてもいい」） */}
-              <th style={{ width: '404px' }}>作業内容</th>
+              <th style={{ width: colW('work') }}>作業内容</th>
               <th 
-                style={{ width: '68px', cursor: 'pointer', userSelect: 'none' }} 
+                style={{ width: colW('time'), cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('target_time')}
                 title="クリックで時間順に並び替え"
               >
@@ -2307,7 +2385,7 @@ export const GridView: React.FC<GridViewProps> = ({
               </th>
               <th 
                 className={blockMode ? 'col-hidden' : undefined}
-                style={{ width: '110px', cursor: 'pointer', userSelect: 'none' }} 
+                style={{ width: colW('staff'), cursor: 'pointer', userSelect: 'none' }} 
                 onClick={() => handleSortToggle('staff_name')}
                 title="クリックで対応者順に並び替え"
               >
@@ -2316,12 +2394,12 @@ export const GridView: React.FC<GridViewProps> = ({
                   <ArrowUpDown size={11} style={{ opacity: sortColumn === 'staff_name' ? 1 : 0.35, color: sortColumn === 'staff_name' ? 'var(--primary, #4f46e5)' : 'inherit' }} />
                 </div>
               </th>
-              <th style={{ width: '96px', textAlign: 'center' }}>エリア</th>
-              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: '92px', textAlign: 'center' }}>移動</th>
-              <th style={{ width: '85px' }}>同行者</th>
+              <th style={{ width: colW('area'), textAlign: 'center' }}>エリア</th>
+              <th className={blockMode ? 'col-hidden' : undefined} style={{ width: colW('move'), textAlign: 'center' }}>移動</th>
+              <th style={{ width: colW('co') }}>同行者</th>
               {/* 結果は「✓完了 10:33 シート」（約 110px）が 1 行に入る幅まで詰める（2026-12-21 上田さん「結果が列長いのでもうちょい短く」） */}
-              <th style={{ width: '128px', textAlign: 'center' }}>結果</th>
-              <th style={{ width: '130px' }}>備考</th>
+              <th style={{ width: colW('result'), textAlign: 'center' }}>結果</th>
+              <th style={{ width: colW('memo') }}>備考</th>
             </tr>
           </thead>
           <tbody>
@@ -2482,13 +2560,16 @@ export const GridView: React.FC<GridViewProps> = ({
                           <FcPropertyName propertyName={schedule.property_name} unitNumber={schedule.unit_number} isLrt={isLrt} />
                         </div>
                         {/* 追加・編集中のバッジは、2 行で切る物件名の枠の外（右）に置く。長い物件名でも 3 行目に押し出されて切れない（2026-12-21 上田さん） */}
-                        <AddedBadge schedule={schedule} />
-                        {isLocked && (
-                          <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ flexShrink: 0 }}>
-                            <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
-                            {getShortName(lockInfo?.userName || '')}編集中
-                          </span>
-                        )}
+                        {/* 追加と編集中が両方あるときは縦に重ねる（列が細い画面でも横にはみ出さない・2026-12-22） */}
+                        <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px', flexShrink: 0 }}>
+                          <AddedBadge schedule={schedule} />
+                          {isLocked && (
+                            <span className="editing-lock-badge" title={`${lockInfo?.userName} さんが編集中`} style={{ flexShrink: 0 }}>
+                              <Lock size={10} style={{ marginRight: '2px', verticalAlign: 'middle' }} />
+                              {getShortName(lockInfo?.userName || '')}
+                            </span>
+                          )}
+                        </span>
                         <button
                           type="button"
                           className="cell-edit-modal-btn"
@@ -2548,12 +2629,12 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 9)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 9)) e.stopPropagation(); }}
                     >
-                      {/* 名前は 1 行で省かずに出す。列に入らない長い名前は文字を小さくする（--len＝名前の文字数。アバター 22px＋すき間・札の余白の分を引く） */}
+                      {/* 名前は省かずに出す。列に入らない長い名前は文字を小さくし（11px まで。アバター 22px＋すき間・札の余白の分を引く）、それでも入らなければ姓と名で 2 行にする */}
                       {staffMember ? (
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
                           {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
-                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46 + addSameSpace} />
+                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46 + addSameSpace} full />
                           {addSameBtn}
                         </div>
                         </PersonHover>
@@ -2561,8 +2642,8 @@ export const GridView: React.FC<GridViewProps> = ({
                         schedule.staff_name ? (
                           <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
-                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', whiteSpace: 'nowrap', fontSize: `min(0.8rem, calc((100cqw - ${18 + addSameSpace}px) / ${[...getShortName(schedule.staff_name)].length}))` }}>
-                              {getShortName(schedule.staff_name)}
+                            <span className="staff-indicator-tag" style={{ borderLeft: '3px solid #6b7280', wordBreak: 'keep-all', overflowWrap: 'anywhere', fontSize: `max(11px, min(0.8rem, calc((100cqw - ${18 + addSameSpace}px) / ${[...getFullName(schedule.staff_name)].length})))` }}>
+                              {getFullName(schedule.staff_name)}
                             </span>
                             {addSameBtn}
                           </div>

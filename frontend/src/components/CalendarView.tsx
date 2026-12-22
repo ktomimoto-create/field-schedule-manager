@@ -2743,6 +2743,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             name={name}
             kind={b.kind}
             divisions={divisions}
+            full
             onAdd={canAdd ? () => onOpenAddModal(dateStr, { staffName: name }) : undefined}
           />
           {real.length > 0 && (

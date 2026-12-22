@@ -1,7 +1,7 @@
 import React from 'react';
 import { Plus } from 'lucide-react';
 import type { Staff } from '../../types';
-import { getShortName } from '../../types';
+import { getFullName, getShortName } from '../../types';
 import { boxText } from '../../utils/addedSchedule';
 import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
 import { placeToneTitle } from '../../utils/placeTone';
@@ -43,13 +43,17 @@ export const PlaceChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
 /**
  * 人の札（顔写真と名前を 1 つのバッジに。写真が無ければ頭文字）。
  * fitReservePx を渡すと、列に入らない長い名前の文字を小さくする（親に container-type: inline-size が要る。
- * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）
+ * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）。
+ * full を付けると姓名で出す（行動予定表の対応者。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」）。
+ * 姓名は 11px より小さくせず、入らなければ姓と名で 2 行にする（.name-badge-text の word-break: keep-all）
  */
-export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number }> = ({ name, member, fitReservePx }) => {
+export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean }> = ({ name, member, fitReservePx, full }) => {
   const shortName = getShortName(name);
+  const label = full ? getFullName(name) : shortName;
+  const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...label].length}))`;
   const style = fitReservePx === undefined
     ? undefined
-    : { fontSize: `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...shortName].length}))` };
+    : { fontSize: full ? `max(11px, ${fit})` : fit };
   return (
     <span className="name-badge" style={style}>
       {member?.avatar_url ? (
@@ -57,7 +61,7 @@ export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: 
       ) : (
         <span className="name-badge-face is-initial" aria-hidden>{shortName.substring(0, 1)}</span>
       )}
-      <span className="name-badge-text">{shortName}</span>
+      <span className="name-badge-text">{label}</span>
     </span>
   );
 };
@@ -103,12 +107,15 @@ export const PersonBlockHead: React.FC<{
   name: string;
   kind: 'staff' | 'name' | 'none' | 'cancel';
   divisions: string[];
+  /** 姓名で出す（NameBadge の full と同じ。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」） */
+  full?: boolean;
   /** 渡したときだけ、名前の右に「この人の予定を追加」の＋を出す */
   onAdd?: () => void;
   wrapName?: (node: React.ReactNode, member: Staff | undefined, name: string) => React.ReactNode;
-}> = ({ member, name, kind, divisions, onAdd, wrapName }) => {
+}> = ({ member, name, kind, divisions, full, onAdd, wrapName }) => {
   const short = name ? getShortName(name) : '';
-  const label = kind === 'cancel' ? 'キャンセル' : kind === 'none' ? '担当なし' : short;
+  const shown = name ? (full ? getFullName(name) : short) : '';
+  const label = kind === 'cancel' ? 'キャンセル' : kind === 'none' ? '担当なし' : shown;
   const wrap = (node: React.ReactNode) => (wrapName ? wrapName(node, member, member?.name || name) : node);
   return (
     <div className="person-block-head">
@@ -120,12 +127,12 @@ export const PersonBlockHead: React.FC<{
             ) : (
               <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
             )}
-            <span className="person-block-name-text">{short}</span>
+            <span className="person-block-name-text">{shown}</span>
           </span>
         )
       ) : kind === 'name' ? (
         wrap(
-          <span className="person-block-name is-text"><span className="person-block-name-text">{short}</span></span>
+          <span className="person-block-name is-text"><span className="person-block-name-text">{shown}</span></span>
         )
       ) : (
         <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>

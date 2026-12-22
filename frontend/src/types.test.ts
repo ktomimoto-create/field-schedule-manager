@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareSchedules, getShortName, splitKnownSurname, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule } from './types'
+import { compareSchedules, getShortName, splitKnownSurname, findScheduleStaff, findStaffByName, resolveStaffBranch, branchFromDepartment, type Staff, type Schedule, getFullName } from './types'
 
 const staff: Staff[] = [
   { id: 50, name: '原 拓平', role: 'manager', is_active: 0 },
@@ -170,5 +170,20 @@ describe('getShortName（名簿で空白の無い人も苗字だけ）', () => {
     expect(getShortName('森久典')).toBe('森')
     expect(getShortName('米田岳人')).toBe('米田')
     expect(splitKnownSurname('片山章太')).toBe('片山 章太')
+  })
+})
+
+describe('getFullName', () => {
+  it('姓名を半角の空白 1 つで出す（空白の無い名前は既知の苗字で切る）', () => {
+    expect(getFullName('原口幸士')).toBe('原口 幸士')
+    expect(getFullName('平本 篤')).toBe('平本 篤')
+    expect(getFullName('佐藤　正治')).toBe('佐藤 正治')
+  })
+  it('委託の呼び名・フーギーさん・空は短い名前のまま', () => {
+    expect(getFullName('FR宮本')).toBe('宮本')
+    expect(getFullName('FE 武田')).toBe('武田')
+    expect(getFullName('フーギー')).toBe('フーギー')
+    expect(getFullName('')).toBe('')
+    expect(getFullName(null)).toBe('')
   })
 })
