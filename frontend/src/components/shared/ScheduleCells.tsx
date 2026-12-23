@@ -4,7 +4,7 @@ import type { Staff } from '../../types';
 import { getFullName, getShortName } from '../../types';
 import { boxText } from '../../utils/addedSchedule';
 import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
-import { placeToneTitle } from '../../utils/placeTone';
+import { placeToneTitle, prefShortLabel } from '../../utils/placeTone';
 import { workTypeKey } from '../../utils/scheduleDisplay';
 import type { PlaceLabel } from '../../utils/usePlaceLabel';
 
@@ -38,6 +38,12 @@ export const PlaceChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
       <span className="grid-place-dot" aria-hidden="true" />
       <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
     </span>
+  ) : null;
+
+/** 県別のバッジ（色はエリアのバッジと同じ県の色。丸いエリアの札と見分けられるよう、四角で丸印なし） */
+export const PrefChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
+  place?.prefLabel ? (
+    <span className="grid-chip pref-chip" title={`県別: ${place.prefLabel}`} style={{ '--chip': place.color } as React.CSSProperties}>{prefShortLabel(place.prefLabel)}</span>
   ) : null;
 
 /**

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { cellWorkTypeNames } from '../utils/workTypeOptions';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
@@ -17,7 +18,7 @@ import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingC
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft, Undo2, Redo2 } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
 import { StaffLaneBoard } from './StaffLaneBoard';
-import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, PrefChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { AddedBadge } from './shared/AddedBadge';
@@ -267,7 +268,7 @@ const InlineInput: React.FC<InlineInputProps> = ({
         onBlur={() => finish(true)}
         autoFocus
         placeholder={value}
-        options={workTypes.map(t => ({ value: t.name, label: t.name }))}
+        options={cellWorkTypeNames(workTypes, initialValue).map(name => ({ value: name, label: name }))}
         aria-label="種別"
       />
     );
@@ -294,6 +295,31 @@ const InlineInput: React.FC<InlineInputProps> = ({
     />
   );
 };
+
+// 月間の表の 1 日分の列幅（px）。日の枠の幅はこの合計から決める（--day-table-width）。
+// 枠を別の数字で持つと、列を広げたときに右端の備考が枠の外に出て切れる（2026-12-23）
+const MONTH_COLS = [
+  { key: 'request_number', width: 100 },
+  { key: 'type', width: 80 }, // タイプのバッジが入る幅。行動予定表と同じ
+  { key: 'box', width: 56 }, // 3 桁のバッジが入る幅。行動予定表と同じ
+  { key: 'unit_number', width: 65 },
+  { key: 'property_name', width: 200 },
+  { key: 'work_type', width: 105 }, // 「依頼者承認済」が入る幅
+  { key: 'description', width: 250 },
+  { key: 'target_time', width: 75 },
+  { key: 'staff_name', width: 115 },
+  { key: 'area', width: 104 }, // 「東久留米市」など 5 文字のバッジが入る幅
+  { key: 'prefecture', width: 76 }, // 「神奈川」「和歌山」「鹿児島」のバッジが入る幅
+  { key: 'transport', width: 65 },
+  { key: 'co_worker', width: 112 }, // 顔付きの札。「AFC合同」など 5 文字の名前も入る幅
+  { key: 'time_limit', width: 45 },
+  { key: 'notes', width: 150 },
+];
+/** 人ごとにまとめる表示では、左に人の枠が付き、対応者・移動の列は隠れる */
+const monthTableCols = (personBlockView: boolean) =>
+  personBlockView
+    ? [{ key: 'person', width: 140 }, ...MONTH_COLS.filter(c => c.key !== 'staff_name' && c.key !== 'transport')]
+    : MONTH_COLS;
 
 interface CalendarViewProps {
   /** エンジ名簿の全員（予定表のメンバーにいない人の顔に使う） */
@@ -2689,9 +2715,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
 
     // タイプ・BOX・種別・依頼番号・エリアは、行動予定表と同じバッジ・リンクで出す（2026-12-22 上田さん「行動予定表をベースに」）
-    if (field === 'type' || field === 'box' || field === 'work_type' || field === 'request_number' || field === 'area') {
+    if (field === 'type' || field === 'box' || field === 'work_type' || field === 'request_number' || field === 'area' || field === 'prefecture') {
       const isChip = field !== 'request_number';
-      const place = field === 'area' ? placeOf(schedule) : null;
+      const place = field === 'area' || field === 'prefecture' ? placeOf(schedule) : null;
       return (
         <td
           id={cellId}
@@ -2717,7 +2743,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <WorkTypeChip workType={cleanMetadata(value)} />
           ) : field === 'request_number' ? (
             <FcRequestNumber requestNumber={cleanMetadata(value)} unitNumber={schedule.unit_number} />
-          ) : place ? (
+          ) : field === 'prefecture' && place?.prefLabel ? (
+            <PrefChip place={place} />
+          ) : field === 'area' && place ? (
             <PlaceChip place={place} />
           ) : (
             cleanMetadata(value)
@@ -3949,31 +3977,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   const dayBlocks = personBlockView ? monthBlocksOf(daySchedules, dayRemnantCount > 0 ? remnantInsertAt(daySchedules) : null) : [];
                   const blockAt = new Map(dayBlocks.map(b => [b.start, b]));
                   const blockEnds = new Set(dayBlocks.map(b => b.start + b.size - 1));
-                  const colCount = personBlockView ? 14 : 15;
+                  const dayCols = monthTableCols(personBlockView);
+                  const colCount = dayCols.length;
                   return (
                     <div
                       key={day.dateStr}
                       id={`day-block-${day.dateStr}`}
                       className={`day-column-block ${isToday ? 'today-column' : ''} ${dayClass}`}
+                      style={{ '--day-table-width': `${dayCols.reduce((sum, c) => sum + c.width, 0)}px` } as React.CSSProperties}
                     >
                       <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}${personBlockView ? ' person-block-mode' : ''}`}>
                         <colgroup>
-                          {personBlockView && <col style={{ width: '140px' }} />}{/* 人の枠（人ごとにまとめる表示のとき） */}
-                          <col style={{ width: '100px' }} /> {/* 依頼番号 (一番左へ配置) */}
-                          <col style={{ width: '80px' }} /> {/* タイプ（バッジが入る幅。行動予定表と同じ 80px） */}
-                          <col style={{ width: '56px' }} /> {/* BOX（3 桁のバッジが入る幅。行動予定表と同じ 56px） */}
-                          <col style={{ width: '65px' }} /> {/* 号機 */}
-                          <col style={{ width: '200px' }} /> {/* 物件名 (2行折り返し時に収まりやすいよう拡張) */}
-                          <col style={{ width: '105px' }} /> {/* 種別 (「依頼者承認済」が見切れないよう拡張) */}
-                          <col style={{ width: '250px' }} /> {/* 作業内容 (3行折り返し時にしっかり読めるよう拡張) */}
-                          <col style={{ width: '75px' }} /> {/* 時間 */}
-                          {!personBlockView && <col style={{ width: '115px' }} />}{/* 対応者 (FE/SF/FR等委託スタッフの見切れ防止のため拡張)。人ごとにまとめる表示では隠す */}
-                          <col style={{ width: '104px' }} /> {/* エリア（「東久留米市」など 5 文字のバッジが入る幅） */}
-                          <col style={{ width: '65px' }} /> {/* 県別 */}
-                          {!personBlockView && <col style={{ width: '65px' }} />}{/* 移動。人ごとにまとめる表示では人の枠に出す */}
-                          <col style={{ width: '112px' }} /> {/* 同行者（顔付きの札。「AFC合同」など 5 文字の名前も読める大きさで入る幅） */}
-                          <col style={{ width: '45px' }} /> {/* TIME */}
-                          <col style={{ width: '150px' }} /> {/* 備考 */}
+                          {dayCols.map(c => <col key={c.key} style={{ width: `${c.width}px` }} />)}
                         </colgroup>
                         <thead>
                           {/* 1段目ヘッダー: 各曜日の大結合ヘッダー */}

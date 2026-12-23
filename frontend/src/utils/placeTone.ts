@@ -106,6 +106,9 @@ export const prefFullName = (raw: string): string => {
   if (!t) return '';
   return PREF47.find(p => p === t || p.replace(/[都道府県]$/, '') === t) ?? (/[都道府県]$/.test(t) ? t : `${t}県`);
 };
+/** 県の短い名前（表の県別の列。「23区」→「23」、「東京都下」→「都下」、「神奈川県」→「神奈川」） */
+export const prefShortLabel = (label: string): string =>
+  label === '23区' ? '23' : label === '東京都下' ? '都下' : label.replace(/[都府県]$/, '');
 const normPrefKey = (p: string) => {
   const t = p.trim().replace(/[都道府県]$/, '');
   if (t === '23' || t === '23区') return '23';

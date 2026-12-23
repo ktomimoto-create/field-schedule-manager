@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { fieldWorkTypeNames } from '../utils/workTypeOptions';
 import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
 import { X, Mail, Lock, ChevronRight } from 'lucide-react';
 import { PeoplePicker } from './shared/PeoplePicker';
@@ -59,22 +60,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   readOnly = false,
   prefill = null,
 }) => {
-  // 現場作業用の種別リスト（不要な「保守」「依頼有/非認可」を除外し、フリーを含める）
-  const fieldWorkTypeList = useMemo(() => {
-    const defaultList = ['定期', '障害', '2次', '依頼者承認済', '工事', '設置', 'フリー'];
-    const excluded = ['保守', '依頼有/非認可'];
-    const masterFieldTypes = (workTypes || [])
-      .filter(t => t.is_internal === 0 && !excluded.includes(t.name))
-      .map(t => t.name);
-
-    const combined = [...defaultList];
-    masterFieldTypes.forEach(name => {
-      if (!combined.includes(name)) {
-        combined.push(name);
-      }
-    });
-    return combined;
-  }, [workTypes]);
+  // 現場作業用の種別リスト（月間予定表のセルの選択肢と同じもと）
+  const fieldWorkTypeList = useMemo(() => fieldWorkTypeNames(workTypes), [workTypes]);
 
   // 状態管理
   const [status, setStatus] = useState<ScheduleStatus>('free');
