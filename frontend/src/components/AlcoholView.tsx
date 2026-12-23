@@ -1,17 +1,20 @@
-// アルコールチェック（日ごとの一覧・読むだけ）。FE動態（fe-dotai）の src/pages/AlcoholPage.tsx の日ごとの一覧を移したもの。
+// アルコールチェック（日ごとの一覧）。FE動態（fe-dotai）の src/pages/AlcoholPage.tsx の日ごとの一覧を移したもの。
 // 判定は FE動態の judgeDay をそのまま使う（utils/alcohol/judge.ts）ので、同じ日の結果は FE動態と同じになる。
 // 材料は共有 Supabase の中継（fsm-alcohol-day）から読む。予定管理者・開発者だけが見られる。
-// 区分の修正・名前の紐付け・予約の紐付け・メールの承認と送信・名簿の変更の確認は、まだ FE動態で行う（読むだけ）。
+// 区分の修正・名前の紐付け・予約の紐付け・名簿の変更の確認は第 3 段で移した（AlcoholEditDialogs）。FE動態と同じ表に書く。
+// 未測定メールの承認と送信は、まだ FE動態で行う。
 // 月ごとの表・年ごとの実施率と CSV は第 2 段で移した（AlcoholMonthView / AlcoholYearView）。
 // FE動態 origin/main 35bc392 の画面に合わせた（夜勤・スリーゼロ停止日・メールの状態・運転者に当たらない予約・手直しの履歴）。
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calendar1, CalendarDays, CalendarRange, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, MailCheck, MailWarning, MailX, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
+import { AlertTriangle, Calendar1, CalendarDays, CalendarRange, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, MailCheck, MailWarning, MailX, Pencil, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
 import DatePicker from './shared/DatePicker';
 import { Spinner } from './shared/Spinner';
 import { judgeDay } from '../utils/alcohol/judge';
 import { AC_CATEGORY_META, AC_DATA_SINCE, AC_FLAG_META, AC_SYNC_META, AC_SYNC_ORDER, isStale } from '../utils/alcohol/meta';
-import { fetchAcDays, prevDateOf, type AcDayData } from '../utils/alcohol/fetchDay';
-import type { AcCell, AcNoticeRecord, AcRow } from '../utils/alcohol/types';
+import { fetchAcDays, prevDateOf, saveAcEdit, type AcDayData } from '../utils/alcohol/fetchDay';
+import type { AcEdit } from '../utils/alcohol/edit';
+import { ChangesDialog, LinkNameDialog, LinkReservationDialog, OverrideDialog } from './AlcoholEditDialogs';
+import type { AcCell, AcNoticeRecord, AcReservation, AcRow, AcUnresolved } from '../utils/alcohol/types';
 import type { Staff } from '../types';
 import { AlcoholMonthView } from './AlcoholMonthView';
 import { AlcoholYearView } from './AlcoholYearView';
@@ -127,6 +130,14 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
   const [now, setNow] = useState(() => new Date());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [showExcluded, setShowExcluded] = useState(false);
+  // 開いている直しの画面。日付は開いたときのものを持つ（後ろで日付が変わっても別の日に書かない）
+  const [dialog, setDialog] = useState<
+    | { kind: 'override'; row: AcRow; date: string }
+    | { kind: 'name'; target: AcUnresolved }
+    | { kind: 'rsv'; rsv: AcReservation; siblings: AcReservation[] }
+    | { kind: 'changes'; changes: AcDayData['changes'] }
+    | null
+  >(null);
 
   // 「今すぐ読み直す」で 1 増やす。日付・お試しモード・この値が変わったら読み直し、そのあとは 1 分ごとに読み直す
   const [reloadKey, setReloadKey] = useState(0);
@@ -163,6 +174,12 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
     }
     setLoading(true);
     setReloadKey(k => k + 1);
+  };
+  const closeDialog = () => setDialog(null);
+  const save = async (edit: AcEdit) => {
+    await saveAcEdit(edit, isSandbox);
+    setDialog(null);
+    reload();
   };
   const pickView = (v: View) => {
     if (v === 'month') setMonth((view === 'year' ? year + month.slice(4) : date.slice(0, 7)));
@@ -246,6 +263,18 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
           <span className="alc-flags">
             {r.flags.map(f => <span key={f} className={`alc-badge tone-${AC_FLAG_META[f].tone}`}>{AC_FLAG_META[f].label}</span>)}
           </span>
+          <span className="alc-center">
+            <button
+              type="button"
+              className="alc-icon-btn"
+              title="区分を直す"
+              aria-label={`${r.name} の区分を直す`}
+              onClick={e => { e.stopPropagation(); setDialog({ kind: 'override', row: r, date }); }}
+              onKeyDown={e => e.stopPropagation()}
+            >
+              <Pencil size={16} aria-hidden />
+            </button>
+          </span>
         </div>
         {expanded && (
           <ul className="alc-evidence">
@@ -301,7 +330,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
         </div>
       </div>
       <p className="alc-note">
-        区分の修正・名前や予約の紐付け・メールの送信は、いまは FE動態で行います（ここは読むだけ）。{isSandbox && 'お試しモードでは見本のデータを出しています。'}
+        ここで直した内容は FE動態にも出ます。未測定のメールを送るかは FE動態で決めます。{isSandbox && 'お試しモードでは見本のデータを出しています（直しても保存されません）。'}
       </p>
 
       {view === 'month' && (
@@ -363,11 +392,17 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
               {(result.orphans?.length ?? 0) > 0 && (
                 <div className="alc-notice alc-notice-warn">
                   <Car size={16} aria-hidden />
-                  <span>Fun-navi で予約しているが、スリーゼロの運転者に当たらない人の予約が <span className="alc-num">{result.orphans?.length}</span> 件あります（スリーゼロで測れていません。紐付けは FE動態で行います）。</span>
+                  <span>Fun-navi で予約しているが、スリーゼロの運転者に当たらない人の予約が <span className="alc-num">{result.orphans?.length}</span> 件あります（スリーゼロで測れていません）。</span>
                   {result.orphans?.map(o => (
-                    <span key={o.rsv_no} className="alc-chip" title={`${o.facility} ${span(o.starts_at, o.ends_at)}`}>
+                    <button
+                      key={o.rsv_no}
+                      type="button"
+                      className="alc-chip"
+                      title={`${o.facility} ${span(o.starts_at, o.ends_at)}。押すと運転者を紐付けられます`}
+                      onClick={() => setDialog({ kind: 'rsv', rsv: o, siblings: (result.orphans ?? []).filter(x => x.rsv_no !== o.rsv_no && x.purpose === o.purpose) })}
+                    >
                       「{o.purpose}」<span className="alc-num">{span(o.starts_at, o.ends_at)}</span>
-                    </span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -385,16 +420,17 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
               {result.unresolved.length > 0 && (
                 <div className="alc-notice">
                   <UserCog size={16} aria-hidden />
-                  <span>誰か決められない名前が <span className="alc-num">{result.unresolved.length}</span> 件あります（紐付けは FE動態で行います）。</span>
-                  {result.unresolved.map(u => <span key={`${u.source}:${u.raw}`} className="alc-chip">{u.raw}</span>)}
+                  <span>誰か決められない名前が <span className="alc-num">{result.unresolved.length}</span> 件あります。</span>
+                  {result.unresolved.map(u => <button key={`${u.source}:${u.raw}`} type="button" className="alc-chip" title="運転者に紐付ける" onClick={() => setDialog({ kind: 'name', target: u })}>{u.raw}</button>)}
                 </div>
               )}
               {shown.changes.length > 0 && (
                 <div className={`alc-notice${reassigned > 0 ? ' alc-notice-warn' : ''}`}>
                   <Users size={16} aria-hidden />
                   <span>
-                    スリーゼロの名簿が変わりました（<span className="alc-num">{shown.changes.length}</span> 件{reassigned > 0 ? <>、うち付け替え <span className="alc-num">{reassigned}</span> 件</> : ''}）。確認は FE動態で行います。
+                    スリーゼロの名簿が変わりました（<span className="alc-num">{shown.changes.length}</span> 件{reassigned > 0 ? <>、うち付け替え <span className="alc-num">{reassigned}</span> 件</> : ''}）。
                   </span>
+                  <button type="button" className="alc-chip" onClick={() => setDialog({ kind: 'changes', changes: shown.changes })}>内容を見る</button>
                 </div>
               )}
             </div>
@@ -403,7 +439,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
           <div className="alc-table">
             <div className="alc-row alc-head">
               <span>氏名</span><span className="alc-center">区分</span><span>車両</span><span className="alc-center">予約</span>
-              <span className="alc-center">運転前</span><span className="alc-center">運転後</span><span>印</span>
+              <span className="alc-center">運転前</span><span className="alc-center">運転後</span><span>印</span><span />
             </div>
             <ul className="alc-list">{[...excludedFlagged, ...active].map(renderRow)}</ul>
             {excludedFlagged.length + active.length === 0 && <p className="alc-muted alc-empty">この日の対象の人はいません。</p>}
@@ -416,6 +452,11 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
           {showExcluded && <div className="alc-table"><ul className="alc-list">{excluded.map(renderRow)}</ul></div>}
         </>
       ) : null}
+
+      {dialog?.kind === 'override' && <OverrideDialog row={dialog.row} date={dialog.date} dateText={dateLabel(dialog.date)} onSave={save} onClose={closeDialog} />}
+      {dialog?.kind === 'name' && <LinkNameDialog target={dialog.target} drivers={shown?.drivers ?? []} staffOf={staffOf} onSave={save} onClose={closeDialog} />}
+      {dialog?.kind === 'rsv' && <LinkReservationDialog rsv={dialog.rsv} timeText={span(dialog.rsv.starts_at, dialog.rsv.ends_at)} siblings={dialog.siblings} drivers={shown?.drivers ?? []} staffOf={staffOf} onSave={save} onClose={closeDialog} />}
+      {dialog?.kind === 'changes' && <ChangesDialog changes={dialog.changes} onSave={save} onClose={closeDialog} />}
     </div>
   );
 };
