@@ -6,6 +6,7 @@
 import { supabase, talkScriptSupabase } from '../../supabaseClient';
 import { withTimeout } from '../withTimeout';
 import { demoAcDay } from './demo';
+import { applyAcEdit, type AcEdit } from './edit';
 import type { AcDayInput, AcDriverChange, AcNoticeRecord, AcOverrideLog, AcSyncStatus } from './types';
 
 /** FE動態の repo.ts の AcDayData と同じ形 */
@@ -17,7 +18,7 @@ type Shared = Pick<AcDayData, 'drivers' | 'vehicles' | 'nameLinks' | 'sync' | 'c
 type DayPart = Omit<AcDayData, keyof Shared>;
 
 /** 中継（fsm-alcohol-day）に Waypoint のログインを付けて頼む。中継が返した理由（「予定管理者・開発者だけが見られます」など）があればそれを出す */
-const callRelay = async (body: Record<string, string>, what: string): Promise<unknown> => {
+const callRelay = async (body: Record<string, unknown>, what: string): Promise<unknown> => {
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
   if (!token) throw new Error('ログインが確かめられません。ログインし直してください');
@@ -37,8 +38,21 @@ const callRelay = async (body: Record<string, string>, what: string): Promise<un
   return data;
 };
 
+/** お試しモードで直した分。画面を読み込み直すまでの間だけ覚える（本番には送らない） */
+const demoEdits: AcEdit[] = [];
+
+/** 区分の修正・紐付け・名簿の確認を保存する。本番は中継が役割を確かめて、FE動態と同じ表に書く */
+export const saveAcEdit = async (edit: AcEdit, sandbox: boolean): Promise<void> => {
+  if (sandbox) {
+    demoEdits.push(edit);
+    return;
+  }
+  const r = (await callRelay({ edit }, 'アルコールチェックの保存')) as { ok?: boolean } | null;
+  if (r?.ok !== true) throw new Error('保存できたか確かめられませんでした。読み直して確かめてください');
+};
+
 export const fetchAcDays = async (date: string, sandbox: boolean): Promise<{ cur: AcDayData; prev: AcDayData }> => {
-  if (sandbox) return { cur: demoAcDay(date), prev: demoAcDay(prevDateOf(date)) };
+  if (sandbox) return { cur: demoEdits.reduce(applyAcEdit, demoAcDay(date) as AcDayData), prev: demoEdits.reduce(applyAcEdit, demoAcDay(prevDateOf(date)) as AcDayData) };
   const d = (await callRelay({ date }, 'アルコールチェックの読み込み')) as { shared: Shared; cur: DayPart; prev: DayPart };
   return { cur: { ...d.shared, ...d.cur }, prev: { ...d.shared, ...d.prev } };
 };
