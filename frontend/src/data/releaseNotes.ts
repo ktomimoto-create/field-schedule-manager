@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23b',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '予定の追加・編集の画面',
+        items: [
+          'フリー・仮予定・確定予定・キャンセルを押したときに、下の欄が沈んで戻るブレをなくしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23a',
     date: '2026-12-23',
     sections: [
