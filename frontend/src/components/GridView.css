@@ -1974,6 +1974,10 @@ tr:hover .cell-edit-modal-btn {
   align-items: center;
   gap: 6px;
 }
+/* 委託の枠: 区分の札をバーの左に置いて 2 段にし、＋は名前の右端に重ねる（ふだん見えない＋の幅で名前が折れないように） */
+.person-block-cell.is-compact .person-block-progress { grid-template-columns: auto minmax(0, 1fr) auto; }
+.person-block-cell.is-compact .person-block-head { position: relative; container-type: inline-size; }
+.person-block-cell.is-compact .grid-add-same { position: absolute; right: 0; top: 0; }
 /* 残りの件数（動態マップの「残り」と同じ見た目。数字だけ太く大きく） */
 .person-block-left,
 .person-block-sub {
