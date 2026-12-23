@@ -1,10 +1,17 @@
 
+/* 数字とコロンだけを等幅にする書体。時間の列は「AM」「必ず」も入るので、列ごと等幅にすると英字まで半分の幅に細くなる（2026-12-23 上田さん「AMって半角になってる？」）。
+   入っていない端末では使われず、次に並べた BIZ UDPゴシックになる */
+@font-face { font-family: "BIZ UD Digits"; font-weight: 400; src: local("BIZ UDGothic"), local("BIZ UDゴシック"), local("BIZ-UDGothic"); unicode-range: U+30-3A; }
+@font-face { font-family: "BIZ UD Digits"; font-weight: 700; src: local("BIZ UDGothic Bold"), local("BIZ UDゴシック Bold"), local("BIZ-UDGothic-Bold"); unicode-range: U+30-3A; }
+
 :root {
   /* 日本語名を先に書く。Windows に入っている書体が使われ、読み込みが起きない（英語名を先に書くと、index.html の Google の書体が優先されて読み込みになる）。
      前の Noto Sans JP は文字の組ごとに分かれた書体を次々に読み、届くたびに月間予定の表を並べ直して止まっていた（2026-12-23） */
   --font-sans: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
   /* 数字の列用の等幅 */
   --font-num: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
+  /* 時間の列用。数字だけ等幅で、英字・日本語は本文と同じ */
+  --font-time: "BIZ UD Digits", "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
 
   /* カラーパレット (ライトテーマ - デフォルト) */
   --bg-primary: #f8fafc;
@@ -99,13 +106,14 @@
 /* 行の高さは必ず指定する。BIZ UDPゴシックは指定が無いと約 1.0 倍になり、折り返した行が詰まる */
 button, input, select, textarea { font-family: inherit; line-height: 1.4; }
 
-/* 号機・時間の数字の列は等幅にして、行ごとに桁をそろえる（6 桁の号機も列の幅に入る） */
+/* 号機の列は等幅にして、行ごとに桁をそろえる（6 桁の号機も列の幅に入る） */
 .num-cell,
-td.time-cell,
 .lane-unit,
+.day-calendar-table td[id$="-unit_number"] { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+/* 時間の列は数字だけ等幅にする */
+td.time-cell,
 .lane-time,
-.day-calendar-table td[id$="-unit_number"],
-.day-calendar-table td[id$="-target_time"] { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.day-calendar-table td[id$="-target_time"] { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
 
 body {
   font-family: var(--font-sans);
