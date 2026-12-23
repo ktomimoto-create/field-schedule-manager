@@ -37,6 +37,19 @@ describe('transportOf（その人のその日の移動）', () => {
     ], today, today)
     expect(t).toMatchObject({ kind: 'car', label: '130' })
   })
+  it('朝 9:00 までに返す予約は、その日の車に数えない（2026-12-23 藤井さんの 100、0:00〜8:30）', () => {
+    const d = '2026-12-23'
+    const morning = use({ reg_no: '100', model: 'NV100', users: ['藤井'], starts_at: '2026-12-22T15:00:00Z', ends_at: '2026-12-22T23:30:00Z' })
+    expect(transportOf('藤井 翔平', [morning], d, d)).toEqual({ kind: 'train', label: '電車', title: '100 の予約は朝 8:30 まで（電車・徒歩）' })
+    // ちょうど 9:00 も返却。9:00 を過ぎれば、その日の車
+    expect(transportOf('藤井 翔平', [{ ...morning, ends_at: '2026-12-23T00:00:00Z' }], d, d)?.kind).toBe('train')
+    expect(transportOf('藤井 翔平', [{ ...morning, ends_at: '2026-12-23T00:30:00Z' }], d, d)).toMatchObject({ kind: 'car', label: '100' })
+    // 返したあとに別の車を借りていれば、そちら。専用の車・バイクがあれば、そちら
+    expect(transportOf('藤井 翔平', [morning, use({ reg_no: '8991', users: ['藤井'], starts_at: '2026-12-23T00:00:00Z', ends_at: '2026-12-23T09:00:00Z' })], d, d)?.label).toBe('89-91')
+    expect(transportOf('藤井 翔平', [morning, use({ reg_no: '6692', model: 'フォルツァ', users: ['藤井'], funnavi: false, starts_at: null, ends_at: null })], d, d)?.kind).toBe('bike')
+    // 前の日の画面では、翌朝まで借りている車としてそのまま出す
+    expect(transportOf('藤井 翔平', [{ ...morning, starts_at: '2026-12-22T00:00:00Z' }], '2026-12-22', d)).toMatchObject({ kind: 'car', label: '100' })
+  })
   it('今日・過去で車もバイクも無ければ電車', () => {
     expect(transportOf('鈴木 花子', [use({})], today, today)).toMatchObject({ kind: 'train', label: '電車' })
     expect(transportOf('鈴木 花子', [use({})], '2026-12-17', today)).toMatchObject({ kind: 'train' })

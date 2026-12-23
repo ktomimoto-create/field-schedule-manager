@@ -56,6 +56,15 @@ const spanText = (u: VehicleUse, date: string) => {
   return s || e ? `Fun-navi ${s}〜${e}` : 'Fun-navi 終日';
 };
 
+/** 仕事に出る時刻（9:00）。移動の見込みの出発（dayPlan.ts の DAY_START）と同じ */
+const WORK_START_MS = 9 * 3600_000;
+/**
+ * 前の日から借りていて、朝 9:00 までに返す予約か。その日の仕事には使わないので、その日の移動には数えない
+ * （2026-12-23 上田さん「Funnaviで藤井は車両利用になっていないよ」。0:00〜8:30 の予約で「100」が出ていた）
+ */
+export const isReturnedBeforeWork = (u: VehicleUse, date: string): boolean =>
+  u.funnavi && !!u.ends_at && new Date(u.ends_at).getTime() <= dayBounds(date).from + WORK_START_MS;
+
 /**
  * 移動を自家用車に決めている人（Fun-navi の予約に関係なく、毎日「自家用車」と出す）。名前は空白を除いた氏名で見る
  * - 2026-12-21 上田さん「清水君は自家用車固定で」
@@ -65,7 +74,7 @@ export const OWN_CAR_STAFF: readonly string[] = ['清水孔達'];
 /**
  * その人のその日の移動。
  * - 自家用車に決めている人（OWN_CAR_STAFF）は、いつも自家用車。
- * - Fun-navi の予約があればその車（予約が専用のバイクより先）。無ければ専用車・専用バイク。
+ * - Fun-navi の予約があればその車（予約が専用のバイクより先）。無ければ専用車・専用バイク。朝 9:00 までに返す予約は数えない。
  * - どちらも無ければ、今日・過去は電車。明日以降は予約がまだ取り込まれていないので出さない。
  * - uses が null（読めない・関数がまだ無い）・名前が無いときは出さない。
  */
@@ -74,7 +83,7 @@ export const transportOf = (staffName: string | null | undefined, uses: VehicleU
   if (OWN_CAR_STAFF.includes(compact(staffName))) return { kind: 'car', label: '自家用車', title: '自家用車（固定）', fixed: true };
   if (!uses) return null;
   const mine = uses.filter(u => u.users.some(x => matches(staffName, x)));
-  const pick = mine.find(u => u.funnavi) ?? mine.find(u => !u.funnavi);
+  const pick = mine.find(u => u.funnavi && !isReturnedBeforeWork(u, date)) ?? mine.find(u => !u.funnavi);
   if (pick) {
     const bike = isBikeModel(pick.model);
     const plate = plateLabel(pick.reg_no);
@@ -85,6 +94,10 @@ export const transportOf = (staffName: string | null | undefined, uses: VehicleU
     };
   }
   if (date > today) return null;
+  const returned = mine.find(u => isReturnedBeforeWork(u, date));
+  if (returned?.ends_at) {
+    return { kind: 'train', label: '電車', title: `${plateLabel(returned.reg_no)} の予約は朝 ${jstHmOf(returned.ends_at)} まで（電車・徒歩）` };
+  }
   return { kind: 'train', label: '電車', title: '車・バイクの予約なし（電車・徒歩）' };
 };
 

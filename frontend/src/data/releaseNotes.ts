@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23b',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '移動（車両）',
+        items: [
+          '前の日から借りて朝 9:00 までに返す車を、その日の車両として出さないようにしました（行動予定の表・動態マップ・FE画面。移動の見込みも同じです）。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23a',
     date: '2026-12-23',
     sections: [
