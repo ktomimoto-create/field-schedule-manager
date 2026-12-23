@@ -1,4 +1,7 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, startTransition } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { flushSync } from 'react-dom';
+import { createDayWindow } from '../utils/dayWindow';
+import { WindowedDay } from './WindowedDay';
 import { cellWorkTypeNames } from '../utils/workTypeOptions';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
@@ -550,10 +553,19 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     setEditingCell(null);
   }, [onUnlockSchedule]);
 
-  const [selectedCell, setSelectedCell] = useState<{ id: number | string; field: keyof Schedule } | null>(null);
+  // 押したセル。見た目は選択の枠（calendarSelectionOverlay）が出すので、キー操作の処理が読むだけ。
+  // 状態で持つと、セルを 1 つ押す・矢印キーで動くたびに表を描き直して重くなる（2026-12-23）
+  const selectedCellRef = useRef<{ id: number | string; field: keyof Schedule } | null>(null);
+  const setSelectedCell = (cell: { id: number | string; field: keyof Schedule } | null) => { selectedCellRef.current = cell; };
 
-  const [selectedScheduleId, setSelectedScheduleId] = useState<number | string | null>(null);
-  const [selectedEmptyCell, setSelectedEmptyCell] = useState<{ date: string; staffId: number } | null>(null);
+  // 選んでいる予定。見た目に使うのは月のカードだけなので、描き直すのはカードのときだけにする
+  const selectedScheduleIdRef = useRef<number | string | null>(null);
+  const [cardSelectedId, setCardSelectedId] = useState<number | string | null>(null);
+  const setSelectedScheduleId = (id: number | string | null) => {
+    selectedScheduleIdRef.current = id;
+    if (viewMode === 'card') setCardSelectedId(id);
+  };
+  useEffect(() => { setCardSelectedId(selectedScheduleIdRef.current); }, [viewMode]);
   const [copiedSchedule, setCopiedSchedule] = useState<Schedule | null>(null);
 
   // === 複数行選択用のステート ===
@@ -637,18 +649,15 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
   const viewMonth = currentDate.getMonth();
   const weeks = React.useMemo(() => getWeeksInMonth(new Date(viewYear, viewMonth, 1)), [viewYear, viewMonth]);
   const calendarDates = React.useMemo(() => weeks.flatMap(week => week.map(d => d.dateStr)), [weeks]);
-  // 画面を開いたときは、最初に見える第 1 週と、そのあと自動でスクロールして見せる日（今日）の週の表だけを先に描いて画面を出し、
-  // ほかの週はそのあと手が空いたときに描く。1 か月分（約 3,700 行）を一度に描くと、月間予定に切り替えてから
-  // 画面が出るまで数秒止まるため（2026-12-23）。描き終わったあとの画面は今までと同じ。月を切り替えたときは、すぐに全部の週を描く
-  const [allWeeksReady, setAllWeeksReady] = useState(false);
-  const [firstWeekIndexes] = useState(() => {
-    const today = getLocalDateString(currentDate);
-    return new Set([0, weeks.findIndex(week => week.some(d => d.dateStr === today))]);
-  });
-  useEffect(() => {
-    const id = window.setTimeout(() => startTransition(() => setAllWeeksReady(true)), 0);
-    return () => window.clearTimeout(id);
-  }, []);
+  // 表は、見えている日とそのまわりだけを描く（utils/dayWindow.ts）。開いたとき・月を替えたときは、これから見せる日のまわりを先に描く
+  const datesAround = (target: string) => {
+    const i = calendarDates.indexOf(target);
+    return i < 0 ? calendarDates.slice(0, 2) : calendarDates.slice(Math.max(0, i - 1), i + 2);
+  };
+  const [dayWindow] = useState(() => createDayWindow(datesAround(getLocalDateString(currentDate))));
+  useLayoutEffect(() => {
+    dayWindow.show(datesAround(getLocalDateString(currentDate)));
+  }, [calendarDates]);
   // エリアのバッジ（行動予定表と同じ。県別・エリアが空の予定は物件マスタの住所から読む）。表に出ている週の予定だけを見る
   const calendarSchedules = React.useMemo(() => {
     const calendarDateSet = new Set(calendarDates);
@@ -1870,6 +1879,23 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     return () => document.removeEventListener('mousedown', onDown, true);
   });
 
+  // 見えている日を見張る。選択・コピーの範囲の端の日は、画面の外でも残す（枠の位置をその日のセルから測るため）
+  React.useEffect(() => {
+    const root = tableWrapperRef.current;
+    if (!root || viewMode !== 'table' || isLanes) return;
+    return dayWindow.watch(root, () => {
+      const keep: string[] = [];
+      if (selectionStartCoordRef.current) keep.push(selectionStartCoordRef.current.dateStr);
+      const sel = calendarSelectionRangeRef.current;
+      if (sel) keep.push(sel.startDateStr, sel.endDateStr);
+      const copied = calendarCopiedRangeRef.current;
+      if (copied) {
+        for (const c of [getCoordByAbsoluteCol(copied.minCol), getCoordByAbsoluteCol(copied.maxCol)]) if (c) keep.push(c.dateStr);
+      }
+      return keep;
+    });
+  }, [dayWindow, viewMode, isLanes, getCoordByAbsoluteCol]);
+
   // ドラッグのグローバル監視
   React.useEffect(() => {
     const handleMouseUpGlobal = () => {
@@ -1893,7 +1919,13 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
       }
     };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    // 日の表を描いて行の高さが決まると、下の週の位置が動くことがある。選択の枠もついていくように測り直す
+    const observer = typeof ResizeObserver !== 'undefined' && calendarContainerRef.current ? new ResizeObserver(handleResize) : null;
+    if (observer && calendarContainerRef.current) observer.observe(calendarContainerRef.current);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      observer?.disconnect();
+    };
   }, [zoomLevel]);
 
   // キーボードショートカットおよびクリップボード貼り付けの監視
@@ -1990,6 +2022,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
               const firstSched = daySchedules[0];
               setSelectedCell({ id: firstSched.id, field: FIELD_ORDER[0] });
               setSelectedScheduleId(firstSched.id);
+              if (!dayWindow.has(firstDate)) flushSync(() => dayWindow.add(firstDate)); // 画面の外なら描いてから選ぶ
               updateCalendarSelectionOverlayDom(firstDate, 0, FIELD_ORDER[0], firstDate, 0, FIELD_ORDER[0]);
             }
           }
@@ -2062,6 +2095,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
         if (sched) {
           setSelectedCell({ id: sched.id, field: nextField });
           setSelectedScheduleId(sched.id);
+          if (!dayWindow.has(nextDateStr)) flushSync(() => dayWindow.add(nextDateStr)); // 画面の外の日へ動くときは、描いてから選ぶ
           updateCalendarSelectionOverlayDom(nextDateStr, nextRowIndex, nextField, nextDateStr, nextRowIndex, nextField);
 
           // 自動スクロール処理（即時追従 behavior: 'auto' でキー連打時も遅延ゼロで動作）
@@ -2080,12 +2114,12 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
 
       // Enter・F2 での編集開始（行動予定表と同じ）
       if (e.key === 'Enter' || e.key === 'F2') {
-        if (selectedCell && calendarSelectionRangeRef.current) {
+        if (selectedCellRef.current && calendarSelectionRangeRef.current) {
           const daySchedules = getSortedDaySchedules(calendarSelectionRangeRef.current.startDateStr);
           const sched = daySchedules[calendarSelectionRangeRef.current.startRow];
           if (sched && !isTempSchedule(sched) && !isLrtSchedule(sched)) {
             e.preventDefault();
-            setEditingCell({ id: selectedCell.id, field: selectedCell.field });
+            setEditingCell({ id: selectedCellRef.current.id, field: selectedCellRef.current.field });
           }
         }
         return;
@@ -2167,22 +2201,22 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           });
           e.preventDefault();
           return;
-        } else if (selectedScheduleIds.length > 0 || selectedScheduleId) {
+        } else if (selectedScheduleIds.length > 0 || selectedScheduleIdRef.current) {
           // ★行クリック選択からの Ctrl+C コピー対応:
           // セル範囲選択がない場合でも、行選択されていればその予定全体を行データ（横1行TSV）としてコピーする
           const targetIds = selectedScheduleIds.length > 0
             ? selectedScheduleIds
-            : (typeof selectedScheduleId === 'number' ? [selectedScheduleId] : []);
+            : (typeof selectedScheduleIdRef.current === 'number' ? [selectedScheduleIdRef.current] : []);
 
           let targetSchedules: Schedule[] = [];
           if (targetIds.length > 0) {
             targetSchedules = targetIds
               .map(id => schedules.find(s => s.id === id))
               .filter((s): s is Schedule => !!s && !isTempSchedule(s));
-          } else if (typeof selectedScheduleId === 'string') {
+          } else if (typeof selectedScheduleIdRef.current === 'string') {
             for (const d of calendarDates) {
               const daySchedules = getSortedDaySchedules(d);
-              const found = daySchedules.find(s => s.id === selectedScheduleId);
+              const found = daySchedules.find(s => s.id === selectedScheduleIdRef.current);
               if (found) {
                 targetSchedules = [found];
                 break;
@@ -2235,19 +2269,19 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             rowIndex: calendarSelectionRangeRef.current.startRow,
             field: calendarSelectionRangeRef.current.startField
           };
-        } else if (selectedCell) {
+        } else if (selectedCellRef.current) {
           for (const dateStr of calendarDates) {
             const daySchedules = getSortedDaySchedules(dateStr);
-            const rIdx = daySchedules.findIndex(s => s.id === selectedCell.id);
+            const rIdx = daySchedules.findIndex(s => s.id === selectedCellRef.current?.id);
             if (rIdx !== -1) {
-              startCoord = { dateStr, rowIndex: rIdx, field: selectedCell.field };
+              startCoord = { dateStr, rowIndex: rIdx, field: selectedCellRef.current.field };
               break;
             }
           }
-        } else if (selectedScheduleId) {
+        } else if (selectedScheduleIdRef.current) {
           for (const dateStr of calendarDates) {
             const daySchedules = getSortedDaySchedules(dateStr);
-            const rIdx = daySchedules.findIndex(s => s.id === selectedScheduleId);
+            const rIdx = daySchedules.findIndex(s => s.id === selectedScheduleIdRef.current);
             if (rIdx !== -1) {
               startCoord = { dateStr, rowIndex: rIdx, field: 'type' };
               break;
@@ -2490,19 +2524,19 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           rowIndex: calendarSelectionRangeRef.current.startRow,
           field: calendarSelectionRangeRef.current.startField
         } : null;
-        if (!startCoord && selectedCell) {
+        if (!startCoord && selectedCellRef.current) {
           for (const dateStr of calendarDates) {
             const daySchedules = getSortedDaySchedules(dateStr);
-            const rIdx = daySchedules.findIndex(s => s.id === selectedCell.id);
+            const rIdx = daySchedules.findIndex(s => s.id === selectedCellRef.current?.id);
             if (rIdx !== -1) {
-              startCoord = { dateStr, rowIndex: rIdx, field: selectedCell.field };
+              startCoord = { dateStr, rowIndex: rIdx, field: selectedCellRef.current.field };
               break;
             }
           }
-        } else if (!startCoord && selectedScheduleId) {
+        } else if (!startCoord && selectedScheduleIdRef.current) {
           for (const dateStr of calendarDates) {
             const daySchedules = getSortedDaySchedules(dateStr);
-            const rIdx = daySchedules.findIndex(s => s.id === selectedScheduleId);
+            const rIdx = daySchedules.findIndex(s => s.id === selectedScheduleIdRef.current);
             if (rIdx !== -1) {
               startCoord = { dateStr, rowIndex: rIdx, field: 'type' };
               break;
@@ -2545,7 +2579,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('paste', handlePasteEvent);
     };
-  }, [selectedScheduleId, copiedSchedule, selectedEmptyCell, selectedCell, schedules, staff, workTypes, editingCell, readOnly, isLanes]);
+    // 選んでいる行・見ている月・ロックなど、いつも最新の中身で動くように、描き直すたびに付け替える（条件を並べると漏れて、古い選択でコピーや削除をしてしまう）
+  });
 
   // コンテキストメニュー非表示用
   React.useEffect(() => {
@@ -2558,6 +2593,12 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     };
   }, []);
 
+  // 開いたときは、画面に出す前に今日の位置へ置く（月初を描いてから今日へ動かすと、見ない日の表まで描くことになる）
+  useLayoutEffect(() => {
+    if (viewMode !== 'table' || isLanes) return;
+    document.getElementById(`day-block-${getLocalDateString(currentDate)}`)?.scrollIntoView({ behavior: 'instant', block: 'start', inline: 'center' });
+  }, []);
+
   // currentDate が変更された際（今日ボタンや日付指定ジャンプ時）に、該当する日のカラムまで自動スクロールする
   React.useEffect(() => {
     const dateStr = getLocalDateString(currentDate);
@@ -2565,7 +2606,11 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     const timer = setTimeout(() => {
       const element = document.getElementById(`day-block-${dateStr}`);
       if (element) {
-        element.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'center' });
+        // 遠い日へなめらかに流すと、通り道の日を次々に描いて重くなるので、画面 1 枚半より遠いときは一度に飛ぶ
+        const box = tableWrapperRef.current?.getBoundingClientRect();
+        const at = element.getBoundingClientRect();
+        const isFar = !!box && (Math.abs(at.left - box.left) > box.width * 1.5 || Math.abs(at.top - box.top) > box.height * 1.5);
+        element.scrollIntoView({ behavior: isFar ? 'instant' : 'smooth', block: 'start', inline: 'center' });
         // 画面の外の日は仮の高さで置いている（CalendarView.css の .day-table-column）ので、通り道の日を描いたぶん行き先がずれることがある。
         // スクロールが止まったら行き先を測り直し、ずれていればもう一度なめらかに合わせる（2026-12-23）
         const wrapper = tableWrapperRef.current;
@@ -3510,23 +3555,6 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           const endDate = weekDays[6].date;
           const weekLabel = `第 ${weekIndex + 1} 週目 (${startDate.getMonth() + 1}/${startDate.getDate()} 〜 ${endDate.getMonth() + 1}/${endDate.getDate()})`;
 
-          // まだ描いていない週は、同じくらいの大きさの空の枠にしておく（表（行）のときだけ。上の allWeeksReady）
-          if (!allWeeksReady && !firstWeekIndexes.has(weekIndex) && viewMode === 'table' && !isLanes) {
-            const dayWidth = monthTableCols(personBlockView).reduce((sum, c) => sum + c.width, 0) + 6;
-            return (
-              <div
-                key={weekIndex}
-                className="week-table-block week-table-pending"
-                aria-hidden="true"
-                style={{
-                  marginBottom: weekIndex === weeks.length - 1 ? '0' : '2.5rem',
-                  width: `calc(${7 * dayWidth + 6 * 12 + 24}px + 2.5rem + 2px)`,
-                  height: `${272 + maxRows * 58}px`,
-                }}
-              />
-            );
-          }
-
           return (
             <div key={weekIndex} className="week-table-block" style={{ marginBottom: weekIndex === weeks.length - 1 ? '0' : '2.5rem' }}>
               <div className="week-title-badge">
@@ -3956,7 +3984,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                             key={schedule.id}
                                             schedule={schedule}
                                             staff={staff}
-                                            selected={typeof schedule.id === 'number' && (selectedScheduleIds.includes(schedule.id) || selectedScheduleId === schedule.id)}
+                                            selected={typeof schedule.id === 'number' && (selectedScheduleIds.includes(schedule.id) || cardSelectedId === schedule.id)}
                                             searchState={q ? (isMatch ? 'match' : 'no-match') : ''}
                                             lock={typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined}
                                             onClick={(e) => {
@@ -4083,9 +4111,13 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                   const dayCols = monthTableCols(personBlockView);
                   const colCount = dayCols.length;
                   return (
-                    <div
+                    <WindowedDay
                       key={day.dateStr}
-                      id={`day-block-${day.dateStr}`}
+                      dayWindow={dayWindow}
+                      date={day.dateStr}
+                      pinned={activeAddFormDate === day.dateStr || (editingCell !== null && daySchedules.some(s => s.id === editingCell.id))}
+                      sig={`${maxRows}|${showFullText}|${personBlockView}`}
+                      estimatedHeight={146 + maxRows * 58}
                       className={`day-column-block day-table-column ${isToday ? 'today-column' : ''} ${dayClass}`}
                       style={{
                         '--day-table-width': `${dayCols.reduce((sum, c) => sum + c.width, 0)}px`,
@@ -4093,6 +4125,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                         '--day-est-height': `${146 + maxRows * 58}px`,
                       } as React.CSSProperties}
                     >
+                      {() => (
                       <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}${personBlockView ? ' person-block-mode' : ''}`}>
                         <colgroup>
                           {dayCols.map(c => <col key={c.key} style={{ width: `${c.width}px` }} />)}
@@ -4373,7 +4406,6 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                   onClick={() => {
                                     setSelectedScheduleIds([]);
                                     setSelectedScheduleId(null);
-                                    setSelectedEmptyCell(null);
                                   }}
                                 >
                                   {personBlockView && <td className={`empty-cell ${isToday ? 'today-td' : ''}`}></td>}
@@ -4386,7 +4418,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                           })}
                         </tbody>
                       </table>
-                    </div>
+                      )}
+                    </WindowedDay>
                   );
                 })}
               </div>

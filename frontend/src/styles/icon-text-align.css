@@ -28,6 +28,7 @@
 .grid-actions-right .btn-action-excel { line-height: 20px; }
 .day-notices-label,
 .day-close-btn { line-height: 18px; }
+.day-calendar-table .property-cell-wrapper > .added-badge { line-height: 15px; padding-block: 2px 0; }
 .month-count .month-count-title,
 .btn-result-label > .btn-result-text { line-height: 16px; }
 .dm-map-badge { line-height: 18px; }

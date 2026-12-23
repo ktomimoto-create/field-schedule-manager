@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23l',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '月間予定',
+        items: [
+          '月間予定の表で、セルを押す・矢印キーで動く・入力を始めるときの待ちをほぼ無くし、開くまでの時間も短くしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23k',
     date: '2026-12-23',
     sections: [
