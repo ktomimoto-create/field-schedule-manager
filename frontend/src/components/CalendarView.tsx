@@ -2683,7 +2683,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   {getShortName(lockInfo?.userName || '')}編集中
                 </span>
               )}
-              <span className="property-cell-text cell-clamp-2" style={{ flex: 1 }}>
+              <span className="property-cell-text cell-clamp-3 is-tight" style={{ flex: 1 }}>
                 <FcPropertyName propertyName={cleanMetadata(value)} unitNumber={schedule.unit_number} isLrt={isLrtSchedule(schedule)} />
               </span>
             </div>
@@ -2816,10 +2816,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <div className="cell-clamp-2 cell-break-anywhere">{normalizeTargetTime(cleanMetadata(value))}</div>
         ) : field === 'time_limit' ? (
           <div className="cell-clamp-2 cell-break-anywhere">{toHalfWidth(cleanMetadata(value))}</div>
+        ) : field === 'transport' ? (
+          <div className="cell-clamp-3 is-tight">{cleanMetadata(value)}</div>
         ) : field === 'description' ? (
           <div className="cell-clamp-3">{cleanMetadata(value)}</div>
         ) : field === 'notes' ? (
-          <div className="cell-clamp-2">{cleanMetadata(value)}</div>
+          <div className="cell-clamp-3 is-tight">{cleanMetadata(value)}</div>
         ) : (
           cleanMetadata(value)
         )}
