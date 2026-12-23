@@ -36,6 +36,37 @@
   font-style: italic;
 }
 
+/* 操作の欄（絞り込みの段と公休・全体事項の段）を閉じる・開くボタン。いつも右上の同じ所に出す */
+.grid-toolbar-toggle { display: flex; align-items: center; gap: 6px; flex: none; }
+.grid-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--border-glass);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.grid-toolbar-btn:hover { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+.grid-toolbar-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 1px; }
+.grid-toolbar-btn.is-filtered {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+/* 幅が狭いとき: 「予定を追加」は＋だけにし、それでも入らなければ右の欄を次の段へ送る（右端の開閉ボタンが枠の外に切れて押せなくなるため） */
+@media (min-width: 769px) and (max-width: 1100px) {
+  .grid-header-top-row { flex-wrap: wrap; }
+  .grid-header-top-right { gap: 0.5rem; margin-left: auto; }
+  .date-nav-controls .btn-add-inline { width: 32px; padding: 0; justify-content: center; }
+  .btn-add-inline > .btn-add-label { display: none; }
+  .btn-add-inline > svg { flex: none; }
+}
 .grid-header-bottom-row {
   display: flex;
   justify-content: space-between;

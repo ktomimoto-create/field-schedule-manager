@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23n',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '行動予定',
+        items: [
+          '右上の上向き矢印のボタンを押すと、絞り込み・Excel・印刷の段と、公休・全体事項の段を閉じて、予定を広く見られます。もう一度押すと開きます。',
+          '閉じたかどうかは、使っている端末が覚えます。絞り込みが効いたまま閉じると、じょうごの印が出ます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23m',
     date: '2026-12-23',
     sections: [
