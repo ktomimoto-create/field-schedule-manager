@@ -19,7 +19,7 @@ const levelTagStyle: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   width: 18, height: 18, borderRadius: 4, boxSizing: 'border-box',
   border: '1px solid var(--border-glass)', fontSize: '0.68rem', fontWeight: 700, lineHeight: 1,
-  fontFamily: '"BIZ UDGothic","BIZ UDゴシック",sans-serif', color: 'var(--text-secondary, #64748b)',
+  fontFamily: '"BIZ UDゴシック", "BIZ UDGothic",sans-serif', color: 'var(--text-secondary, #64748b)',
 };
 
 interface ScheduleModalProps {

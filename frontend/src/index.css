@@ -1,7 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Noto+Sans+JP:wght@300;400;500;700&display=swap');
 
 :root {
-  --font-sans: 'Outfit', 'Noto Sans JP', sans-serif;
+  /* 日本語名を先に書く。Windows に入っている書体が使われ、読み込みが起きない（英語名を先に書くと、index.html の Google の書体が優先されて読み込みになる）。
+     前の Noto Sans JP は文字の組ごとに分かれた書体を次々に読み、届くたびに月間予定の表を並べ直して止まっていた（2026-12-23） */
+  --font-sans: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
+  /* 数字の列用の等幅 */
+  --font-num: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
 
   /* カラーパレット (ライトテーマ - デフォルト) */
   --bg-primary: #f8fafc;
@@ -93,8 +96,20 @@
   padding: 0;
 }
 
+/* 行の高さは必ず指定する。BIZ UDPゴシックは指定が無いと約 1.0 倍になり、折り返した行が詰まる */
+button, input, select, textarea { font-family: inherit; line-height: 1.4; }
+
+/* 号機・時間の数字の列は等幅にして、行ごとに桁をそろえる（6 桁の号機も列の幅に入る） */
+.num-cell,
+td.time-cell,
+.lane-unit,
+.lane-time,
+.day-calendar-table td[id$="-unit_number"],
+.day-calendar-table td[id$="-target_time"] { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+
 body {
   font-family: var(--font-sans);
+  line-height: 1.5;
   background-color: var(--bg-primary);
   color: var(--text-primary);
   overflow-x: hidden;
@@ -284,7 +299,7 @@ header {
 /* 他ユーザー編集中ロックバッジ */
 /* 時・分のロール（TimeWheel）: ボタンと、時計のように回して選ぶパネル */
 .time-roll .time-wheel-trigger.form-control { display: inline-flex; align-items: center; gap: 6px; width: 112px; flex: 0 0 112px; cursor: pointer; line-height: 1.4; text-align: left; }
-.time-wheel-trigger .time-wheel-value { font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif; font-variant-numeric: tabular-nums; }
+.time-wheel-trigger .time-wheel-value { font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif; font-variant-numeric: tabular-nums; }
 .time-wheel-trigger.is-empty .time-wheel-value { color: var(--text-muted); }
 .time-wheel-trigger svg { color: var(--text-muted); flex: none; }
 .time-wheel-panel {
@@ -330,7 +345,7 @@ header {
 .time-wheel-item {
   display: flex; align-items: center; justify-content: center;
   scroll-snap-align: center;
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   font-size: 1rem; line-height: 1; color: var(--text-muted);
   cursor: pointer; user-select: none;
@@ -369,8 +384,8 @@ header {
   flex-shrink: 0;
 }
 /* 表の物件名の列では、2 行で切る物件名の枠の外（右）に並べる（左の余白は wrapper の gap で取る）。
-   flex の上下の真ん中だと物件名の字より約 0.6px 下になる（2026-12-21 実測）ので、下に 0.11em 足して持ち上げる（差 0.01px 以内。2 行の物件名でも同じ） */
-.property-cell-wrapper > .added-badge { margin-left: 0; margin-bottom: 0.11em; }
+   上下の位置は styles/icon-text-align.css でそろえる */
+.property-cell-wrapper > .added-badge { margin-left: 0; }
 
 .editing-lock-badge {
   display: inline-flex;

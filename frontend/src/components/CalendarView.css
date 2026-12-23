@@ -2532,7 +2532,7 @@
   color: var(--text-secondary);
 }
 .month-count-num {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   font-size: 1.25rem;
   font-weight: 700;

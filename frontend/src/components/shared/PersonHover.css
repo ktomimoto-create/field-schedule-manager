@@ -121,7 +121,7 @@
 
 /* 数字（電話・社員番号・件数）は等幅版の書体 */
 .person-card-num {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 

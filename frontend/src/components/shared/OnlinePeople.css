@@ -39,7 +39,7 @@
 }
 .online-group.is-empty .online-dot { background: #94a3b8; }
 .online-count {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
@@ -95,7 +95,7 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
 }
 
 /* 行動予定の表示の切り替えの段: 左に切り替え、右にオンラインの人 */

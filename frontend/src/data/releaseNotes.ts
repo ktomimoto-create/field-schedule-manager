@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23m',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '画面の見た目',
+        items: [
+          'パソコンの画面の文字を、見分けやすい BIZ UDPゴシックに替えました。文字の読み込みを待たなくなり、月間予定の表を開く・横に流すのが速くなります。',
+          '号機・時間の数字は、桁がそろう書体にしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23l',
     date: '2026-12-23',
     sections: [

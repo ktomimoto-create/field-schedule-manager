@@ -2557,7 +2557,7 @@ export const GridView: React.FC<GridViewProps> = ({
                     </td>
                     <td 
                       id={`grid-cell-${rowIndex}-4`}
-                      className={getCellClassName(rowIndex, 4, '')}
+                      className={getCellClassName(rowIndex, 4, 'num-cell')}
                       onMouseDown={(e) => handleCellMouseDown(e, rowIndex, 4)}
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 4)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 4)) e.stopPropagation(); }}

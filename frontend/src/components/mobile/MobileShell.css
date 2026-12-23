@@ -20,7 +20,7 @@
   inset: 0;
   background: var(--m-bg);
   color: var(--m-label);
-  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
+  font-family: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
   line-height: 1.5;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
@@ -32,7 +32,7 @@
   color: inherit;
 }
 .m-shell .num {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1072,7 +1072,7 @@ body.is-m-shell .cd-panel {
   border-radius: 34px;
   padding: 22px 18px 16px;
   color: #fff;
-  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
+  font-family: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
   line-height: 1.5;
   background: linear-gradient(180deg, rgba(70, 70, 78, 0.78), rgba(48, 48, 54, 0.88));
   -webkit-backdrop-filter: blur(30px) saturate(180%);
@@ -1179,7 +1179,7 @@ body.is-m-shell .schedule-sidebar-content {
   backdrop-filter: blur(30px) saturate(180%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 -10px 40px rgba(0, 0, 0, 0.5);
   animation: m-sheet-in 0.45s cubic-bezier(0.2, 0.95, 0.25, 1.05);
-  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
+  font-family: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
 }
 body.is-m-shell .schedule-sidebar-content::before {
   display: none;
