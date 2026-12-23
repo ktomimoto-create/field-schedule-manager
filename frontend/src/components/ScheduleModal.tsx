@@ -727,7 +727,6 @@ ${description || ''}
             <div 
               className={`status-toggle-btn cancelled ${status === 'cancelled' ? 'active' : ''}`}
               onClick={() => !(isEffectiveLocked || readOnly) && setStatus('cancelled')}
-              style={{ color: status === 'cancelled' ? 'var(--danger)' : 'var(--text-secondary)', backgroundColor: status === 'cancelled' ? 'rgba(239, 68, 68, 0.15)' : 'transparent', border: status === 'cancelled' ? '1px solid rgba(239, 68, 68, 0.3)' : 'none' }}
             >
               キャンセル
             </div>

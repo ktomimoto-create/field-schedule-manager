@@ -1079,15 +1079,20 @@ main {
   margin-bottom: 1rem;
 }
 
+/* 枠線は選んでいないときも透明で付けておき、押したときに変えるのは色だけにする。
+   選んだものにだけ枠を付けると、枠の太さが動いて切替の高さが 4px 膨らみ、下の欄まで沈んで見える
+   （2026-12-23 上田さん「フリーとか仮予定を押したときに沈むのが気持ち悪い」） */
 .status-toggle-btn {
   flex: 1;
+  min-width: 0;
   text-align: center;
   padding: 0.5rem;
+  border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 600;
-  transition: var(--transition-fast);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .status-toggle-btn.free {
@@ -1097,7 +1102,7 @@ main {
 .status-toggle-btn.free.active {
   background: rgba(99, 102, 241, 0.15);
   color: var(--primary);
-  border: 1px solid rgba(99, 102, 241, 0.3);
+  border-color: rgba(99, 102, 241, 0.3);
 }
 
 .status-toggle-btn.draft {
@@ -1107,7 +1112,7 @@ main {
 .status-toggle-btn.draft.active {
   background: rgba(245, 158, 11, 0.15);
   color: var(--warning);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-color: rgba(245, 158, 11, 0.3);
 }
 
 .status-toggle-btn.confirmed {
@@ -1117,7 +1122,17 @@ main {
 .status-toggle-btn.confirmed.active {
   background: rgba(16, 185, 129, 0.15);
   color: var(--success);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.status-toggle-btn.cancelled {
+  color: var(--text-secondary);
+}
+
+.status-toggle-btn.cancelled.active {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--danger);
+  border-color: rgba(239, 68, 68, 0.3);
 }
 
 /* ============================================================
