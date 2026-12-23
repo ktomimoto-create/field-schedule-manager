@@ -24,6 +24,8 @@ export function demoAcDay(date: string): AcDayInput & { sync: AcSyncStatus[]; ch
       { rsv_no: 'r3', facility: 'アクア4228タワーパーキング', starts_at: at(date, '13:00'), ends_at: at(date, '18:30'), purpose: '阿部', status: '先着確定' },
       { rsv_no: 'r4', facility: 'N-BOX655タワーパーキング', starts_at: at(date, '08:00'), ends_at: at(date, '18:00'), purpose: '丸山', status: '先着確定' },
       { rsv_no: 'r5', facility: 'アルト6416タワーパーキング', starts_at: at(date, '09:00'), ends_at: at(date, '18:00'), purpose: '伊藤', status: '先着確定' },
+      { rsv_no: 'r6', facility: 'ハイエース300タワーパーキング', starts_at: at(date, '08:30'), ends_at: at(date, '12:00'), purpose: '応援の方', status: '先着確定' },
+      { rsv_no: 'r7', facility: 'ハイエース300タワーパーキング', starts_at: at(date, '13:00'), ends_at: at(date, '17:00'), purpose: '応援の方', status: '先着確定' },
     ],
     leaves: [
       { id: 'l1', work_date: date, raw_name: '高田', driver_id: null, kind: 'full', source: 'schedule', evidence: '休暇：本間/亀山/高田/池宮', active: true },
