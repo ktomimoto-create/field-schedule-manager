@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatLastLogin, isOnlineNow, lastLoginMap, onlineEmailSet } from './lastLogin'
+import { formatLastLogin, lastLoginMap } from './lastLogin'
 
 // 基準: 2026-12-18 16:20 JST
 const NOW = new Date('2026-12-18T07:20:00Z')
@@ -40,15 +40,5 @@ describe('lastLoginMap', () => {
     ])
     expect(m.get('t_nouyama@fts.co.jp')).toBe('2026-12-22T01:40:00Z')
     expect(m.get('never@fts.co.jp')).toBeNull()
-  })
-})
-
-describe('onlineEmailSet / isOnlineNow', () => {
-  it('いま開いている人をメールで引ける（同じ人の複数のタブは 1 つ）', () => {
-    const s = onlineEmailSet([{ email: 'T_Nouyama@fts.co.jp ' }, { email: 't_nouyama@fts.co.jp' }, { email: null }])
-    expect(s.size).toBe(1)
-    expect(isOnlineNow(s, 't_nouyama@fts.co.jp')).toBe(true)
-    expect(isOnlineNow(s, 'k_ueda@fts.co.jp')).toBe(false)
-    expect(isOnlineNow(undefined, 't_nouyama@fts.co.jp')).toBe(false)
   })
 })

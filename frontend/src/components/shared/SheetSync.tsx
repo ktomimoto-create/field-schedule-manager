@@ -23,7 +23,8 @@ export function SheetRemnantRow({ item, fields, cellClassName = '', leading }: {
         // 省略されたセルも、マウスを合わせれば全文を読めるようにする（吹き出しは TooltipLayer が title から出す）
         return (
           <td key={f} className={`sheet-remnant-cell ${f === 'notes' ? 'is-note' : ''} ${cellClassName}`} title={text || undefined}>
-            {text}
+            {/* 行の高さを変えない範囲で折り返す（ほかの行の備考・作業内容と同じ 3 行まで） */}
+            <div className="cell-clamp-3 is-tight">{text}</div>
           </td>
         )
       })}

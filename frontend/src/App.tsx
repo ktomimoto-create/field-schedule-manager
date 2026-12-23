@@ -49,11 +49,13 @@ import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
 import { OnlinePeople } from './components/shared/OnlinePeople';
-import { groupOnline, type OnlinePresence } from './utils/onlinePeople';
+import { groupOnline } from './utils/onlinePeople';
+import { presenceByEmail } from './utils/presenceState';
+import { usePresenceState } from './hooks/usePresenceState';
+import { useOnlinePresence } from './hooks/useOnlinePresence';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
-import { onlineEmailSet } from './utils/lastLogin';
 import './styles/timeline.css';
 import './styles/icon-text-align.css';
 
@@ -1182,32 +1184,15 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // いま Waypoint を開いている人（東・西に分けて顔を出す。2026-12-21 上田さん）。
   // 編集ロック（schedules-presence）とは別のチャンネルで、開いている間ずっと自分を送る。お試しモードでも本物の人なので同じチャンネル
-  const [onlinePresences, setOnlinePresences] = useState<OnlinePresence[]>([]);
-  const myOnlineName = user ? (staff.find(s => s.email && s.email.toLowerCase() === (user.email || '').toLowerCase())?.name || user.user_metadata?.full_name || user.email || '') : '';
-  useEffect(() => {
-    if (!user?.email) return;
-    const channel = supabase.channel('waypoint-online', { config: { presence: { key: tabSessionIdRef.current } } });
-    channel
-      .on('presence', { event: 'sync' }, () => {
-        const list: OnlinePresence[] = [];
-        Object.values(channel.presenceState<OnlinePresence>()).forEach((ps) => {
-          ps.forEach((p) => list.push({ email: p.email, name: p.name }));
-        });
-        setOnlinePresences(list);
-      })
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          channel.track({ email: user.email, name: myOnlineName, at: Date.now() })
-            .catch((err: unknown) => console.warn('Online presence track error:', err));
-        }
-      });
-    return () => { channel.unsubscribe(); };
-  }, [user?.email, myOnlineName]);
+  // 15 分操作が無ければ退席中、30 分でオフライン（2026-12-23 上田さん）。名簿にいる人の名前は見る側が名簿から出す
+  const myPresence = usePresenceState(!!user?.email);
+  const [onlineTabKey] = useState(() => `tab-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`);
+  const onlinePresences = useOnlinePresence(user?.email, user?.user_metadata?.full_name || user?.email || '', onlineTabKey, myPresence);
   // 開いている間、最後に開いていた時刻を記録する（マスタ管理の最終ログイン。デモのログインは記録しない）
   useLastSeenHeartbeat(!!user && !String(user.id).startsWith('demo-'));
-  const onlineEmails = useMemo(() => onlineEmailSet(user?.email ? onlinePresences : []), [onlinePresences, user?.email]);
+  const presenceMap = useMemo(() => (user?.email && onlinePresences ? presenceByEmail(onlinePresences) : null), [onlinePresences, user?.email]);
   // ログアウトしたあとは前の一覧を出さない
-  const onlineGroups = useMemo(() => groupOnline(user?.email ? onlinePresences : [], staff, user?.email), [onlinePresences, staff, user?.email]);
+  const onlineGroups = useMemo(() => groupOnline((user?.email && onlinePresences) || [], staff, user?.email), [onlinePresences, staff, user?.email]);
 
   // モーダル開閉に合わせて編集ロックをブロードキャスト / 解除
   useEffect(() => {
@@ -2631,7 +2616,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     workTypes={workTypes}
                     onRefresh={() => fetchData(false)}
                     onClearSchedules={handleClearAllSchedules}
-                    onlineEmails={onlineEmails}
+                    presence={presenceMap}
                   />
                 )}
                 {canViewAll && activeTab === 'analytics' && (

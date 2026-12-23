@@ -5,6 +5,8 @@ import type { Staff } from '../../types';
 import { BRANCH_NAMES, branchFromDepartment, resolveStaffBranch } from '../../types';
 import type { ProfileCard } from '../../utils/staffBranch';
 import type { PersonDayCount } from '../../utils/personDay';
+import { PRESENCE_LABEL, type PresenceState } from '../../utils/presenceState';
+import { PresenceDot } from './PresenceDot';
 import './PersonHover.css';
 
 // 人の名前（表の対応者・同行者、公休、全体事項）にカーソルを乗せたときに出す、その人の情報カード。
@@ -26,6 +28,8 @@ interface Props {
   getCount?: () => PersonDayCount;
   /** 件数の日付（例: 12/18） */
   dateLabel?: string;
+  /** オンラインの状態（オンラインの人の一覧で出す。detail は「最後の操作 今日 09:15」） */
+  presence?: { state: PresenceState; detail?: string };
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
@@ -33,7 +37,7 @@ interface Props {
 
 interface Pos { left: number; top: number; place: 'below' | 'above' }
 
-export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, dateLabel, children, className, style }) => {
+export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, dateLabel, presence, children, className, style }) => {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const openTimer = useRef<number | null>(null);
@@ -135,6 +139,12 @@ export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, 
               <span className="person-card-name">{title}</span>
               {branch && (
                 <span className="person-card-branch"><MapPin size={12} />{branch}</span>
+              )}
+              {presence && (
+                <span className="person-card-branch">
+                  <PresenceDot state={presence.state} />
+                  {PRESENCE_LABEL[presence.state]}{presence.detail ? `（${presence.detail}）` : ''}
+                </span>
               )}
             </div>
           </div>

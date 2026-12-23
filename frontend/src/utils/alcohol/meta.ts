@@ -1,5 +1,5 @@
 // アルコールチェック画面の語と色（FE動態 fe-dotai の src/lib/alcohol/meta.ts を移したもの。語・基準は同じ）。
-import type { AcCategory, AcFlag, AcSyncSource } from './types';
+import type { AcCategory, AcChangeKind, AcFlag, AcSource, AcSyncSource } from './types';
 
 export type AcTone = 'accent' | 'info' | 'neutral' | 'danger' | 'warning';
 
@@ -9,6 +9,22 @@ export const AC_CATEGORY_META: Record<AcCategory, { label: string; tone: AcTone 
   // 休暇は「車なし」（灰色）と見分けられる色にする
   leave: { label: '休暇', tone: 'info' },
   novehicle: { label: '車なし', tone: 'neutral' },
+};
+
+export const AC_CATEGORY_ORDER: AcCategory[] = ['target', 'half', 'leave', 'novehicle'];
+
+export const AC_SOURCE_LABEL: Record<AcSource, string> = {
+  schedule: '行動予定表',
+  vehicle: '車両管理表（基本利用者）',
+  purpose: 'Fun-navi（利用目的）',
+  mail: 'メール',
+};
+
+export const AC_CHANGE_META: Record<AcChangeKind, { label: string; tone: AcTone }> = {
+  reassigned: { label: '付け替え', tone: 'warning' },
+  added: { label: '追加', tone: 'info' },
+  removed: { label: '削除', tone: 'neutral' },
+  status: { label: '状態の変更', tone: 'neutral' },
 };
 
 export const AC_FLAG_META: Record<AcFlag, { label: string; tone: AcTone }> = {

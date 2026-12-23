@@ -1,0 +1,72 @@
+/* アルコールチェックの直しの画面（枠・ボタンは shared/ConfirmDialog.css の cd-*） */
+.alc-dialog {
+  width: min(460px, 100%);
+}
+.alc-dialog.is-wide {
+  width: min(720px, 100%);
+}
+.alc-dialog .cd-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.alc-dialog-target {
+  color: var(--text-primary);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.alc-dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+}
+.alc-dialog-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.alc-dialog-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--danger);
+}
+.alc-dialog-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.alc-dialog .cd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.alc-dialog .cd-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.alc-changes {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.alc-change {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-glass);
+}
+.alc-change-text {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}

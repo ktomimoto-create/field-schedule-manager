@@ -13,7 +13,11 @@
 //   { date } → 指定の日（cur）と前の日（prev）を、FE動態の repo.ts の fetchAcDay と同じ材料・同じ範囲で 1 日ずつ。
 //     （FE動態の画面も前の日をもう 1 回 fetchAcDay して「前日に測っていない人」を出す。判定は画面で行う＝FE動態の judgeDay を移したもの）
 //   { month: 'YYYY-MM' } → その月全体の材料を、FE動態の fetchAcMonth と同じ範囲で（月・年の表。2026-12-22 第 2 段）
-// 読むだけ。書き込み（区分の修正・名前の紐付けなど）はしない。
+// 書き込むもの（2026-12-23 第 3 段）:
+//   { edit: { action, … } } → 区分の修正・取り消し、名前の紐付け、予約の紐付け、名簿の変更の確認。
+//     上の 1・2 を通った人だけ。共有 Supabase の関数 fsm_ac_edit（sql/shared/fsm_ac_edit.sql）を service_role で呼ぶ。
+//     直した人は、確かめたログインのメールと Waypoint の staff の氏名（画面から送られた名前は使わない）。
+//   未測定メールの承認・送信はしない（FE動態で行う）。
 //
 // 置き方: verify_jwt は false（Waypoint のトークンは共有 Supabase では検証できないため、上の 1・2 で確かめる）。
 
@@ -165,16 +169,68 @@ const fetchMonth = async (db: Db, month: string) => {
   return { date: first, drivers, checks, reservations, leaves, duties, vehicles, nameLinks, overrides, rsvLinks, outages };
 };
 
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max;
+
+/** 画面から来た直しの中身を確かめ、fsm_ac_edit に渡す形にする。おかしければ null */
+const parseEdit = (raw: unknown): { action: string; args: Record<string, unknown> } | null => {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const e = raw as Record<string, unknown>;
+  switch (e.action) {
+    case 'set_override':
+      if (!isDate(e.date) || !isText(e.driver_id, 100) || !isText(e.reason, 500)) return null;
+      if (!['target', 'half', 'leave', 'novehicle'].includes(e.category as string)) return null;
+      return { action: e.action, args: { date: e.date, driver_id: e.driver_id, category: e.category, reason: e.reason } };
+    case 'clear_override':
+      if (!isDate(e.date) || !isText(e.driver_id, 100)) return null;
+      return { action: e.action, args: { date: e.date, driver_id: e.driver_id } };
+    case 'link_name':
+      if (!['schedule', 'vehicle', 'purpose', 'mail'].includes(e.source as string) || !isText(e.raw_name, 200) || !isText(e.driver_id, 100)) return null;
+      return { action: e.action, args: { source: e.source, raw_name: e.raw_name, driver_id: e.driver_id } };
+    case 'link_reservations':
+      if (!Array.isArray(e.rsv_nos) || e.rsv_nos.length === 0 || e.rsv_nos.length > 200 || !e.rsv_nos.every(n => isText(n, 100)) || !isText(e.driver_id, 100)) return null;
+      return { action: e.action, args: { rsv_nos: e.rsv_nos, driver_id: e.driver_id } };
+    case 'ack_changes':
+      if (!Array.isArray(e.ids) || e.ids.length === 0 || e.ids.length > 200 || !e.ids.every(n => Number.isSafeInteger(n))) return null;
+      return { action: e.action, args: { ids: e.ids } };
+    default:
+      return null;
+  }
+};
+
+/** 直した人の氏名（Waypoint の staff）。無ければ空（fsm_ac_edit がメールを残す） */
+const waypointName = async (token: string, apikey: string, email: string): Promise<string> => {
+  const res = await fetch(`${WAYPOINT_URL}/rest/v1/staff?select=name,email&email=ilike.${encodeURIComponent(email)}`, { headers: { apikey, Authorization: `Bearer ${token}` } });
+  if (!res.ok) return '';
+  const rows = (await res.json()) as { name?: string | null; email?: string | null }[];
+  return rows.find(r => (r.email || '').toLowerCase().trim() === email)?.name?.trim() ?? '';
+};
+
 Deno.serve(async req => {
   const origin = req.headers.get('origin');
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(origin) });
   if (req.method !== 'POST') return json({ error: 'POST だけ受け付けます' }, 405, origin);
 
+  let editing = false;
   try {
-    const check = await checkWaypointUser(req.headers.get('x-waypoint-token') ?? '', req.headers.get('x-waypoint-apikey') ?? '');
+    const token = req.headers.get('x-waypoint-token') ?? '';
+    const apikey = req.headers.get('x-waypoint-apikey') ?? '';
+    const check = await checkWaypointUser(token, apikey);
     if (!check.ok) return json({ error: check.error }, check.status, origin);
 
-    const body = (await req.json().catch(() => ({}))) as { date?: unknown; month?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { date?: unknown; month?: unknown; edit?: unknown };
+    if (body.edit !== undefined) {
+      editing = true;
+      const edit = parseEdit(body.edit);
+      if (!edit) return json({ error: '直す内容が正しくありません' }, 400, origin);
+      const edb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+      const { error } = await edb.rpc('fsm_ac_edit', { p_action: edit.action, p_args: edit.args, p_email: check.email, p_name: await waypointName(token, apikey, check.email) });
+      if (error) {
+        // 22023 は fsm_ac_edit が付けた、そのまま見せてよい理由
+        if (error.code === '22023') return json({ error: error.message }, 400, origin);
+        throw new Error(`fsm_ac_edit: ${error.message}`);
+      }
+      return json({ ok: true }, 200, origin);
+    }
     if (body.month !== undefined) {
       if (!isMonth(body.month)) return json({ error: '月（YYYY-MM）を指定してください' }, 400, origin);
       const mdb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -189,6 +245,6 @@ Deno.serve(async req => {
     return json({ shared, cur, prev: prevDay }, 200, origin);
   } catch (e) {
     console.error('[fsm-alcohol-day]', e);
-    return json({ error: '読み込めませんでした' }, 500, origin);
+    return json({ error: editing ? '保存できませんでした' : '読み込めませんでした' }, 500, origin);
   }
 });

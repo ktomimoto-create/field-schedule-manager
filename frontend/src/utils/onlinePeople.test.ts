@@ -25,4 +25,16 @@ describe('groupOnline（オンラインの人を東西に分ける）', () => {
     expect(g.east.map(p => p.name)).toEqual(['ゲスト'])
     expect(g.west).toEqual([])
   })
+
+  it('退席中の人は残し、オフライン（長く操作なし）の人は出さない。別の端末で動いていればオンライン', () => {
+    const g = groupOnline([
+      { email: 'k_ueda@example.com', state: 'offline', activeAt: 1 },
+      { email: 'kurokawa@example.com', state: 'offline', activeAt: 1 },
+      { email: 'kurokawa@example.com', state: 'away', activeAt: 5 },
+      { email: 'guest@example.com', name: 'ゲスト', state: 'away', activeAt: 5 },
+      { email: 'guest@example.com', name: 'ゲスト', state: 'online', activeAt: 9 },
+    ], staff)
+    expect(g.east.map(p => [p.name, p.state])).toEqual([['ゲスト', 'online']])
+    expect(g.west.map(p => [p.shortName, p.state, p.activeAt])).toEqual([['黒川', 'away', 5]])
+  })
 })

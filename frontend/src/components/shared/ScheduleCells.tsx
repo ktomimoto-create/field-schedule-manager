@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import type { Staff } from '../../types';
 import { getFullName, getShortName } from '../../types';
 import { boxText } from '../../utils/addedSchedule';
+import { companyLabel, textEm } from '../../utils/halfKana';
 import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
 import { placeToneTitle, prefShortLabel } from '../../utils/placeTone';
 import { workTypeKey } from '../../utils/scheduleDisplay';
@@ -52,16 +53,18 @@ export const PrefChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
  * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）。
  * full を付けると姓名で出す（行動予定表の対応者。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」）。
  * 姓名は 11px より小さくせず、入らなければ姓と名で 2 行にする（.name-badge-text の word-break: keep-all）
+ * 名簿に無い長い名前（委託の会社名）のカタカナは半角で出す（companyLabel。2026-12-23 上田さん「委託に行を広く使わせたくない」）
  */
 export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean }> = ({ name, member, fitReservePx, full }) => {
   const shortName = getShortName(name);
-  const label = full ? getFullName(name) : shortName;
-  const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${[...label].length}))`;
+  const fullLabel = full ? getFullName(name) : shortName;
+  const label = member ? fullLabel : companyLabel(fullLabel);
+  const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${textEm(label)}))`;
   const style = fitReservePx === undefined
     ? undefined
     : { fontSize: full ? `max(11px, ${fit})` : fit };
   return (
-    <span className={`name-badge${full ? ' is-full' : ''}`} style={style}>
+    <span className={`name-badge${full ? ' is-full' : ''}`} style={style} title={label !== fullLabel ? fullLabel : undefined}>
       {member?.avatar_url ? (
         <img className="name-badge-face" src={member.avatar_url} alt="" />
       ) : (
@@ -102,6 +105,11 @@ export const FcPropertyName: React.FC<{ propertyName: string | null | undefined;
   );
 };
 
+/** 区分（FTS・委託・未定）の札 */
+export const DivisionChip: React.FC<{ division: string }> = ({ division: d }) => (
+  <span className={`grid-chip division-chip${d === '委託' ? ' is-consign' : d === '未定' ? ' is-undecided' : ''}`} title={`区分: ${d}`}>{d}</span>
+);
+
 /**
  * 「人ごとにまとめる」表示の、左端の人の枠の見出し（顔写真と名前・区分のバッジ・その人の予定の追加）。
  * 行動予定表（GridView）と月間予定表（CalendarView）で同じ見た目。
@@ -138,19 +146,22 @@ export const PersonBlockHead: React.FC<{
         )
       ) : kind === 'name' ? (
         // 名簿に無い人（委託の会社名・「トーヨー」など）も、頭文字の丸を付けて名簿の人と同じ形の札にする
-        // （2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」）
+        // （2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」）。
+        // 長い会社名のカタカナは半角にし、それでも枠に入らなければ 10px まで小さくして 1 段に収める（2026-12-23 上田さん「委託に行を広く使わせたくない」）
         wrap(
-          <span className="person-block-name">
+          <span
+            className="person-block-name"
+            title={companyLabel(shown) !== shown ? shown : undefined}
+            style={{ fontSize: `max(10px, min(13px, calc((100cqw - 27px) / ${textEm(companyLabel(shown))})))` }}
+          >
             <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
-            <span className="person-block-name-text">{shown}</span>
+            <span className="person-block-name-text">{companyLabel(shown)}</span>
           </span>
         )
       ) : (
         <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
       )}
-      {divisions.map(d => (
-        <span key={d} className={`grid-chip division-chip${d === '委託' ? ' is-consign' : d === '未定' ? ' is-undecided' : ''}`} title={`区分: ${d}`}>{d}</span>
-      ))}
+      {divisions.map(d => <DivisionChip key={d} division={d} />)}
       {onAdd && (
         <button
           type="button"
