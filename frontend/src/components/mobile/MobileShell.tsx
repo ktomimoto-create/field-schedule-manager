@@ -161,7 +161,7 @@ function RunRow({ s, onOpen }: { s: Schedule; onOpen?: () => void }) {
       role={onOpen ? 'button' : undefined}
       tabIndex={onOpen ? 0 : undefined}
     >
-      <span className="m-run-time num">{time && time !== '指定なし' ? time : '—'}</span>
+      <span className={`m-run-time${/\d/.test(time || '') ? ' num' : ''}`}>{time && time !== '指定なし' ? time : '—'}</span>
       <span className="m-run-main">
         <span className="m-run-prop">
           {s.property_name || '（物件名なし）'}
@@ -540,7 +540,7 @@ export function MobileShell(props: Props) {
             </div>
             <div className="m-group">
               <div className="m-cell m-kv"><span className="k">対応者</span><span className="v">{who ? getShortName(who.name) : s.staff_name || '—'}{s.co_worker ? `（同行：${s.co_worker}）` : ''}</span></div>
-              <div className="m-cell m-kv"><span className="k">時間</span><span className="v num">{(s.target_time || '').trim() || '指定なし'}</span></div>
+              <div className="m-cell m-kv"><span className="k">時間</span><span className={`v${/\d/.test(s.target_time || '') ? ' num' : ''}`}>{(s.target_time || '').trim() || '指定なし'}</span></div>
               {s.unit_number && <div className="m-cell m-kv"><span className="k">号機</span><span className="v num">{s.unit_number}</span></div>}
               {s.description && <div className="m-cell m-kv"><span className="k">作業内容</span><span className="v">{s.description}</span></div>}
               {s.notes && <div className="m-cell m-kv"><span className="k">備考</span><span className="v">{s.notes}</span></div>}
