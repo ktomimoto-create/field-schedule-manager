@@ -1,8 +1,8 @@
 /* 行動予定・月間予定（2026-10 刷新）の共通トークンと部品。
    色の対応（種別・進み具合・混み具合）はここで一元管理し、カード・ガント・月間・ヒートマップで同じ色を使う。 */
 :root {
-  --tl-font: "BIZ UDPGothic", "BIZ UDPゴシック", sans-serif;
-  --tl-font-num: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  --tl-font: "BIZ UDPゴシック", "BIZ UDPGothic", sans-serif;
+  --tl-font-num: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
 
   --wt-teiki: #2563eb;
   --wt-shogai: #dc2626;

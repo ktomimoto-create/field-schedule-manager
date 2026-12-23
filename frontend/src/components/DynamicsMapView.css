@@ -290,7 +290,7 @@
   height: 100%;
   transform: rotate(45deg); /* 番号はまっすぐに戻す */
   color: #fff;
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -656,7 +656,7 @@
   white-space: nowrap;
 }
 .dm-left b {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-size: 0.9rem;
   font-weight: 700;
   color: var(--text-primary);
@@ -1071,7 +1071,7 @@
   overflow-wrap: anywhere;
 }
 .dm-place-fe-dist {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

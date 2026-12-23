@@ -17,7 +17,7 @@
   flex-shrink: 0;
 }
 .alc-num {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 .alc-center {
@@ -85,7 +85,7 @@
   cursor: default;
 }
 .alc-date {
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -348,7 +348,7 @@ button.alc-chip:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-family: "BIZ UDGothic", "BIZ UDゴシック", sans-serif;
+  font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
