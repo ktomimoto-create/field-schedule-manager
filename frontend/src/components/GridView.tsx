@@ -35,7 +35,7 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
-import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
+import { BoxChip, DivisionChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
@@ -1169,6 +1169,9 @@ export const GridView: React.FC<GridViewProps> = ({
     const basePos = planCtx.branchPos?.(blockBranch === 'osaka' ? 'osaka' : 'honsha') ?? null;
     // 区分（FTS・委託）。区分の列は隠し、人の名前の右に出す（2026-12-21 上田さん「まとめて表示の時って、区分も要らなくない？（人の右に出しておけば？）」）
     const divisions = [...new Set(viewSchedules.slice(b.start, b.start + b.size).map(s => (s.division || '').trim()).filter(Boolean))];
+    // 委託の枠は 2 段（名前／区分・バー・残り）に詰めて、行を高くしない。1 件だけなら、同じ行のエリアの列と同じになるエリアの札も出さない
+    // （2026-12-23 上田さん「委託に行を広く使わせたくないなあ」）
+    const isCompact = (b.kind === 'staff' || b.kind === 'name') && divisions.length === 1 && divisions[0] === '委託' && b.total > 0;
     if (b.kind !== 'cancel') {
       for (const s of viewSchedules.slice(b.start, b.start + b.size)) {
         if (s.status === 'cancelled' || (s.result || '').trim() === 'キャンセル') continue;
@@ -1196,13 +1199,13 @@ export const GridView: React.FC<GridViewProps> = ({
     const noticeKey = blockKeyOf(b);
     const notices: PersonNotice[] = noticeKey && personNoticeBlock.get(noticeKey) === b.start ? personNotices.get(noticeKey) ?? [] : [];
     return (
-      <td rowSpan={b.size} className={`person-block-cell is-${b.kind}`}>
+      <td rowSpan={b.size} className={`person-block-cell is-${b.kind}${isCompact ? ' is-compact' : ''}`}>
         <div className="person-block-inner">
           <PersonBlockHead
             member={member}
             name={name}
             kind={b.kind}
-            divisions={divisions}
+            divisions={isCompact ? [] : divisions}
             // 名前は姓名で出す（2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」→「全員姓名で出す」）。頭文字の丸は名字の 1 文字目
             full
             onAdd={canAdd ? () => addForStaff(name) : undefined}
@@ -1210,6 +1213,7 @@ export const GridView: React.FC<GridViewProps> = ({
           />
           {b.kind !== 'cancel' && b.total > 0 && (
             <div className="person-block-progress">
+              {isCompact && <DivisionChip division="委託" />}
               <SegmentProgressBar segments={segments} done={b.done} />
               <span className={`person-block-left${left === 0 ? ' is-done' : ''}`} title={`${b.total} 件中 ${b.done} 件が終わった（完了・NG）`}>
                 {left === 0 ? '終了' : <>残り<b className="person-block-num">{left}</b></>}
@@ -1222,7 +1226,7 @@ export const GridView: React.FC<GridViewProps> = ({
               {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
             </div>
           )}
-          {placeItems.size > 0 && (
+          {placeItems.size > 0 && !(isCompact && b.size === 1) && (
             <div className="person-block-places" aria-label="回るエリア">
               {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
             </div>
