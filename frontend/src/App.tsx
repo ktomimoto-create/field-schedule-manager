@@ -57,6 +57,7 @@ import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
 import './styles/timeline.css';
+import './styles/icon-text-align.css';
 
 
 

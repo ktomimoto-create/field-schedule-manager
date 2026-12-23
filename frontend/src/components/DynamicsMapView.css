@@ -601,6 +601,12 @@
 .dm-board .board-column-header > .staff-avatar {
   flex-shrink: 0;
 }
+/* 見出しの字は行の高さを整数にする。16.13px のような小数だと、行の位置によって字だけ 1px 上下に動き、
+   隣のアイコンと上下の真ん中がずれる（2026-12-23 上田さん「+34分が横のアイコンと水平中央横並びではない」） */
+.dm-board .board-staff-name { line-height: 24px; }
+.dm-board .dm-left,
+.dm-board .dm-pos,
+.dm-board .dm-delay { line-height: 16px; }
 /* 名前の幅をそろえて、バーの始まりを全員で同じ位置にする */
 .dm-board .board-column-header {
   gap: 8px;
@@ -646,7 +652,6 @@
   gap: 2px;
   min-width: 4.2em;
   font-size: 0.72rem;
-  line-height: 1.4;
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -681,7 +686,7 @@
   padding: 0 5px;
   gap: 3px;
   font-size: 1em;
-  line-height: 1;
+  line-height: 12px;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -718,7 +723,6 @@
   gap: 2px;
   overflow: hidden;
   font-size: 0.72rem;
-  line-height: 1.4;
   white-space: nowrap;
 }
 .dm-pos-ago {
@@ -736,7 +740,6 @@
   overflow: hidden;
   font-size: 0.72rem;
   font-weight: 700;
-  line-height: 1.4;
   text-align: right;
   white-space: nowrap;
 }
@@ -1328,9 +1331,10 @@
   color: #78350f;
   font-size: 11px;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 16px;
 }
-.dm-notice-icon { flex: none; margin-top: 3px; color: #d97706; }
+/* 12px のアイコンを 1 行目（16px）の真ん中に */
+.dm-notice-icon { flex: none; margin-top: 2px; color: #d97706; }
 .dm-notice-text { min-width: 0; overflow-wrap: anywhere; }
 .dark-theme .dm-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
 .dark-theme .dm-notice-icon { color: #fbbf24; }

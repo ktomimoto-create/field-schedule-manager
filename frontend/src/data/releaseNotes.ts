@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23i',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '画面の見た目',
+        items: [
+          '動態マップの人の行で、遅れの「+34分」などの文字が横のアイコンより上にずれていたのを直しました。',
+          '印刷プレビュー・予定を追加・月間予定表の見出しなど、ほかの画面でもアイコンと文字の上下の位置をそろえました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23h',
     date: '2026-12-23',
     sections: [

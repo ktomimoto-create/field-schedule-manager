@@ -1,0 +1,33 @@
+/* アイコンと隣の字を、上下の真ん中でそろえるための微調整（2026-12-23 上田さん「これって都度言わないとダメ？」）。
+   align-items:center でそろえても、今の書体（Outfit・Noto Sans JP）は字が行の箱の真ん中より少し上に描かれるので、
+   アイコンより 1px 以上ずれて見える部品がある。画面の画素で測って、いつも 1px 前後ずれている部品だけを 1px 動かす。
+   - 動かす量は整数にする。0.5px は、行の位置によって効いたり効かなかったりする
+   - 行の高さ（line-height）も整数にする。小数だと、行の位置によって字だけ 1px 上下に動く
+   - 足したら・変えたら frontend で npm run check:align を動かし、ずれが無いことを確かめる */
+
+/* 字が上に出る部品: 字を 1px 下げる */
+.btn-sandbox-toggle > span,
+.month-head-title,
+.m-notice > span,
+.m-date-row .m-date-mid .num { position: relative; top: 1px; }
+.btn-sandbox-toggle { line-height: 16px; }
+
+/* 字がそのまま入っている・行が長い部品: 横のアイコンを 1px 上げる */
+.date-nav-controls .btn-primary > svg,
+.grid-table-wrapper .property-cell-wrapper .cell-edit-modal-btn > svg { position: relative; top: -1px; }
+
+/* 月間予定の「追加」は、物件名に合わせて上げていた分（index.css の margin-bottom）が、物件名の折り返しで余計になった */
+.day-calendar-table .property-cell-wrapper > .added-badge { margin-bottom: 0; }
+
+/* 字が下に出る部品 */
+.remaining-counter-badge .counter-total { position: relative; top: -1px; }
+.sandbox-btn-reset > svg { position: relative; top: 1px; }
+
+/* 位置によって字だけ動いていた部品: 行の高さを整数にする（枠の高さは別に決まっている） */
+.grid-actions-right .btn-action-print,
+.grid-actions-right .btn-action-excel { line-height: 20px; }
+.day-notices-label,
+.day-close-btn { line-height: 18px; }
+.month-count .month-count-title,
+.btn-result-label > .btn-result-text { line-height: 16px; }
+.dm-map-badge { line-height: 18px; }
