@@ -1,15 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { LAST_SEEN_INTERVAL_MS, useLastSeenHeartbeat } from './useLastSeenHeartbeat'
+import { LAST_ACTIVITY_KEY } from './useIdleLogout'
 
 vi.mock('../supabaseClient', () => ({ supabase: { rpc: vi.fn() } }))
+
+// ずっと操作している人（最後の操作が常に今）
+const keepActive = () => vi.spyOn(Storage.prototype, 'getItem').mockImplementation(k => (k === LAST_ACTIVITY_KEY ? String(Date.now()) : null))
 
 describe('useLastSeenHeartbeat', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    localStorage.clear()
+    keepActive()
   })
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it('開いたまま操作していない時間は記録しない', () => {
+    vi.restoreAllMocks()
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
+    const touch = vi.fn().mockResolvedValue(true)
+    renderHook(() => useLastSeenHeartbeat(true, touch))
+    vi.advanceTimersByTime(LAST_SEEN_INTERVAL_MS) // 開いた直後の操作の分
+    expect(touch).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(LAST_SEEN_INTERVAL_MS * 5)
+    expect(touch).toHaveBeenCalledTimes(2)
   })
 
   it('開いたときと 5 分おきに記録する', () => {

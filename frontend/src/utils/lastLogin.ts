@@ -56,16 +56,3 @@ export function lastLoginTitle(iso: string | null | undefined): string {
   const p = jstParts(at);
   return `最後に Waypoint を開いていた時刻 ${p.y}/${p.mo}/${p.d} ${pad2(p.h)}:${pad2(p.mi)}`;
 }
-
-// いまオンライン（Waypoint を開いている）人のメール（小文字・前後の空白なし）
-export function onlineEmailSet(presences: { email?: string | null }[]): Set<string> {
-  const s = new Set<string>();
-  for (const p of presences) {
-    const e = normEmail(p.email);
-    if (e) s.add(e);
-  }
-  return s;
-}
-
-export const isOnlineNow = (online: Set<string> | undefined, email: string | null | undefined) =>
-  !!online && online.has(normEmail(email));

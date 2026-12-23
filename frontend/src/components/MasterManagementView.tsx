@@ -9,7 +9,9 @@ import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
 import { Select } from './shared/Select';
 import { compareStaffByCode } from '../utils/laneOrder';
-import { formatLastLogin, isOnlineNow, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
+import { PRESENCE_LABEL, presenceOf, type PersonPresence } from '../utils/presenceState';
+import { PresenceDot } from './shared/PresenceDot';
+import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -17,8 +19,8 @@ interface MasterManagementViewProps {
   workTypes: WorkType[];
   onRefresh: () => void;
   onClearSchedules: () => Promise<void>;
-  /** いま Waypoint を開いている人のメール（小文字）。最終ログインの列で「オンライン中」と出す */
-  onlineEmails?: Set<string>;
+  /** いま Waypoint を開いている人の状態（メールで引く）。まだ届いていないときは null */
+  presence?: Map<string, PersonPresence> | null;
 }
 
 export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
@@ -27,7 +29,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   workTypes,
   onRefresh,
   onClearSchedules,
-  onlineEmails,
+  presence,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'staff' | 'work_types' | 'audit_logs' | 'data_maintenance'>('staff');
 
@@ -64,7 +66,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   useEffect(() => {
     if (currentUserRole !== 'developer' || activeSubTab !== 'staff') return;
     let alive = true;
-    supabase.rpc('fsm_staff_last_logins').then(({ data, error }) => {
+    const load = () => supabase.rpc('fsm_staff_last_logins').then(({ data, error }) => {
       if (!alive) return;
       if (error || !Array.isArray(data)) {
         if (error) console.warn('最終ログインを読めませんでした', error.message);
@@ -73,7 +75,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
       }
       setLastLogins(lastLoginMap(data as LastLoginRow[]));
     });
-    return () => { alive = false; };
+    void load();
+    // 開いている間に閉じた人の時刻も新しくする
+    const timer = window.setInterval(() => void load(), 60 * 1000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
   }, [currentUserRole, activeSubTab]);
 
   if (currentUserRole !== 'developer') {
@@ -759,20 +767,26 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                 <thead>
                   <tr>
                     <th>氏名</th>
-                    <th style={{ width: '80px', textAlign: 'center' }}>拠点</th>
+                    <th style={{ width: '40px', textAlign: 'center' }}>拠点</th>
                     <th>メールアドレス</th>
-                    <th style={{ width: '110px' }}>社員番号</th>
-                    <th style={{ width: '140px' }}>デフォルトコース</th>
-                    <th style={{ width: '120px' }}>アクセス権限</th>
+                    <th style={{ width: '66px' }}>社員番号</th>
+                    <th style={{ width: '110px' }}>デフォルトコース</th>
+                    <th style={{ width: '96px' }}>アクセス権限</th>
                     <th
-                      style={{ width: '120px', textAlign: 'center' }}
-                      title={lastLogins ? 'Waypoint を最後に開いていた（オンラインだった）日時（日本時間・5 分おきに記録）。いま開いている人は「オンライン中」' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
+                      style={{ width: '88px', textAlign: 'center' }}
+                      title="オンライン: 開いていて 15 分以内に操作した人／退席中: 15 分以上操作なし／オフライン: 30 分以上操作なし、または画面を閉じている"
+                    >
+                      オンライン
+                    </th>
+                    <th
+                      style={{ width: '88px', textAlign: 'center' }}
+                      title={lastLogins ? 'オンラインだった最後の日時（日本時間・5 分おきに記録）。いまオンラインの人は「いま」' : '最終ログインを読む関数（sql/last_login.sql）がまだ入っていません'}
                     >
                       最終ログイン
                     </th>
-                    <th style={{ width: '100px' }}>状態</th>
-                    <th style={{ width: '110px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
-                    <th style={{ width: '150px', textAlign: 'center' }}>アクション</th>
+                    <th style={{ width: '48px' }}>状態</th>
+                    <th style={{ width: '98px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
+                    <th style={{ width: '64px', textAlign: 'center' }}>アクション</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -898,18 +912,23 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             <span className="text-muted">一般</span>
                           )}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td className="master-live-cell">
+                          {presence ? (
+                            <span className={`master-presence is-${presenceOf(presence, st.email).state}`}>
+                              <PresenceDot state={presenceOf(presence, st.email).state} />
+                              {PRESENCE_LABEL[presenceOf(presence, st.email).state]}
+                            </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                        <td className="master-live-cell">
                           {(() => {
-                            if (isOnlineNow(onlineEmails, st.email)) {
-                              return (
-                                <span className="master-online-now" title="いま Waypoint を開いています">
-                                  <span className="master-online-dot" aria-hidden="true" />
-                                  オンライン中
-                                </span>
-                              );
-                            }
-                            if (!lastLogins) return <span className="text-muted">—</span>;
-                            const at = lastLoginOf(lastLogins, st.email);
+                            const live = presence ? presenceOf(presence, st.email) : null;
+                            if (live?.state === 'online') return <span className="master-last-login">いま</span>;
+                            // 開いたまま離席している人は、本人の画面が送ってきた最後の操作の時刻
+                            if (!lastLogins && live?.activeAt == null) return <span className="text-muted">—</span>;
+                            const at = live?.activeAt != null ? new Date(live.activeAt).toISOString() : lastLoginOf(lastLogins!, st.email);
                             const label = formatLastLogin(at);
                             if (!label) return <span className="text-muted" title={lastLoginTitle(null)}>なし</span>;
                             return (

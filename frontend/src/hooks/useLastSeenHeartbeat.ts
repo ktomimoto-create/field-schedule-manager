@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { supabase } from '../supabaseClient';
+import { readLastActivity } from './useIdleLogout';
 
 /** 開いている間、この間隔で「最後に開いていた時刻」を記録する（マスタ管理の最終ログインの細かさ） */
 export const LAST_SEEN_INTERVAL_MS = 5 * 60 * 1000;
@@ -12,7 +13,7 @@ export async function touchLastSeen(): Promise<boolean> {
 
 /**
  * Waypoint を開いている間（オンラインの間）、最後に開いていた時刻をサーバーに記録する。
- * 開いたとき・5 分おき・タブに戻ってきたときに記録する。マスタ管理の「最終ログイン」はこの時刻
+ * 開いたとき・タブに戻ってきたときと、5 分おき（その間に操作があったときだけ。開いたまま離席した時間は数えない）に記録する。マスタ管理の「最終ログイン」はこの時刻
  * （2026-12-22 上田さん「最終ログインって、オンラインだった最後の時刻のことだよ」）。
  * 関数がまだ入っていない・失敗したときは、警告を 1 回だけ出して画面は止めない。
  * touch は毎回同じ関数を渡す（変わると数え直す。ふだんは省略して touchLastSeen を使う）。
@@ -32,7 +33,9 @@ export function useLastSeenHeartbeat(enabled: boolean, touch: () => Promise<bool
         .catch(() => undefined);
     };
     beat();
-    const timer = window.setInterval(beat, LAST_SEEN_INTERVAL_MS);
+    const timer = window.setInterval(() => {
+      if (Date.now() - (readLastActivity() ?? 0) <= LAST_SEEN_INTERVAL_MS) beat();
+    }, LAST_SEEN_INTERVAL_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible') beat();
     };
