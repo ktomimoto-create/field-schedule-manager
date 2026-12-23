@@ -153,14 +153,24 @@ const measure = async (png, items, scale) => {
   }).filter(Boolean);
 };
 
+// 途中で止まっても Chrome を残さない（残るとメモリを使い続ける）。長くても LIMIT 秒で終える
+const LIMIT = Number(arg('limit', '100'));
+const running = new Set();
+const stopAll = () => { for (const c of running) c.kill(); };
+process.on('exit', stopAll);
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
+setTimeout(() => { console.error(`${LIMIT} 秒で終わらなかったので止めました（--only で画面を分けてください）`); process.exit(1); }, LIMIT * 1000).unref();
+
 // 1 画面ごとに別の Chrome で見る（続けて使うと、描画が固まって返ってこないことがあった）
 const checkView = async v => {
   const dir = mkdtempSync(join(tmpdir(), 'align-'));
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--hide-scrollbars', '--ignore-gpu-blocklist', '--enable-gpu-rasterization', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), '--lang=ja', 'about:blank'], { stdio: 'ignore' });
+  running.add(chrome);
   try {
     return await measureView(v, dir);
   } finally {
     chrome.kill();
+    running.delete(chrome);
     await sleep(500);
     try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Chrome が閉じきる前なら一時フォルダが残る */ }
   }
@@ -257,7 +267,7 @@ const measureView = async (v, dir) => {
 const views = VIEWS.filter(v => !ONLY || v.name.includes(ONLY));
 const results = [];
 let next = 0;
-await Promise.all(Array.from({ length: Math.min(3, views.length) }, async () => {
+await Promise.all(Array.from({ length: Math.min(2, views.length) }, async () => {
   while (next < views.length) {
     const i = next++;
     results[i] = await checkView(views[i]).catch(e => { log(`${views[i].name} をやり直す: ${e.message}`); return checkView(views[i]).catch(e2 => ({ text: `\n■ ${views[i].name}: 測れませんでした（${e2.message}）`, ngCount: 1 })); });

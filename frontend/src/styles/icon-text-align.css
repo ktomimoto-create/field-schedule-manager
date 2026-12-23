@@ -14,7 +14,10 @@
 
 /* 字がそのまま入っている・行が長い部品: 横のアイコンを 1px 上げる */
 .date-nav-controls .btn-primary > svg,
-.property-cell-wrapper .cell-edit-modal-btn > svg { position: relative; top: -1px; }
+.grid-table-wrapper .property-cell-wrapper .cell-edit-modal-btn > svg { position: relative; top: -1px; }
+
+/* 月間予定の「追加」は、物件名に合わせて上げていた分（index.css の margin-bottom）が、物件名の折り返しで余計になった */
+.day-calendar-table .property-cell-wrapper > .added-badge { margin-bottom: 0; }
 
 /* 字が下に出る部品 */
 .remaining-counter-badge .counter-total { position: relative; top: -1px; }
@@ -25,5 +28,6 @@
 .grid-actions-right .btn-action-excel { line-height: 20px; }
 .day-notices-label,
 .day-close-btn { line-height: 18px; }
-.month-count .month-count-title { line-height: 16px; }
+.month-count .month-count-title,
+.btn-result-label > .btn-result-text { line-height: 16px; }
 .dm-map-badge { line-height: 18px; }
