@@ -93,6 +93,14 @@ test('fsm_touch_last_seen は呼んだ人の行だけを今の時刻にし、そ
   assert.ok(Date.now() - new Date(r[2].last_seen_at).getTime() < 60_000)
 })
 
+test('記録がある人は、そのあとトークンだけ更新されても（開いたまま離席）記録の時刻のまま', async () => {
+  const d = await db()
+  await d.exec(`insert into public.fsm_last_seen (user_id, last_seen_at)
+    values ('00000000-0000-0000-0000-000000000005', '2026-12-22 00:30:00+00')`)
+  await actAs(d, { role: 'authenticated', email: 'k_ueda@fts.co.jp' })
+  assert.equal(iso((await rows(d))[3].last_seen_at), '2026-12-22T00:30:00.000Z')
+})
+
 test('fsm_touch_last_seen はログインしていない・名簿に無い sub では何もしない', async () => {
   const d = await db()
   await actAs(d, { role: 'anon' })

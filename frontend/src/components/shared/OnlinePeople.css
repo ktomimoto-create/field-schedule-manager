@@ -47,9 +47,8 @@
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  padding-left: 6px;
+  gap: 4px; /* 状態の丸が隣の顔に隠れないように重ねない */
 }
-.online-faces > * { margin-left: -6px; }
 .online-face {
   position: relative;
   display: inline-flex;
@@ -69,7 +68,21 @@
   height: 100%;
   object-fit: cover;
 }
-.online-face.is-me { border-color: #16a34a; }
+.online-face-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.online-face.is-away img,
+.online-face.is-away .online-face-initial { opacity: 0.6; }
+/* 顔の右下の状態の丸。地の色で縁取りして顔から浮かせる */
+.presence-dot.online-face-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-secondary, #fff);
+}
 .online-face-initial {
   color: #fff;
   font-size: 11px;
