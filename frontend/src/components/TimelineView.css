@@ -354,9 +354,10 @@
   background: var(--bg-input);
   border: 1px solid var(--border-glass);
   color: var(--text-primary);
-  padding: 0.35rem 0.5rem;
+  padding: 5px 8px;
   border-radius: 6px;
   font-size: 0.75rem;
+  line-height: 18px;
   outline: none;
   cursor: pointer;
   width: 90px;

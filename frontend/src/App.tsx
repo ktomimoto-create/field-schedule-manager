@@ -55,6 +55,7 @@ import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
 import { onlineEmailSet } from './utils/lastLogin';
 import './styles/timeline.css';
+import './styles/icon-text-align.css';
 
 
 
