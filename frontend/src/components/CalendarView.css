@@ -358,6 +358,14 @@
   max-height: 4.05em;
 }
 
+/* 物件名・備考・移動・名残の行: 行の高さ（58px）を変えない範囲で 3 行まで折り返す（2026-12-23 上田さん「行を大きくしない程度なら折り返して」） */
+.day-calendar-table .cell-clamp-3.is-tight {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  max-height: 3.75em;
+}
+
 /* 全文表示モードのスタイル（物件名・作業内容・備考等のテキストを折り返して全表示） */
 .day-calendar-table.show-full-text td {
   height: auto !important;

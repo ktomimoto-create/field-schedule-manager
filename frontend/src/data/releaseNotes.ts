@@ -16,7 +16,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    id: '2026-12-23d',
+    id: '2026-12-23f',
     date: '2026-12-23',
     sections: [
       {
@@ -27,6 +27,16 @@ export const RELEASE_NOTES: ReleaseNote[] = [
           'スリーゼロの名簿の変更を、この画面で見て確認済みにできるようにしました。',
           'どれも FE動態と同じ記録に書くので、どちらで直しても両方に出ます。',
         ],
+      },
+    ],
+  },
+  {
+    id: '2026-12-23e',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '月間予定',
+        items: ['月間予定表の備考・物件名・移動を、行の高さはそのままで 3 行まで折り返して出すようにしました。移動済み・キャンセルの灰色の行も同じです。'],
       },
     ],
   },
