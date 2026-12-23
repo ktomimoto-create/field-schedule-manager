@@ -16,6 +16,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23b',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '月間予定',
+        items: ['月間予定表の備考・物件名・移動を、行の高さはそのままで 3 行まで折り返して出すようにしました。移動済み・キャンセルの灰色の行も同じです。'],
+      },
+    ],
+  },
+  {
     id: '2026-12-23a',
     date: '2026-12-23',
     sections: [
