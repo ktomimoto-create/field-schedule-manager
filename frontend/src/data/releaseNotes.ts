@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23k',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '行動予定の表',
+        items: [
+          '行に乗せたときに出る「＋」（同じ人の予定を追加）が、対応者の名前の札に重ならないようにしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23j',
     date: '2026-12-23',
     sections: [
