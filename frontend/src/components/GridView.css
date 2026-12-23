@@ -1958,15 +1958,10 @@ tr:hover .cell-edit-modal-btn {
 }
 .person-block-name.is-text { font-size: 12px; }
 .person-block-name.is-muted { color: var(--text-secondary); font-size: 12px; }
-.person-block-cell .grid-add-same { margin-left: auto; }
-/* 対応者の欄の「＋」は、ふだん見えないのに名前の横の幅を取っていたので、名前の右端に重ねて出す
-   （名簿に無い長い名前が 4 行に折れたため。2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」） */
-.staff-add-cell .grid-add-same {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  margin-top: -10px;
-}
+/* ＋は名前に重ねず、右端にいつも場所を空けておく（見えるのは行に乗せたときだけ。列の幅は GRID_COLS の staff・person。
+   2026-12-23 上田さん「+が人のバッチに被ってるな」） */
+.person-block-cell .grid-add-same,
+.staff-add-cell .grid-add-same { margin-left: auto; }
 .person-block-cell:hover .grid-add-same { opacity: 1; }
 .person-block-progress {
   display: grid;
@@ -1974,10 +1969,9 @@ tr:hover .cell-edit-modal-btn {
   align-items: center;
   gap: 6px;
 }
-/* 委託の枠: 区分の札をバーの左に置いて 2 段にし、＋は名前の右端に重ねる（ふだん見えない＋の幅で名前が折れないように） */
+/* 委託の枠: 区分の札をバーの左に置いて 2 段にする */
 .person-block-cell.is-compact .person-block-progress { grid-template-columns: auto minmax(0, 1fr) auto; }
-.person-block-cell.is-compact .person-block-head { position: relative; container-type: inline-size; }
-.person-block-cell.is-compact .grid-add-same { position: absolute; right: 0; top: 0; }
+.person-block-cell.is-compact .person-block-head { container-type: inline-size; }
 /* 残りの件数（動態マップの「残り」と同じ見た目。数字だけ太く大きく） */
 .person-block-left,
 .person-block-sub {

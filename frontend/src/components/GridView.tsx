@@ -108,7 +108,7 @@ const timeRestOf = new WeakMap<object, string>();
 // 横幅 1,280px ほどの画面（表の枠 1,224px）でも横スクロールが出ない（2026-12-22）
 type GridColKey = 'person' | 'division' | 'refno' | 'type' | 'box' | 'unit' | 'property' | 'kind' | 'work' | 'time' | 'staff' | 'area' | 'move' | 'co' | 'result' | 'memo';
 const GRID_COLS: Record<GridColKey, FitColumn> = {
-  person: { base: 132, min: 120 },
+  person: { base: 148, min: 146 }, // 長い会社名（半角 10px）と＋が 1 段に並ぶ幅
   division: { base: 42, min: 40 },
   refno: { base: 100, min: 84 },
   type: { base: 80, min: 78 }, // 「WMKOP」など 5 文字が札に入る幅
@@ -116,9 +116,9 @@ const GRID_COLS: Record<GridColKey, FitColumn> = {
   unit: { base: 65, min: 58 },
   property: { base: 240, min: 104 },
   kind: { base: 104, min: 102 }, // 「依頼者承認済」が札に入る幅
-  work: { base: 404, min: 126 },
+  work: { base: 388, min: 110 },
   time: { base: 68, min: 58 },
-  staff: { base: 130, min: 116 }, // 姓名で出すので広め（2026-12-22）
+  staff: { base: 146, min: 132 }, // 姓名の札の右に＋（20px）の場所を空けておく幅（2026-12-23 上田さん「+が人のバッチに被ってる」）
   area: { base: 96, min: 94 },
   move: { base: 96, min: 96 },
   co: { base: 85, min: 62 },
@@ -2470,7 +2470,8 @@ export const GridView: React.FC<GridViewProps> = ({
                     <Plus size={12} />
                   </button>
                 ) : null;
-                // ＋の分（20px＋すき間 6px）は、長い名前の文字を小さくする計算から引く
+                // ＋の分（20px＋すき間 4px）は、長い名前の文字を小さくする計算から引く（＋は名前の札に重ねない）
+                const nameReservePx = addSameBtn ? 70 : 46;
                 const isLocked = typeof schedule.id === 'number' && Boolean(activeLocks[schedule.id]);
                 const lockInfo = typeof schedule.id === 'number' ? activeLocks[schedule.id] : undefined;
 
@@ -2651,18 +2652,18 @@ export const GridView: React.FC<GridViewProps> = ({
                       {/* 名前は省かずに出す。列に入らない長い名前は文字を小さくし（11px まで。アバター 22px＋すき間・札の余白の分を引く）、それでも入らなければ姓と名で 2 行にする */}
                       {staffMember ? (
                         <PersonHover {...personHoverProps(staffMember, staffMember.name)} style={{ width: '100%' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', containerType: 'inline-size' }}>
                           {/* 顔写真と名前を 1 つのバッジに（左端の色の線は付けない・2026-12-18 上田さん） */}
-                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={46} full />
+                          <NameBadge name={staffMember.name} member={staffMember} fitReservePx={nameReservePx} full />
                           {addSameBtn}
                         </div>
                         </PersonHover>
                       ) : (
                         schedule.staff_name ? (
                           <PersonHover {...personHoverProps(undefined, schedule.staff_name)} style={{ width: '100%' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', containerType: 'inline-size' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', containerType: 'inline-size' }}>
                             {/* 名簿に無い人（委託の会社名・「トーヨー」など）も、頭文字の丸付きの札にする（2026-12-22 上田さん「トーヨーとかもアイコン、名前にしたほうがよいのでは？」） */}
-                            <NameBadge name={schedule.staff_name} fitReservePx={46} full />
+                            <NameBadge name={schedule.staff_name} fitReservePx={nameReservePx} full />
                             {addSameBtn}
                           </div>
                           </PersonHover>

@@ -152,7 +152,7 @@ export const PersonBlockHead: React.FC<{
           <span
             className="person-block-name"
             title={companyLabel(shown) !== shown ? shown : undefined}
-            style={{ fontSize: `max(10px, min(13px, calc((100cqw - 27px) / ${textEm(companyLabel(shown))})))` }}
+            style={{ fontSize: `max(10px, min(13px, calc((100cqw - ${onAdd ? 53 : 27}px) / ${textEm(companyLabel(shown))})))` }}
           >
             <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
             <span className="person-block-name-text">{companyLabel(shown)}</span>
