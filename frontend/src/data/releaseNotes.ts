@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-23a',
+    date: '2026-12-23',
+    sections: [
+      {
+        heading: '月間予定',
+        items: [
+          '月間予定表で、右端の備考が途中で切れていたのを直しました。',
+          '県別をバッジにしました。色はエリアのバッジと同じ県の色です。',
+          '種別のセルの選択肢に「2次」「設置」を足しました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-22zd',
     date: '2026-12-22',
     sections: [

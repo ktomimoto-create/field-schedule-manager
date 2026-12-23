@@ -161,8 +161,9 @@
 
 /* 各曜日をカードとしてカプセル化するブロック */
 .day-column-block {
-  flex: 0 0 1500px; /* 各曜日の幅を1500pxに固定 */
-  width: 1500px;
+  /* 幅は列幅の合計（CalendarView の MONTH_COLS）＋左右の枠 3px ずつ。数字で決め打ちすると右端の備考が切れる */
+  flex: 0 0 auto;
+  width: calc(var(--day-table-width, 1500px) + 6px);
   background: var(--bg-secondary);
   border: 3px solid var(--border-column-block, #cbd5e1); /* 枠線を3pxに太くし、セルの枠線と同化するのを防止 */
   border-radius: 12px; /* 日付ヘッダーとテーブル全体を角丸にする */
@@ -2545,6 +2546,7 @@
 }
 
 /* 表のタイプ・BOX・種別・エリアのバッジは、行動予定表と同じく列の真ん中に（2026-12-22） */
+.day-calendar-table td.chip-cell .pref-chip { padding: 0 7px; }
 .day-calendar-table td.chip-cell {
   text-align: center;
   vertical-align: middle;
