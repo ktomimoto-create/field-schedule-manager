@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from './types';
 import { GridView } from './components/GridView';
 import { CalendarView } from './components/CalendarView';
@@ -1155,7 +1155,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             });
           }
         });
-        setActiveLocks(locks);
+        // 中身が同じなら前のものを使い続ける（新しい入れ物にすると、ロックを受け取る表がまるごと描き直しになる）
+        setActiveLocks(prev => (JSON.stringify(prev) === JSON.stringify(locks) ? prev : locks));
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -1987,6 +1988,24 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       : (s: Schedule) => (scheduleDayClose(dayCloses, s) ? handleOpenDetailModal(s) : handleOpenEditModal(s)),
     openPasteImport: viewerGuard(() => setIsImportOpen(true)),
   };
+  // 画面に渡す操作は、描画のたびに新しい関数になる。そのままだと月間予定表など大きい画面が、
+  // 関係のない更新（FE の記録の取り直し・オンラインの人の出入りなど）のたびにまるごと描き直しになって重い（2026-12-23）。
+  // 中身はいつも最新の ro を呼ぶ、形の変わらない入口にして渡す
+  const roLatestRef = useRef(ro);
+  useLayoutEffect(() => {
+    roLatestRef.current = ro;
+  });
+  const callLatestRo = useCallback(
+    (key: keyof typeof ro, args: unknown[]) => (roLatestRef.current[key] as (...a: unknown[]) => unknown)(...args),
+    [],
+  );
+  const [stableRo] = useState(() => {
+    const out = {} as Record<string, unknown>;
+    for (const key of Object.keys(ro) as (keyof typeof ro)[]) {
+      out[key] = (...args: unknown[]) => callLatestRo(key, args);
+    }
+    return out as typeof ro;
+  });
 
   // 動態マップと FE画面は、PC の画面とスマホ専用の画面（MobileShell）の両方で使う
   const renderMapView = () => (
@@ -2515,10 +2534,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     mode={monthView}
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
-                    onOpenAdd={ro.handleOpenAddModal}
-                    onOpenEdit={ro.handleOpenEditModal}
-                    onTransfer={ro.handleTransferSchedules}
-                    onOpenPasteImport={ro.openPasteImport}
+                    onOpenAdd={stableRo.handleOpenAddModal}
+                    onOpenEdit={stableRo.handleOpenEditModal}
+                    onTransfer={stableRo.handleTransferSchedules}
+                    onOpenPasteImport={stableRo.openPasteImport}
                     readOnly={isViewer}
                     onJumpToDay={(d, staffId) => {
                       setViewDate(d);
@@ -2590,17 +2609,17 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     viewMode="table"
                     schedules={branchSchedulesWithLrt}
                     staff={branchStaff}
-                    onOpenAddModal={ro.handleOpenAddModal}
-                    onOpenEditModal={ro.handleOpenEditModal}
-                    onSave={ro.handleSaveSchedule}
-                    onDelete={ro.handleDeleteSchedule}
+                    onOpenAddModal={stableRo.handleOpenAddModal}
+                    onOpenEditModal={stableRo.handleOpenEditModal}
+                    onSave={stableRo.handleSaveSchedule}
+                    onDelete={stableRo.handleDeleteSchedule}
                     workTypes={workTypes}
-                    onTransferSchedules={ro.handleTransferSchedules}
-                    onOpenPasteImportModal={ro.openPasteImport}
+                    onTransferSchedules={stableRo.handleTransferSchedules}
+                    onOpenPasteImportModal={stableRo.openPasteImport}
                     currentUserRole={currentUserRole}
                     currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '担当者'}
                     activeLocks={activeLocks}
-                    onLockSchedule={ro.handleLockSchedule}
+                    onLockSchedule={stableRo.handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
                     sheetSyncEnabled={currentBranch === 'tokyo'}
