@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, startTransition } from 'react';
 import { cellWorkTypeNames } from '../utils/workTypeOptions';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
@@ -104,6 +104,15 @@ const groupFreeSpaceSchedules = (schedulesList: Schedule[]): GroupedSchedule[] =
 const isTempSchedule = (sched: Schedule) => {
   return typeof sched.id === 'string' && sched.id.startsWith('temp-');
 };
+
+// 休日出勤表の覚え（拠点|から|まで → 表と、その中身の印）。画面を切り替えて戻ったとき、読み直しを待たずに使う
+const holidayDutyCache = new Map<string, { duty: HolidayDuty; sig: string }>();
+const holidayDutySignature = (d: HolidayDuty): string =>
+  JSON.stringify([
+    [...d.days].sort(),
+    [...d.staffIdsByDate.entries()].map(([date, ids]) => [date, [...ids].sort((a, b) => a - b)]).sort(),
+    [...d.companionsByDate.entries()].sort(),
+  ]);
 
 // 対象月の全週のデータを生成する (月曜日開始)
 const getWeeksInMonth = (date: Date) => {
@@ -351,7 +360,7 @@ interface CalendarViewProps {
   readOnly?: boolean;
 }
 
-export const CalendarView: React.FC<CalendarViewProps> = ({
+const CalendarViewInner: React.FC<CalendarViewProps> = ({
   profiles = [],
   viewMode: viewModeProp,
   schedules,
@@ -378,20 +387,37 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const sheetTo = getLocalDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 7));
   const { remnantsByDate, notices: sheetNotices, resolve: resolveSheetNotice } = useSheetSync(sheetFrom, sheetTo, sheetSyncEnabled);
   // 休日出勤表（今の拠点）。読めない間（表を作る前・未ログインなど）は null のままにし、今までどおり全員を出す
-  const [holidayDuty, setHolidayDuty] = useState<HolidayDuty | null>(null);
+  // 読んだ表は覚えておき、画面を切り替えて戻ったときはすぐに使う。5 分ごとの読み直しで中身が同じなら入れ替えない
+  // （入れ替えると 1 か月分の表がまるごと描き直しになる。2026-12-23）
+  const holidayDutyKey = holidayDutyBranch ? `${holidayDutyBranch}|${sheetFrom}|${sheetTo}` : '';
+  const [holidayDuty, setHolidayDutyState] = useState<HolidayDuty | null>(() => holidayDutyCache.get(holidayDutyKey)?.duty ?? null);
+  // 同じものを入れ直すだけでも React は 1 か月分の表を描く関数をもう一度呼ぶので、変わったときだけ入れる
+  const holidayDutyRef = useRef(holidayDuty);
+  useLayoutEffect(() => {
+    holidayDutyRef.current = holidayDuty;
+  }, [holidayDuty]);
+  const setHolidayDuty = (d: HolidayDuty | null) => {
+    if (holidayDutyRef.current !== d) setHolidayDutyState(d);
+  };
   useEffect(() => {
-    setHolidayDuty(null);
+    setHolidayDuty(holidayDutyCache.get(holidayDutyKey)?.duty ?? null);
     if (!holidayDutyBranch) return;
     let alive = true;
     const load = () => {
       fetchHolidayDuty(holidayDutyBranch, sheetFrom, sheetTo)
-        .then(d => { if (alive) setHolidayDuty(d); })
+        .then(d => {
+          const sig = holidayDutySignature(d);
+          const prev = holidayDutyCache.get(holidayDutyKey);
+          const next = prev && prev.sig === sig ? prev.duty : d;
+          if (next !== prev?.duty) holidayDutyCache.set(holidayDutyKey, { duty: d, sig });
+          if (alive) setHolidayDuty(next);
+        })
         .catch(e => { console.warn('休日出勤表を読めませんでした', e); });
     };
     load();
     const t = window.setInterval(load, 5 * 60_000);
     return () => { alive = false; window.clearInterval(t); };
-  }, [holidayDutyBranch, sheetFrom, sheetTo]);
+  }, [holidayDutyBranch, sheetFrom, sheetTo, holidayDutyKey]);
 
   // 全文表示モード状態管理（物件名・作業内容・備考などのテキストを折り返して全表示）
   const [showFullText, setShowFullText] = useState<boolean>(() => {
@@ -605,13 +631,42 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     selectedIds?: number[];
   } | null>(null);
 
-  const weeks = getWeeksInMonth(currentDate);
-  const calendarDates = weeks.flatMap(week => week.map(d => d.dateStr));
+  // 週・日付の並びは「見ている月」だけで決まる。描画のたびに作り直すと、それに頼る useMemo（sortedSchedulesMap など）が
+  // 毎回計算し直しになり、月間予定表の切り替え・再描画が重くなる（2026-12-23）ので、年月が変わったときだけ作る
+  const viewYear = currentDate.getFullYear();
+  const viewMonth = currentDate.getMonth();
+  const weeks = React.useMemo(() => getWeeksInMonth(new Date(viewYear, viewMonth, 1)), [viewYear, viewMonth]);
+  const calendarDates = React.useMemo(() => weeks.flatMap(week => week.map(d => d.dateStr)), [weeks]);
+  // 画面を開いたときは、最初に見える第 1 週と、そのあと自動でスクロールして見せる日（今日）の週の表だけを先に描いて画面を出し、
+  // ほかの週はそのあと手が空いたときに描く。1 か月分（約 3,700 行）を一度に描くと、月間予定に切り替えてから
+  // 画面が出るまで数秒止まるため（2026-12-23）。描き終わったあとの画面は今までと同じ。月を切り替えたときは、すぐに全部の週を描く
+  const [allWeeksReady, setAllWeeksReady] = useState(false);
+  const [firstWeekIndexes] = useState(() => {
+    const today = getLocalDateString(currentDate);
+    return new Set([0, weeks.findIndex(week => week.some(d => d.dateStr === today))]);
+  });
+  useEffect(() => {
+    const id = window.setTimeout(() => startTransition(() => setAllWeeksReady(true)), 0);
+    return () => window.clearTimeout(id);
+  }, []);
   // エリアのバッジ（行動予定表と同じ。県別・エリアが空の予定は物件マスタの住所から読む）。表に出ている週の予定だけを見る
-  const calendarDateSet = new Set(calendarDates);
-  const placeOf = usePlaceLabel(schedules.filter(s => calendarDateSet.has(s.date)));
+  const calendarSchedules = React.useMemo(() => {
+    const calendarDateSet = new Set(calendarDates);
+    return schedules.filter(s => calendarDateSet.has(s.date));
+  }, [schedules, calendarDates]);
+  const placeOf = usePlaceLabel(calendarSchedules);
   // 表示用に手を入れた行（キャンセルの担当を外したもの）から、元の予定に戻すため
-  const scheduleById = new Map(schedules.map(s => [String(s.id), s]));
+  const scheduleById = React.useMemo(() => new Map(schedules.map(s => [String(s.id), s])), [schedules]);
+  // 日付ごとの予定（月の表の 35 日 × 全件の filter を、描画のたびに繰り返さない）
+  const schedulesByDate = React.useMemo(() => {
+    const map = new Map<string, Schedule[]>();
+    for (const s of calendarSchedules) {
+      const list = map.get(s.date);
+      if (list) list.push(s);
+      else map.set(s.date, [s]);
+    }
+    return map;
+  }, [calendarSchedules]);
 
   const FIELD_ORDER: (keyof Schedule)[] = [
     'request_number',
@@ -678,7 +733,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     const offDays = calendarDates.length > 0 ? getHolidaySet(calendarDates[0], calendarDates[calendarDates.length - 1]) : new Set<string>();
 
     calendarDates.forEach(targetDate => {
-      const actualSchedules = schedules.filter(s => s.date === targetDate);
+      const actualSchedules = schedulesByDate.get(targetDate) ?? [];
 
       const holidayStaffIds = new Set<number>();
       const holidayStaffNames = new Set<string>();
@@ -724,6 +779,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         return s;
       });
 
+      // 同日の他の予定に同行者として名前が入っている人（名簿の id）。人ごとに全部の予定の同行者を読み直さないよう、日ごとに 1 回だけ集める
+      const coWorkerIdsOfDay = new Set<number>();
+      displaySchedules.forEach(s => {
+        if (s.status === 'cancelled' || !s.co_worker) return;
+        splitCoWorkers(s.co_worker, staff).forEach(cwName => {
+          const matched = findStaffByName(staff, cwName);
+          if (matched) coWorkerIdsOfDay.add(matched.id);
+        });
+      });
+
       // 土日・祝日は、休日出勤表の外回りの出勤者だけ
       const dayStaffs = applyHolidayDuty(activeStaffs, targetDate, holidayDuty, isOffDay(targetDate, offDays));
       dayStaffs.forEach(stItem => {
@@ -739,14 +804,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         );
 
         // 同日の他の予定に同行者として名前が入っているかを判定
-        const isCoWorkerOnThisDay = displaySchedules.some(s => {
-          if (s.status === 'cancelled' || !s.co_worker) return false;
-          const coWorkerNames = splitCoWorkers(s.co_worker, staff);
-          return coWorkerNames.some(cwName => {
-            const matched = findStaffByName(staff, cwName);
-            return matched && matched.id === stItem.id;
-          });
-        });
+        const isCoWorkerOnThisDay = coWorkerIdsOfDay.has(stItem.id);
 
         if (!hasScheduleForThisCourse && !isCoWorkerOnThisDay) {
           const courseNum = Number(stItem.default_course);
@@ -833,7 +891,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedules, staff, workTypes, calendarDates, showAllStaffRows, holidayDuty, filterDivision]);
+  }, [schedulesByDate, staff, workTypes, calendarDates, showAllStaffRows, holidayDuty, filterDivision]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {
@@ -2503,10 +2561,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   // currentDate が変更された際（今日ボタンや日付指定ジャンプ時）に、該当する日のカラムまで自動スクロールする
   React.useEffect(() => {
     const dateStr = getLocalDateString(currentDate);
+    const settleCleanups: (() => void)[] = [];
     const timer = setTimeout(() => {
       const element = document.getElementById(`day-block-${dateStr}`);
       if (element) {
         element.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'center' });
+        // 画面の外の日は仮の高さで置いている（CalendarView.css の .day-table-column）ので、通り道の日を描いたぶん行き先がずれることがある。
+        // スクロールが止まったら行き先を測り直し、ずれていればもう一度なめらかに合わせる（2026-12-23）
+        const wrapper = tableWrapperRef.current;
+        if (wrapper && 'onscrollend' in window) {
+          let tries = 0;
+          const settle = () => {
+            const left = wrapper.scrollLeft;
+            const top = wrapper.scrollTop;
+            // 一瞬だけ行き先へ飛ばして位置を読み、すぐ戻す（同じ処理の中なので画面には出ない）
+            element.scrollIntoView({ behavior: 'instant', block: 'start', inline: 'center' });
+            const goalLeft = wrapper.scrollLeft;
+            const goalTop = wrapper.scrollTop;
+            wrapper.scrollLeft = left;
+            wrapper.scrollTop = top;
+            tries += 1;
+            if (Math.abs(goalLeft - left) <= 2 && Math.abs(goalTop - top) <= 2) return;
+            if (tries < 3) wrapper.addEventListener('scrollend', settle, { once: true });
+            wrapper.scrollTo({ left: goalLeft, top: goalTop, behavior: 'smooth' });
+          };
+          wrapper.addEventListener('scrollend', settle, { once: true });
+          settleCleanups.push(() => wrapper.removeEventListener('scrollend', settle));
+        }
         // ハイライト効果を適用
         element.classList.add('jump-highlight');
         setTimeout(() => {
@@ -2514,7 +2595,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         }, 1500);
       }
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      settleCleanups.forEach(f => f());
+    };
   }, [currentDate]);
 
 
@@ -3345,7 +3429,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         {weeks.map((weekDays, weekIndex) => {
           // 各曜日のスケジュール配列と休みスケジュールの配列を取得
           const parsedDaysData = weekDays.map(day => {
-            const actualSchedules = schedules.filter(s => s.date === day.dateStr);
+            const actualSchedules = schedulesByDate.get(day.dateStr) ?? [];
 
             // その日に「休み」または「公休」が登録されているスタッフのIDと名前を収集、休み予定レコード自体も保存
             const holidayStaffIds = new Set<number>();
@@ -3423,6 +3507,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           const startDate = weekDays[0].date;
           const endDate = weekDays[6].date;
           const weekLabel = `第 ${weekIndex + 1} 週目 (${startDate.getMonth() + 1}/${startDate.getDate()} 〜 ${endDate.getMonth() + 1}/${endDate.getDate()})`;
+
+          // まだ描いていない週は、同じくらいの大きさの空の枠にしておく（表（行）のときだけ。上の allWeeksReady）
+          if (!allWeeksReady && !firstWeekIndexes.has(weekIndex) && viewMode === 'table' && !isLanes) {
+            const dayWidth = monthTableCols(personBlockView).reduce((sum, c) => sum + c.width, 0) + 6;
+            return (
+              <div
+                key={weekIndex}
+                className="week-table-block week-table-pending"
+                aria-hidden="true"
+                style={{
+                  marginBottom: weekIndex === weeks.length - 1 ? '0' : '2.5rem',
+                  width: `calc(${7 * dayWidth + 6 * 12 + 24}px + 2.5rem + 2px)`,
+                  height: `${272 + maxRows * 58}px`,
+                }}
+              />
+            );
+          }
 
           return (
             <div key={weekIndex} className="week-table-block" style={{ marginBottom: weekIndex === weeks.length - 1 ? '0' : '2.5rem' }}>
@@ -3983,8 +4084,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <div
                       key={day.dateStr}
                       id={`day-block-${day.dateStr}`}
-                      className={`day-column-block ${isToday ? 'today-column' : ''} ${dayClass}`}
-                      style={{ '--day-table-width': `${dayCols.reduce((sum, c) => sum + c.width, 0)}px` } as React.CSSProperties}
+                      className={`day-column-block day-table-column ${isToday ? 'today-column' : ''} ${dayClass}`}
+                      style={{
+                        '--day-table-width': `${dayCols.reduce((sum, c) => sum + c.width, 0)}px`,
+                        // 画面の外の日は並べ方の計算を後回しにする（CalendarView.css の .day-table-column）。それまでの仮の高さ（見出し＋行数 × 58px）
+                        '--day-est-height': `${146 + maxRows * 58}px`,
+                      } as React.CSSProperties}
                     >
                       <table className={`day-calendar-table ${showFullText ? 'show-full-text' : ''}${personBlockView ? ' person-block-mode' : ''}`}>
                         <colgroup>
@@ -4777,6 +4882,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     </div>
   );
 };
+
+// 月間予定表は 1 か月分（約 3,700 行・5 万セル）を描くので、渡したものが変わらないときは描き直さない（2026-12-23）
+export const CalendarView = React.memo(CalendarViewInner);
 
 function isConfirmed(status: string) {
   return status === 'confirmed';
