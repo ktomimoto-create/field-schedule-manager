@@ -11,7 +11,7 @@ import { isPersonalLeave } from '../utils/leave';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
-import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -493,6 +493,15 @@ export const GridView: React.FC<GridViewProps> = ({
     return () => mq.removeEventListener('change', onChange);
   }, []);
   const phoneMine = isPhone && currentStaffId !== null;
+  // 絞り込みの段と公休・全体事項の段を閉じて、予定を広く見せる（2026-12-23 上田さん「画面小さいときに、予定を主で見たいので閉じれるようにしたい」）。
+  // 日付・残件数の段は残す。この端末に覚える。スマホは別の並びなので使わない
+  const [toolbarClosedPref, setToolbarClosedPref] = useState<boolean>(() => {
+    try { return localStorage.getItem('field_app_grid_toolbar_closed') === '1'; } catch { return false; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('field_app_grid_toolbar_closed', toolbarClosedPref ? '1' : '0'); } catch { /* noop */ }
+  }, [toolbarClosedPref]);
+  const toolbarClosed = toolbarClosedPref && !isPhone;
 
   const changeDate = (days: number) => {
     const d = new Date(selectedDate);
@@ -1818,6 +1827,13 @@ export const GridView: React.FC<GridViewProps> = ({
 
   const isAdmin = canManageSchedules(currentUserRole);
 
+  // 効いている絞り込み（操作の欄を閉じているときの印に使う）。カードの「FTS」は最初からの値なので数えない
+  const activeFilterLabels = [
+    myScheduleOnly ? '自分の予定だけ' : filterStaff !== 'all' ? '担当者' : '',
+    filterStatus !== 'all' ? '状況' : '',
+    activeDivision !== (viewMode === 'table' ? 'all' : 'fts') ? '区分' : '',
+  ].filter(Boolean);
+
   return (
     <div className="grid-view-container card">
       <div className="grid-view-header">
@@ -1855,9 +1871,10 @@ export const GridView: React.FC<GridViewProps> = ({
                   className="btn btn-primary btn-add-schedule btn-add-inline"
                   onClick={() => onOpenAddModal(selectedDate)}
                   title="新規予定を追加"
+                  aria-label="予定を追加"
                 >
                   <Plus size={16} />
-                  予定を追加
+                  <span className="btn-add-label">予定を追加</span>
                 </button>
               )}
             </div>
@@ -1947,10 +1964,37 @@ export const GridView: React.FC<GridViewProps> = ({
                 </button>
               )
             )}
+            {!isPhone && (
+              <div className="grid-toolbar-toggle">
+                {/* 閉じている間も、絞り込みで予定が減っていることに気づけるようにする */}
+                {toolbarClosed && activeFilterLabels.length > 0 && (
+                  <button
+                    type="button"
+                    className="grid-toolbar-btn is-filtered"
+                    onClick={() => setToolbarClosedPref(false)}
+                    title={`絞り込み中：${activeFilterLabels.join('・')}（押すと絞り込みの欄を開く）`}
+                    aria-label="絞り込み中。絞り込みの欄を開く"
+                  >
+                    <Filter size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="grid-toolbar-btn"
+                  onClick={() => { setExcelRangeOpen(false); setToolbarClosedPref(v => !v); }}
+                  title={toolbarClosed ? '絞り込み・Excel・印刷・公休の欄を開く' : '絞り込み・Excel・印刷・公休の欄を閉じて、予定を広く見る'}
+                  aria-label={toolbarClosed ? '操作の欄を開く' : '操作の欄を閉じる'}
+                  aria-expanded={!toolbarClosed}
+                >
+                  {toolbarClosed ? <ChevronsDown size={16} /> : <ChevronsUp size={16} />}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* 2段目: フィルター＆アクション行 */}
+        {!toolbarClosed && (
         <div className="grid-header-bottom-row">
           <div className="grid-filters-left">
             <div className="filter-item">
@@ -2211,9 +2255,10 @@ export const GridView: React.FC<GridViewProps> = ({
             </button>
           </div>
         </div>
+        )}
       </div>
 
-      {(holidayStaff.length > 0 || dayNotices.length > 0) && (
+      {!toolbarClosed && (holidayStaff.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
           {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
           {holidayStaff.map(({ name, member, profile }) => (
