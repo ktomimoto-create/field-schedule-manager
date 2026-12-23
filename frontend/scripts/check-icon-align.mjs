@@ -229,7 +229,7 @@ const measureView = async (v, dir) => {
       await settle();
     }
     if (await until(`document.querySelector(${JSON.stringify(v.mark)})`, 3000)) break;
-    if (i >= 1) throw new Error(`${v.name} が開きません`);
+    if (i >= 4) throw new Error(`${v.name} が開きません`);
   }
   await settle();
   await ev(SAMPLE);
@@ -237,6 +237,7 @@ const measureView = async (v, dir) => {
   log(`${v.name} を開いた`);
   const lines = [];
   let ngCount = 0;
+  let failed = false;
   for (const scale of scales) {
     await sizeOf(scale);
     await sleep(300);
@@ -258,10 +259,10 @@ const measureView = async (v, dir) => {
     ngCount += ng.length;
     lines.push(`\n■ ${v.name}（倍率 ${scale}）: ${got.length} 組を測定・ずれ ${ng.length} 種類`);
     for (const x of SHOW_ALL ? list : ng) lines.push(`  ${x.w.diff > 0 ? '字が下' : '字が上'} ${Math.abs(x.w.diff).toFixed(2)}px  ${x.over}/${x.n}  「${x.w.text}」  ${x.k}  平均${x.avg.toFixed(2)}  @${Math.round(x.w.x)},${Math.round(x.w.y)}`);
-    if (!got.length) { ngCount++; lines.push('  測れた組がありません（画面が開けていない可能性）'); }
+    if (!got.length) { failed = true; lines.push('  測れた組がありません（画面が開けていない可能性）'); }
   }
   ws.close();
-  return { text: lines.join('\n'), ngCount };
+  return { text: lines.join('\n'), ngCount, failed };
 };
 
 const views = VIEWS.filter(v => !ONLY || v.name.includes(ONLY));
@@ -270,10 +271,12 @@ let next = 0;
 await Promise.all(Array.from({ length: Math.min(2, views.length) }, async () => {
   while (next < views.length) {
     const i = next++;
-    results[i] = await checkView(views[i]).catch(e => { log(`${views[i].name} をやり直す: ${e.message}`); return checkView(views[i]).catch(e2 => ({ text: `\n■ ${views[i].name}: 測れませんでした（${e2.message}）`, ngCount: 1 })); });
+    results[i] = await checkView(views[i]).catch(e => { log(`${views[i].name} をやり直す: ${e.message}`); return checkView(views[i]).catch(e2 => ({ text: `\n■ ${views[i].name}: 測れませんでした（${e2.message}）`, ngCount: 0, failed: true })); });
     console.log(results[i].text);
   }
 }));
 const bad = results.reduce((n, r) => n + r.ngCount, 0);
-console.log(bad ? `\nアイコンと字がずれている部品が ${bad} 種類あります（平均 ${AVG}px 以上、または最大 ${MAX}px 以上）` : '\nアイコンと字のずれはありません');
-process.exitCode = bad ? 1 : 0;
+const failed = results.filter(r => r.failed).length;
+if (failed) console.log(`\n${failed} 画面は測れていません（--only で 1 画面ずつやり直してください）`);
+if (bad || !failed) console.log(bad ? `\nアイコンと字がずれている部品が ${bad} 種類あります（平均 ${AVG}px 以上、または最大 ${MAX}px 以上）` : '\nアイコンと字のずれはありません');
+process.exitCode = bad || failed ? 1 : 0;
