@@ -1911,6 +1911,22 @@ tr:hover .cell-edit-modal-btn {
 /* 姓名で出す札（対応者の欄）だけ、文字を折り返す。札の nowrap を受け継ぐと長い名前（「アンドアンビエンス堀江」）が札からはみ出すため。
    同行者の欄の名字だけの札は折り返さない（「高倉」が 1 文字ずつ縦に並ぶため） */
 .name-badge.is-full .name-badge-text { white-space: normal; }
+/* 細い列（同行者）の札: すき間を詰め、文字を列の幅に合わせる（--len は名前の文字数、--rest は名前以外の幅＝枠・余白・顔・すき間）。
+   顔を付けたままでは名前が入らない狭さ（3 文字以上は 70px、2 文字は 61px まで）では、顔を省いて名前を全部見せる */
+.name-badge.is-compact {
+  --rest: 38px;
+  gap: 5px;
+  padding-right: 7px;
+  font-size: min(1em, max(10px, calc((100cqw - var(--rest)) / var(--len))));
+}
+@container (max-width: 70px) {
+  .name-badge.is-compact.is-long { --rest: 17px; padding-left: 7px; }
+  .name-badge.is-compact.is-long .name-badge-face { display: none; }
+}
+@container (max-width: 61px) {
+  .name-badge.is-compact { --rest: 17px; padding-left: 7px; }
+  .name-badge.is-compact .name-badge-face { display: none; }
+}
 
 /* 依頼番号: 押すと FC の依頼の画面を開く（社内ネットのみ）。数字は等幅版の書体 */
 .fc-request-link {
