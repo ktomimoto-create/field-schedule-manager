@@ -6,7 +6,7 @@ import { cellWorkTypeNames } from '../utils/workTypeOptions';
 import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
-import { isCancelledSchedule } from '../utils/result';
+import { isCancelledSchedule, isPendingTransfer } from '../utils/result';
 import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { cancelFieldsOf, hasCancelReason, readAssigneeInput } from '../utils/assigneeInput';
 
@@ -3205,7 +3205,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
   };
 
   // 見出しの件数の札: 見ている月の予定と、そのうち行動予定へまだ移していない件数。
-  // 数え方は日ごとの「行動予定へ移行（N件）」と同じ（休暇・社内予定・休みの人の予定・コース番号の無い同行は数えない。区分の絞り込みに従う）
+  // 数え方は日ごとの「行動予定へ移行（N件）」と同じ（休暇・社内予定・休みの人の予定・コース番号の無い同行は数えない。未移行にはキャンセルも数えない。区分の絞り込みに従う）
   const monthHeadCounts = (() => {
     const ym = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
     const internalTypes = workTypes.filter(t => t.is_internal === 1 && t.name !== '休暇').map(t => t.name);
@@ -3226,7 +3226,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
       if (s.staff_name && offNames.get(s.date)?.has(s.staff_name.trim())) continue;
       if (s.notes && s.notes.includes('[__parent_id:') && !String(s.course || '').trim()) continue;
       total++;
-      if (s.is_transferred !== 1) untransferred++;
+      if (isPendingTransfer(s)) untransferred++;
     }
     return { total, untransferred };
   })();
@@ -3529,10 +3529,11 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             });
 
             const hasRealSchedules = displaySchedules.length > 0;
-            const unprocessedCount = displaySchedules.filter(s => s.is_transferred !== 1).length;
+            const unprocessedCount = displaySchedules.filter(isPendingTransfer).length;
             const transferredCount = displaySchedules.filter(s => s.is_transferred === 1).length;
             const hasUnprocessedTransfer = unprocessedCount > 0;
-            const isAllTransferred = hasRealSchedules && !hasUnprocessedTransfer;
+            // キャンセルだけの日は何も移していないので「移行済み」と出さない
+            const isAllTransferred = transferredCount > 0 && !hasUnprocessedTransfer;
             const isPartiallyTransferred = transferredCount > 0 && hasUnprocessedTransfer;
 
             return {

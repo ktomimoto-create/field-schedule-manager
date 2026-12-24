@@ -85,6 +85,13 @@ export const markCancelledCoWorkerChildren = <T extends Pick<Schedule, 'id' | 's
   return changed ? out : list
 }
 
+/**
+ * 「行動予定へ移行」で移す予定か。まだ移していない予定のうち、キャンセルになったものは移さない（月間予定にだけ残す）。
+ * 移したあとにキャンセルになった予定は、行動予定に残る（2026-12-24 富本さん）
+ */
+export const isPendingTransfer = (s: Pick<Schedule, 'status' | 'result' | 'is_transferred'>): boolean =>
+  s.is_transferred !== 1 && !isCancelledSchedule(s)
+
 /** キャンセルの予定は、対応者・同行者・移動・コースを空で見せる（日別予定表。データは変えない） */
 export const hideAssigneesIfCancelled = <T extends Pick<Schedule, 'status' | 'result' | 'staff_id' | 'co_worker' | 'transport' | 'course'> & { staff_name?: string }>(s: T): T =>
   isCancelledSchedule(s) ? { ...s, staff_id: null, staff_name: '', co_worker: null, transport: null, course: '' } : s

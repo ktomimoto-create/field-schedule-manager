@@ -101,7 +101,7 @@ describe('MonthView', () => {
     expect(screen.getByText('迷子棟')).toBeInTheDocument()
   })
 
-  it('結果がキャンセルの予定はキャンセルの見た目で、移す件数にも含める（App と同じ）', () => {
+  it('結果がキャンセルの予定はキャンセルの見た目で、移す件数には含めない（App と同じ）', () => {
     const p = {
       schedules: [
         makeSchedule({ id: 1, staff_id: 1, date: `${month}-05`, property_name: 'A棟', is_transferred: 0 }),
@@ -116,7 +116,7 @@ describe('MonthView', () => {
     }
     render(<MonthView {...p} />)
     expect(screen.getByText('C棟').closest('button')).toHaveClass('is-cancelled')
-    expect(screen.getByRole('button', { name: /行動予定へ移す.*2/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '行動予定へ移す（1件）' })).toBeInTheDocument()
   })
 
   it('内訳のボタンでその日の行動予定へ移る', () => {

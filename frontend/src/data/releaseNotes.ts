@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-24',
+    date: '2026-12-24',
+    sections: [
+      {
+        heading: '月間予定',
+        items: [
+          '「行動予定へ移行」を押したとき、移す前にキャンセルになっていた予定は行動予定に載らなくなりました。月間予定には残ります。',
+          '「行動予定へ未移行」の件数にも、キャンセルの予定は数えません。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-23n',
     date: '2026-12-23',
     sections: [

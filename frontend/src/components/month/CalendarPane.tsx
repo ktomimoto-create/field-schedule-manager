@@ -6,6 +6,7 @@ import { getShortName } from '../../types'
 import { weekdayJa, weekdayOf } from '../../utils/timeline/dates'
 import { cellKey, type MonthRow } from '../../utils/timeline/monthMatrix'
 import { progressOf } from '../../utils/timeline/progress'
+import { isPendingTransfer } from '../../utils/result'
 import { targetTimeBadge } from '../../utils/timeline/parseTargetTime'
 import { isHoliday, workTone } from '../../utils/timeline/workTone'
 import { Spinner } from '../shared/Spinner'
@@ -63,7 +64,7 @@ function CalendarChip({ schedule: s, onOpen, onHover }: ChipProps) {
     )
   }
   const badge = targetTimeBadge(s.target_time)
-  const pending = s.is_transferred !== 1
+  const pending = isPendingTransfer(s)
   return (
     <button
       type="button"
@@ -107,7 +108,7 @@ function DetailPopover({ hover }: { hover: Hover }) {
       <div className="cp-pop-head">
         <span className="tl-badge tl-wt-badge">{s.work_type || '種別なし'}</span>
         {badge && <span className="cp-time cp-pop-time">{badge}</span>}
-        {s.is_transferred !== 1 && <span className="cp-pop-note">行動予定へ未移行</span>}
+        {isPendingTransfer(s) && <span className="cp-pop-note">行動予定へ未移行</span>}
       </div>
       <div className="cp-pop-title">
         <span className="cp-pop-prop">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name || '（物件名なし）'}</span>
@@ -158,8 +159,8 @@ export function CalendarPane({ days, rows, cells, today, transferring, onTransfe
     const map = new Map<string, number>()
     for (const list of cells.values()) {
       for (const s of list) {
-        // App が移す対象と同じ（キャンセルも含む）
-        if (s.is_transferred !== 1) map.set(s.date, (map.get(s.date) ?? 0) + 1)
+        // App が移す対象と同じ（移す前にキャンセルになった予定は含まない）
+        if (isPendingTransfer(s)) map.set(s.date, (map.get(s.date) ?? 0) + 1)
       }
     }
     return map

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isResultClosed, resultChange, resultLabel, isCancelledSchedule, markCancelledCoWorkerChildren, hideAssigneesIfCancelled, revertFromCancelFields } from './result'
+import { isResultClosed, resultChange, resultLabel, isCancelledSchedule, markCancelledCoWorkerChildren, hideAssigneesIfCancelled, isPendingTransfer, revertFromCancelFields } from './result'
 import { makeSchedule } from '../test/factories'
 
 describe('isResultClosed（その日の対応が済んだ結果）', () => {
@@ -97,6 +97,27 @@ describe('hideAssigneesIfCancelled（キャンセルの予定は対応者・同�
   it('キャンセルでない予定はそのまま返す', () => {
     const s = makeSchedule({ status: 'confirmed', result: '完了', staff_id: 5, co_worker: '高倉' })
     expect(hideAssigneesIfCancelled(s)).toBe(s)
+  })
+})
+
+describe('isPendingTransfer（行動予定へ移す対象）', () => {
+  it('まだ移していない予定だけが対象', () => {
+    expect(isPendingTransfer(makeSchedule({ is_transferred: 0 }))).toBe(true)
+    expect(isPendingTransfer(makeSchedule({ is_transferred: undefined }))).toBe(true)
+    expect(isPendingTransfer(makeSchedule({ is_transferred: 1 }))).toBe(false)
+  })
+
+  it('移す前にキャンセルになった予定は対象にしない（予定・結果のどちらのキャンセルも）', () => {
+    expect(isPendingTransfer(makeSchedule({ is_transferred: 0, status: 'cancelled' }))).toBe(false)
+    expect(isPendingTransfer(makeSchedule({ is_transferred: 0, result: 'キャンセル' }))).toBe(false)
+  })
+
+  it('親がキャンセルの同行者の子予定も対象にしない', () => {
+    const list = markCancelledCoWorkerChildren([
+      makeSchedule({ id: 10, status: 'cancelled', is_transferred: 0 }),
+      makeSchedule({ id: 11, status: 'confirmed', is_transferred: 0, notes: '[__parent_id:10__]' }),
+    ])
+    expect(list.filter(isPendingTransfer)).toEqual([])
   })
 })
 

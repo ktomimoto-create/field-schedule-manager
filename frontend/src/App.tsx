@@ -33,7 +33,7 @@ import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
-import { markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
+import { isPendingTransfer, markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
@@ -994,9 +994,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const handleTransferSchedules = async (dateStr: string) => {
     if (blockedByDayClose({ date: dateStr, branch: currentBranch, notes: '' } as Pick<Schedule, 'date' | 'branch' | 'notes'>)) return;
     try {
-      // 対象日付かつ現在の拠点に属する未移行予定を抽出
-      const targetBranchSchedules = schedules.filter(
-        s => s.date === dateStr && resolveScheduleBranch(s) === currentBranch && s.is_transferred !== 1
+      // 対象日付かつ現在の拠点に属する未移行予定を抽出。移す前にキャンセルになった予定（親がキャンセルの同行者の子予定も）は移さない
+      const targetBranchSchedules = displaySchedules.filter(
+        s => s.date === dateStr && resolveScheduleBranch(s) === currentBranch && isPendingTransfer(s)
       );
 
       if (targetBranchSchedules.length === 0) {
