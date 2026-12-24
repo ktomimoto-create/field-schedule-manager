@@ -330,6 +330,9 @@ declare
   v_keep_f text[];
   v_reason text;
   v_cancel_by_staff boolean;
+  v_row_cnt int;
+  v_copy_cnt int;
+  v_copy_from text;
 begin
   v_token_name := fsm_check_token(p_token);
   if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
@@ -348,6 +351,43 @@ begin
     or exists (select 1 from fsm_sync_runs where work_date = p_date and source = 'daily' and not dry_run and error is null)
   ) then
     return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'locked', true);
+  end if;
+
+  -- 前の日のシートをコピーしただけの行動予定表は、まだ取り込まない（2026-12-25 上田さん）。
+  -- 翌日のシートは前の日のシートをコピーして作り、それから行を消して書き直す。消す前に取り込むと、前の日の予定が翌日に丸ごと入り、
+  -- 消したところでキャンセルになって残る（12/24 に 77 件・12/12 に 107 件）。
+  -- 見分け方: まだ一度も取り込んでいない先の日で、予定の行の半分以上（5 行以上）が、前の 7 日のどれか 1 日のシートと同じ号機（物件名）・同じ対応者。
+  -- ふつうの日の重なりは平日で 8% まで・土日で最大 27%、コピー直後は 95% 前後（2026-12 の実績）。
+  -- 書き直してシートが変われば次の取り込みで入る。当日になったら重なっていても取り込む（待ったままにしない）。
+  -- error に理由を残すので、上の「行動予定表が取り込まれた日」には数えない
+  if p_source = 'daily' and p_date > to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+     and not exists (select 1 from fsm_sheet_rows where work_date = p_date and source = 'daily')
+     and not exists (select 1 from fsm_sync_runs where work_date = p_date and source = 'daily' and not dry_run and error is null) then
+    with incoming as (
+      select coalesce(nullif(fsm_norm_name(x.value->>'unit_number'), ''), fsm_norm_name(x.value->>'property_name'))
+             || '|' || fsm_norm_name(x.value->>'staff_name') as k
+      from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) x
+      where coalesce(x.value->>'kind', 'row') = 'row'
+    ), past as (
+      -- 行の鍵「日付|row|号機|対応者#番号」から、日付と番号を外す
+      select distinct m.work_date, regexp_replace(substr(m.row_key, 16), '#\d+$', '') as k
+      from fsm_sheet_rows m
+      where m.source = 'daily' and m.kind = 'row' and m.missing_since is null
+        and m.work_date >= to_char(p_date::date - 7, 'YYYY-MM-DD') and m.work_date < p_date
+    )
+    select (select count(*) from incoming), t.work_date, t.n into v_row_cnt, v_copy_from, v_copy_cnt
+      from (select p.work_date, count(*) as n from incoming i join past p on p.k = i.k group by p.work_date) t
+      order by t.n desc, t.work_date desc limit 1;
+    if v_copy_cnt >= 5 and v_copy_cnt * 2 >= v_row_cnt then
+      insert into fsm_sync_runs (work_date, dry_run, sheet_rows, source, error, detail)
+        values (p_date, p_dry_run, v_row_cnt, p_source,
+                format('%s のシートをコピーしたままのようなので、取り込まずに待っています（%s 行のうち %s 行が同じ）', v_copy_from, v_row_cnt, v_copy_cnt),
+                jsonb_build_object('token', v_token_name, 'copy_of', v_copy_from, 'copy_rows', v_copy_cnt));
+      return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'sheet_rows', v_row_cnt,
+        'copy_hold', true, 'copy_of', v_copy_from, 'copy_rows', v_copy_cnt,
+        'inserted', 0, 'linked', 0, 'updated', 0, 'unchanged', 0, 'conflicts', 0, 'cancelled', 0, 'restored', 0, 'removed_header', 0,
+        'unresolved_staff', '[]'::jsonb);
+    end if;
   end if;
 
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
