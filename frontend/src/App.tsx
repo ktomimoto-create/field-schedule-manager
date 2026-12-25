@@ -220,8 +220,10 @@ function App() {
     setFePositions(snap.positions);
   }, [isSandboxMode, feReader]);
   const [user, setUser] = useState<any>(null);
+  // 購読などの目印は id にする。user は、画面に戻るたびの知らせ（SIGNED_IN）で中身が同じでも新しい物になる
+  const userId: string | undefined = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     const first = setTimeout(() => void refreshFeEvents(), 0);
     if (isSandboxMode) {
       const unsubscribe = subscribeSandboxFeEvents(() => void refreshFeEvents());
@@ -239,7 +241,7 @@ function App() {
       clearInterval(t);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [refreshFeEvents, isSandboxMode, user]);
+  }, [refreshFeEvents, isSandboxMode, userId]);
 
   // 同期保存（コピペ等）時の採番競合防止用の一時プール (キー: "YYYY-MM-DD", 値: 使用済みコースのSet)
   const tempUsedCoursesRef = useRef<Record<string, Set<number>>>({});
@@ -393,7 +395,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     setDayCloseUnavailable(unavailable);
   }, [isSandboxMode]);
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     const first = setTimeout(() => void refreshDayCloses(), 0);
     if (isSandboxMode) return () => clearTimeout(first);
     const channel = supabase
@@ -406,7 +408,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       clearInterval(t);
       supabase.removeChannel(channel);
     };
-  }, [refreshDayCloses, isSandboxMode, user]);
+  }, [refreshDayCloses, isSandboxMode, userId]);
   // 確定した日・拠点の予定を変えようとしたら止める。管理者も、確定を取り消してからでないと変えられない
   // （知らせは 3 秒に 1 回まで。時刻はモジュールの変数に持つ）
   const blockedByDayClose = (...items: (Pick<Schedule, 'date' | 'branch' | 'notes'> | null | undefined)[]): boolean => {
@@ -1393,7 +1395,6 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     firstLoadRef.current = () => void fetchData();
   });
   // 予定・名簿はログインしてから読む（ログイン前は何も読まない）
-  const userId: string | undefined = user?.id;
   useEffect(() => {
     if (userId) firstLoadRef.current();
   }, [userId]);
@@ -1404,7 +1405,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 版だけを照らし合わせる。名簿と作業種別は知らせが来ないので、戻ったときと 10 分ごとに読む。
   // ※お試しモード中は他者の変更を受信せず、完全なローカル環境を維持する。
   useEffect(() => {
-    if (!user || isSandboxMode) return;
+    if (!userId || isSandboxMode) return;
     scheduleSync.setActive(true);
     const catchUp = () => {
       void scheduleSync.check();
@@ -1437,7 +1438,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };
-  }, [user, isSandboxMode, scheduleSync]);
+  }, [userId, isSandboxMode, scheduleSync]);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
