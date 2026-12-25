@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import type { Schedule } from '../types';
+import type { FeEventsApi } from './feEventsReader';
 import { isInOffice } from './timeline/workTone';
 
 // FE のボタン記録（勤務開始 → 出発 → 到着 → 作業完了 → 勤務終了）の読み書き。
@@ -129,6 +130,26 @@ export const listFeEvents = async (fromDate: string, toDate: string, sandbox: bo
     .order('occurred_at', { ascending: true });
   if (error) return { events: [], unavailable: true };
   return { events: (data || []) as FeEvent[], unavailable: false };
+};
+
+/** 変わったときだけ読むための読み口（utils/feEventsReader.ts から使う。本番だけ） */
+export const feEventsApi: FeEventsApi = {
+  readEvents: async (from, to) => {
+    const { events, unavailable } = await listFeEvents(from, to, false);
+    return unavailable ? null : events;
+  },
+  probe: async (from, to) => {
+    const { data, count, error } = await supabase
+      .from('fe_events')
+      .select('id', { count: 'exact' })
+      .gte('work_date', from)
+      .lte('work_date', to)
+      .order('id', { ascending: false })
+      .limit(1);
+    if (error || count === null) return null;
+    return { maxId: Number(data?.[0]?.id ?? 0), count };
+  },
+  readPositions: since => listLatestPositions(false, since),
 };
 
 export interface RecordInput {
@@ -274,7 +295,7 @@ export const distanceM = (a: { lat: number; lng: number }, b: { lat: number; lng
 };
 
 /** いちばん新しい位置（1 人 1 件）。表がまだ無いときは空 */
-export const listLatestPositions = async (sandbox: boolean): Promise<FePosition[]> => {
+export const listLatestPositions = async (sandbox: boolean, since: string | null = null): Promise<FePosition[]> => {
   if (sandbox) {
     try {
       return Object.values(JSON.parse(localStorage.getItem(SANDBOX_POS_KEY) || '{}')) as FePosition[];
@@ -282,7 +303,8 @@ export const listLatestPositions = async (sandbox: boolean): Promise<FePosition[
       return [];
     }
   }
-  const { data, error } = await supabase.from('fe_positions_latest').select('staff_id, lat, lng, accuracy_m, recorded_at');
+  const query = supabase.from('fe_positions_latest').select('staff_id, lat, lng, accuracy_m, recorded_at');
+  const { data, error } = await (since ? query.gt('recorded_at', since) : query);
   if (error) return [];
   return (data || []) as FePosition[];
 };
