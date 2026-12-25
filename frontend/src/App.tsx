@@ -8,7 +8,8 @@ import { AlcoholView } from './components/AlcoholView';
 import { MobileShell } from './components/mobile/MobileShell';
 import { TokyoIcon, OsakaIcon } from './components/BranchIcons';
 import { loadSandboxDay, sandboxImportEnabled } from './utils/sandboxImport';
-import { listFeEvents, listLatestPositions, subscribeSandboxFeEvents, jstDate, FE_EVENT_LABELS, type FeEvent, type FePosition } from './utils/feEvents';
+import { feEventsApi, listFeEvents, listLatestPositions, subscribeSandboxFeEvents, jstDate, FE_EVENT_LABELS, type FeEvent, type FePosition } from './utils/feEvents';
+import { createFeEventsReader } from './utils/feEventsReader';
 import type { StatusHistoryItem } from './components/ProgressMenu';
 import type { Progress } from './utils/scheduleDisplay';
 import { MasterManagementView } from './components/MasterManagementView';
@@ -32,6 +33,9 @@ import { applyLrtOrders, fetchLrtSchedules, LrtLoadError, lrtFetchRange, saveLrt
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
 import { fetchAllRows } from './utils/fetchAllRows';
+import { SCHEDULE_SELECT, createScheduleSync, toSchedule, type ScheduleRow } from './utils/scheduleSync';
+import { readScheduleVersions, readSchedulesByIds } from './utils/scheduleSyncApi';
+import { keepIfSame } from './utils/keepIfSame';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
 import { isPendingTransfer, markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
@@ -72,6 +76,10 @@ type MonthViewKey = 'table' | 'calendar' | 'heatmap' | 'closes';
 
 // 予定完了確定で止めたときの知らせを続けて出さないための時刻（画面の描き直しと関係ないのでモジュールに置く）
 const dayCloseDeny = { lastAt: 0 };
+
+const LOAD_ERROR = 'データの取得に失敗しました。Supabaseの接続設定を確認してください。';
+// 予定の取りこぼしが無いかの照らし合わせと、名簿の読み直しの間隔
+const CATCH_UP_MS = 10 * 60_000;
 
 const readStored = <K extends string>(key: string, allowed: readonly K[], fallback: K): K => {
   try {
@@ -193,14 +201,23 @@ function App() {
   useEffect(() => {
     try { sessionStorage.setItem('field_app_view_date', JSON.stringify({ date: viewDate, savedOn: jstDate() })); } catch { /* noop */ }
   }, [viewDate]);
+  const [feReader] = useState(() => createFeEventsReader(feEventsApi));
   const refreshFeEvents = useCallback(async () => {
     const to = jstDate(new Date(Date.now() + 86400_000));
     const from = jstDate(new Date(Date.now() - 7 * 86400_000));
-    const { events, unavailable } = await listFeEvents(from, to, isSandboxMode);
-    setFeEvents(events);
-    setFeUnavailable(unavailable);
-    setFePositions(await listLatestPositions(isSandboxMode));
-  }, [isSandboxMode]);
+    if (isSandboxMode) {
+      const { events, unavailable } = await listFeEvents(from, to, true);
+      setFeEvents(events);
+      setFeUnavailable(unavailable);
+      setFePositions(await listLatestPositions(true));
+      return;
+    }
+    // 本番は変わったときだけ読む（utils/feEventsReader.ts）。変わっていなければ同じ物が返り、描き直しも起きない
+    const snap = await feReader.refresh(from, jstDate(), to);
+    setFeEvents(snap.events);
+    setFeUnavailable(snap.unavailable);
+    setFePositions(snap.positions);
+  }, [isSandboxMode, feReader]);
   useEffect(() => {
     const first = setTimeout(() => void refreshFeEvents(), 0);
     if (isSandboxMode) {
@@ -210,15 +227,32 @@ function App() {
         unsubscribe();
       };
     }
-    const t = setInterval(() => void refreshFeEvents(), 20_000);
+    // 見えていないタブでは読まない。戻ってきたらすぐ読む
+    const poll = () => { if (!document.hidden) void refreshFeEvents(); };
+    const t = setInterval(poll, 20_000);
+    document.addEventListener('visibilitychange', poll);
     return () => {
       clearTimeout(first);
       clearInterval(t);
+      document.removeEventListener('visibilitychange', poll);
     };
   }, [refreshFeEvents, isSandboxMode]);
 
   // 同期保存（コピペ等）時の採番競合防止用の一時プール (キー: "YYYY-MM-DD", 値: 使用済みコースのSet)
   const tempUsedCoursesRef = useRef<Record<string, Set<number>>>({});
+
+  // 予定は変わった分だけ読んで差し替える（utils/scheduleSync.ts）。全件を読むのは開いたときと「データを更新」のとき
+  const reloadAllRef = useRef<() => void>(() => undefined);
+  const [scheduleSync] = useState(() => createScheduleSync({
+    readByIds: readSchedulesByIds,
+    readVersions: readScheduleVersions,
+    update: (updater, rows) => {
+      setSchedules(updater);
+      // 一覧に載ったコース番号は、一時プールから外す
+      for (const r of rows) tempUsedCoursesRef.current[r.date]?.delete(Number(r.course));
+    },
+    reloadAll: () => reloadAllRef.current(),
+  }));
 
   // お試しモードの開始 / 終了
   const handleToggleSandboxMode = async (enable: boolean) => {
@@ -235,7 +269,8 @@ function App() {
       if (!confirmExit) return;
       localStorage.removeItem('field_app_sandbox_mode');
       setIsSandboxMode(false);
-      await fetchData(false);
+      // この時点の isSandboxMode はまだ true なので、本番を読むことを明示する
+      await fetchData(false, false);
     }
   };
 
@@ -316,6 +351,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   }, [theme]);
 
   const [user, setUser] = useState<any>(null);
+  // 購読などの目印は id にする。user は、画面に戻るたびの知らせ（SIGNED_IN）で中身が同じでも新しい物になる
+  const userId: string | undefined = user?.id;
   // ログアウト・ログインし直したら、FE 画面から開いた印は戻す（次の人の表が「自分の予定だけ」で始まらないように）
   useEffect(() => {
     setOpenedFromFe(false);
@@ -804,7 +841,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         `予定の結果を更新しました: ${resultValue}`
       );
 
-      void fetchData(true); // サイレント更新
+      void scheduleSync.syncNow([idVal]);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
       throw err;
@@ -844,7 +881,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         target ? target.property_name : '',
         checked ? `管理者確認をしました（${by}）` : '管理者確認を取り消しました'
       );
-      void fetchData(true);
+      void scheduleSync.syncNow([idVal]);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
     }
@@ -882,7 +919,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         const target = schedules.find(s => s.id === id);
         void saveAuditLog(id, 'update_result', target ? target.property_name : '', `管理者確認をしました（${by}・まとめて確認）`);
       }
-      void fetchData(true);
+      void scheduleSync.syncNow(ids);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
     }
@@ -985,7 +1022,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         throw new Error('並び順の更新に失敗しました。');
       }
 
-      await fetchData(true); // サイレント更新
+      await scheduleSync.syncNow(orders.map(o => Number(o.id)));
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
     }
@@ -1033,7 +1070,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         `${dateStr} の予定 (${BRANCH_NAMES[currentBranch]} ${targetIds.length}件) を行動予定表へ移行しました。`
       );
 
-      await fetchData(true); // サイレント更新
+      await scheduleSync.syncNow(targetIds.map(Number));
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
     }
@@ -1205,107 +1242,119 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     }
   }, [isModalOpen, modalReadOnly, selectedSchedule, handleLockSchedule, handleUnlockSchedule]);
 
-  const fetchData = async (silent = false) => {
+  // 名簿・作業種別と、社員名簿の顔写真・部署。中身が同じなら入れ替えない（名簿を受け取る画面がまるごと描き直しになるため）
+  const loadMasters = async () => {
+    const [staffRes, workTypesRes, profilesRes] = await Promise.all([
+      supabase.from('staff').select('*'),
+      supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
+      talkScriptSupabase
+        .from('profiles')
+        .select('email, avatar_url, employee_id, department, section, telephone, display_name')
+    ]);
+    if (staffRes.error || workTypesRes.error) {
+      throw new Error(LOAD_ERROR);
+    }
+
+    // 外部プロフィール情報のマップ作成（エラー時は単にスキップ）
+    const profilesMapByEmail = new Map<string, string>();
+    const profilesMapByEmpCode = new Map<string, string>();
+    // 拠点（東／西）はエンジ名簿の部署で決める（大阪・福岡・広島が付く部署＝西、エンジニアリング事業部＝東）。
+    // 社員番号 → メール → 氏名の順で照合する（utils/staffBranch.ts）
+    const matchProfile = makeProfileMatcher(!profilesRes.error && profilesRes.data ? profilesRes.data : []);
+    if (!profilesRes.error && profilesRes.data) {
+      profilesRes.data.forEach((p: any) => {
+        if (p.avatar_url) {
+          if (p.email) {
+            profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
+          }
+          if (p.employee_id) {
+            profilesMapByEmpCode.set(String(p.employee_id).trim(), p.avatar_url);
+          }
+        }
+      });
+    }
+    const avatars = Object.fromEntries(profilesMapByEmail);
+    setProfileAvatarByEmail(prev => keepIfSame(prev, avatars));
+    const cards = !profilesRes.error && profilesRes.data ? (profilesRes.data as ProfileCard[]) : [];
+    setProfileCards(prev => keepIfSame(prev, cards));
+
+    const staffData: Staff[] = (staffRes.data || []).map((st: any) => {
+      const staffEmail = st.email ? st.email.toLowerCase().trim() : '';
+      const empCode = st.employee_code ? String(st.employee_code).trim() : '';
+      
+      let matchedAvatar = undefined;
+      if (empCode) {
+        matchedAvatar = profilesMapByEmpCode.get(empCode);
+      }
+      if (!matchedAvatar && staffEmail) {
+        matchedAvatar = profilesMapByEmail.get(staffEmail);
+      }
+
+      const matchedBranch = staffBranchFromProfiles(st, matchProfile);
+      // 人の情報カード（表の対応者・同行者などにカーソルを乗せたとき）に出す名簿の情報
+      const prof = matchProfile(st) as { display_name?: string | null; department?: string | null; section?: string | null; telephone?: string | null } | undefined;
+      const txt = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
+
+      return {
+        ...st,
+        id: Number(st.id),
+        avatar_url: matchedAvatar || undefined,
+        ...(matchedBranch ? { branch: matchedBranch } : {}),
+        full_name: txt(prof?.display_name),
+        department: txt(prof?.department),
+        section: txt(prof?.section),
+        telephone: txt(prof?.telephone),
+      };
+    });
+
+    const workTypesData: WorkType[] = (workTypesRes.data || []).map((t: any) => ({
+      ...t,
+      id: Number(t.id)
+    }));
+
+    // スタッフをデフォルトコースの数値昇順でソート
+    const sortedStaffData = [...staffData].sort((a, b) => {
+      const aCourse = a.default_course ? parseInt(a.default_course, 10) : NaN;
+      const bCourse = b.default_course ? parseInt(b.default_course, 10) : NaN;
+      
+      const aIsNan = isNaN(aCourse);
+      const bIsNan = isNaN(bCourse);
+      
+      if (aIsNan && bIsNan) {
+        const aVal = a.default_course || '';
+        const bVal = b.default_course || '';
+        return aVal.localeCompare(bVal);
+      }
+      if (aIsNan) return 1;
+      if (bIsNan) return -1;
+      
+      return aCourse - bCourse;
+    });
+
+    setStaff(prev => keepIfSame(prev, sortedStaffData));
+    setWorkTypes(prev => keepIfSame(prev, workTypesData));
+  };
+
+  // 全件を読む（開いたとき・「データを更新」・名簿を直したあと）。ふだんの変更は scheduleSync が変わった分だけ読む
+  const fetchData = async (silent = false, sandbox = isSandboxMode) => {
     if (!silent) {
       setLoading(true);
     }
     setError(null);
     try {
-      const [schedulesRes, staffRes, workTypesRes, profilesRes] = await Promise.all([
-        fetchAllRows((from, to) => supabase.from('schedules').select('*').order('id').range(from, to)),
-        supabase.from('staff').select('*'),
-        supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
-        talkScriptSupabase
-          .from('profiles')
-          .select('email, avatar_url, employee_id, department, section, telephone, display_name')
+      const started = scheduleSync.beginFull();
+      const [schedulesRes] = await Promise.all([
+        fetchAllRows<ScheduleRow>((from, to) => supabase.from('schedules').select(SCHEDULE_SELECT).order('id').range(from, to).returns<ScheduleRow[]>()),
+        loadMasters()
       ]);
 
-      if (schedulesRes.error || staffRes.error || workTypesRes.error) {
-        throw new Error('データの取得に失敗しました。Supabaseの接続設定を確認してください。');
+      if (schedulesRes.error) {
+        throw new Error(LOAD_ERROR);
       }
 
-      // 外部プロフィール情報のマップ作成（エラー時は単にスキップ）
-      const profilesMapByEmail = new Map<string, string>();
-      const profilesMapByEmpCode = new Map<string, string>();
-      // 拠点（東／西）はエンジ名簿の部署で決める（大阪・福岡・広島が付く部署＝西、エンジニアリング事業部＝東）。
-      // 社員番号 → メール → 氏名の順で照合する（utils/staffBranch.ts）
-      const matchProfile = makeProfileMatcher(!profilesRes.error && profilesRes.data ? profilesRes.data : []);
-      if (!profilesRes.error && profilesRes.data) {
-        profilesRes.data.forEach((p: any) => {
-          if (p.avatar_url) {
-            if (p.email) {
-              profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
-            }
-            if (p.employee_id) {
-              profilesMapByEmpCode.set(String(p.employee_id).trim(), p.avatar_url);
-            }
-          }
-        });
-      }
-      setProfileAvatarByEmail(Object.fromEntries(profilesMapByEmail));
-      setProfileCards(!profilesRes.error && profilesRes.data ? (profilesRes.data as ProfileCard[]) : []);
+      const schedulesData: Schedule[] = schedulesRes.data.map(toSchedule);
 
-      // PostgreSQLの予定データを型変換して格納
-      const schedulesData: Schedule[] = (schedulesRes.data || []).map((s: any) => ({
-        ...s,
-        id: Number(s.id),
-        staff_id: s.staff_id ? Number(s.staff_id) : null
-      }));
-
-      const staffData: Staff[] = (staffRes.data || []).map((st: any) => {
-        const staffEmail = st.email ? st.email.toLowerCase().trim() : '';
-        const empCode = st.employee_code ? String(st.employee_code).trim() : '';
-        
-        let matchedAvatar = undefined;
-        if (empCode) {
-          matchedAvatar = profilesMapByEmpCode.get(empCode);
-        }
-        if (!matchedAvatar && staffEmail) {
-          matchedAvatar = profilesMapByEmail.get(staffEmail);
-        }
-
-        const matchedBranch = staffBranchFromProfiles(st, matchProfile);
-        // 人の情報カード（表の対応者・同行者などにカーソルを乗せたとき）に出す名簿の情報
-        const prof = matchProfile(st) as { display_name?: string | null; department?: string | null; section?: string | null; telephone?: string | null } | undefined;
-        const txt = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
-
-        return {
-          ...st,
-          id: Number(st.id),
-          avatar_url: matchedAvatar || undefined,
-          ...(matchedBranch ? { branch: matchedBranch } : {}),
-          full_name: txt(prof?.display_name),
-          department: txt(prof?.department),
-          section: txt(prof?.section),
-          telephone: txt(prof?.telephone),
-        };
-      });
-
-      const workTypesData: WorkType[] = (workTypesRes.data || []).map((t: any) => ({
-        ...t,
-        id: Number(t.id)
-      }));
-
-      // スタッフをデフォルトコースの数値昇順でソート
-      const sortedStaffData = [...staffData].sort((a, b) => {
-        const aCourse = a.default_course ? parseInt(a.default_course, 10) : NaN;
-        const bCourse = b.default_course ? parseInt(b.default_course, 10) : NaN;
-        
-        const aIsNan = isNaN(aCourse);
-        const bIsNan = isNaN(bCourse);
-        
-        if (aIsNan && bIsNan) {
-          const aVal = a.default_course || '';
-          const bVal = b.default_course || '';
-          return aVal.localeCompare(bVal);
-        }
-        if (aIsNan) return 1;
-        if (bIsNan) return -1;
-        
-        return aCourse - bCourse;
-      });
-
-      if (isSandboxMode) {
+      if (sandbox) {
         const saved = localStorage.getItem('field_app_sandbox_schedules');
         if (saved) {
           try {
@@ -1319,10 +1368,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(schedulesData));
         }
       } else {
-        setSchedules(schedulesData);
+        scheduleSync.finishFull(started, schedulesRes.data);
       }
-      setStaff(sortedStaffData);
-      setWorkTypes(workTypesData);
       // データ更新完了に伴い、一時プールをクリア
       tempUsedCoursesRef.current = {};
 
@@ -1340,25 +1387,52 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     fetchData();
   }, []);
 
+  const loadMastersRef = useRef(loadMasters);
+  useEffect(() => {
+    reloadAllRef.current = () => void fetchData(true);
+    loadMastersRef.current = loadMasters;
+  });
+
   // 他ユーザーの変更をリアルタイム反映:
-  // schedules の INSERT/UPDATE/DELETE を購読し、静かに再取得する。
-  // 連続イベント（貼り付け一括登録・同行者の子予定生成等）は800msデバウンスで1回にまとめる。
+  // schedules の INSERT/UPDATE/DELETE を購読し、変わった予定だけを読んで差し替える。
+  // 知らせを取りこぼすことがある（通信が切れていた間・つなぎ始めの数秒）ので、つながったとき・画面に戻ったとき・10 分ごとに
+  // 版だけを照らし合わせる。名簿と作業種別は知らせが来ないので、戻ったときと 10 分ごとに読む。
   // ※お試しモード中は他者の変更を受信せず、完全なローカル環境を維持する。
   useEffect(() => {
-    if (!user || isSandboxMode) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!userId || isSandboxMode) return;
+    scheduleSync.setActive(true);
+    const catchUp = () => {
+      void scheduleSync.check();
+      loadMastersRef.current().catch(() => undefined); // 読めなければ今の名簿のまま。次の回で読む
+    };
     const channel = supabase
       .channel('schedules-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => fetchData(true), 800);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, payload => {
+        const id = Number((payload.new as { id?: number }).id ?? (payload.old as { id?: number }).id);
+        if (Number.isFinite(id)) scheduleSync.queue(id);
+        else void scheduleSync.check();
       })
-      .subscribe();
+      // 変更の知らせが実際に届き始めた合図（SUBSCRIBED より数秒遅い）
+      .on('system', {}, (payload: { extension?: string; status?: string }) => {
+        if (payload.extension === 'postgres_changes' && payload.status === 'ok') void scheduleSync.check();
+      })
+      .subscribe(status => {
+        if (status === 'SUBSCRIBED') void scheduleSync.check();
+      });
+    let hiddenAt = document.hidden ? Date.now() : 0;
+    const onVisible = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt >= 60_000) catchUp();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(() => { if (!document.hidden) catchUp(); }, CATCH_UP_MS);
     return () => {
-      if (timer) clearTimeout(timer);
+      scheduleSync.setActive(false);
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };
-  }, [user, isSandboxMode]);
+  }, [userId, isSandboxMode, scheduleSync]);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
@@ -1474,6 +1548,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     if (target.date) setViewDate(target.date);
     setFocusRequest({ id: scheduleId, seq: Date.now() });
   };
+
+  // 同行者の子予定（備考に親の id を持つ）の id
+  const childIdsOf = (parentId: number) => schedules.filter(s => s.notes?.includes(`[__parent_id:${parentId}__]`)).map(s => Number(s.id));
 
   const handleSaveSchedule = async (scheduleData: Partial<Schedule>) => {
     {
@@ -1749,6 +1826,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       }
 
       // 同行予定の自動同期処理（メタデータ方式）
+      const touchedIds: number[] = savedId ? [Number(savedId), ...childIdsOf(Number(savedId))] : [];
       if (savedId && finalParentRecord) {
         // 1. 以前のこの予定に関連付けられていた同行子予定を一括削除
         await supabase
@@ -1815,7 +1893,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           }
 
           if (newCoWorkerSchedules.length > 0) {
-            await supabase.from('schedules').insert(newCoWorkerSchedules);
+            const { data: children } = await supabase.from('schedules').insert(newCoWorkerSchedules).select('id');
+            touchedIds.push(...(children || []).map(c => Number(c.id)));
           }
         }
       }
@@ -1828,7 +1907,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         isEdit ? `予定を更新しました: ${JSON.stringify(payload)}` : `予定を新規作成しました: ${JSON.stringify(payload)}`
       );
 
-      await fetchData(true); // サイレント更新
+      await scheduleSync.syncNow(touchedIds);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
       throw err;
@@ -1874,7 +1953,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         '予定を削除しました。'
       );
 
-      await fetchData(true); // サイレント更新
+      await scheduleSync.syncNow([id, ...childIdsOf(id)]);
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
       throw err;
