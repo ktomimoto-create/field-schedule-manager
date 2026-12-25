@@ -116,12 +116,12 @@ const GRID_COLS: Record<GridColKey, FitColumn> = {
   unit: { base: 65, min: 58 },
   property: { base: 240, min: 104 },
   kind: { base: 104, min: 102 }, // 「依頼者承認済」が札に入る幅
-  work: { base: 388, min: 110 },
+  work: { base: 369, min: 110 },
   time: { base: 68, min: 58 },
   staff: { base: 146, min: 132 }, // 姓名の札の右に＋（20px）の場所を空けておく幅（2026-12-23 上田さん「+が人のバッチに被ってる」）
   area: { base: 96, min: 94 },
   move: { base: 96, min: 96 },
-  co: { base: 85, min: 62 },
+  co: { base: 104, min: 62 }, // 3 文字の名字（小野木）が顔写真付きの札に収まる幅（2026-12-25 上田さん「同行者見切れてる」）
   result: { base: 128, min: 112 },
   memo: { base: 130, min: 40 },
 };
@@ -2760,13 +2760,13 @@ export const GridView: React.FC<GridViewProps> = ({
                         const coWorkersStr = schedule.co_worker || '';
                         const coWorkersList = splitCoWorkers(coWorkersStr, staff);
                         return (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', containerType: 'inline-size' }}>
                             {/* 同行者も対応者と同じくアバター付き（月間予定の表と同じ出し方） */}
                             {coWorkersList.map((name, idx) => {
                               const member = findStaffByName(staff, name);
                               return (
                                 <PersonHover key={idx} {...personHoverProps(member, name)}>
-                                  <NameBadge name={name} member={member} />
+                                  <NameBadge name={name} member={member} compact />
                                 </PersonHover>
                               );
                             })}

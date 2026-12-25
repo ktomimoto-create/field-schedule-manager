@@ -53,18 +53,23 @@ export const PrefChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
  * 値は札の中の名前以外の幅＝顔・すき間・余白と、札の横に並べるものの幅）。
  * full を付けると姓名で出す（行動予定表の対応者。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」）。
  * 姓名は 11px より小さくせず、入らなければ姓と名で 2 行にする（.name-badge-text の word-break: keep-all）
+ * compact は細い列（行動予定表の同行者）用。すき間を詰めて文字を列の幅に合わせ、それでも入らない狭さでは顔を省いて名前を全部見せる
+ * （.name-badge.is-compact。親に container-type: inline-size が要る。2026-12-25 上田さん「同行者見切れてる、枠と名前が触れてる」）
  * 名簿に無い長い名前（委託の会社名）のカタカナは半角で出す（companyLabel。2026-12-23 上田さん「委託に行を広く使わせたくない」）
  */
-export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean }> = ({ name, member, fitReservePx, full }) => {
+export const NameBadge: React.FC<{ name: string; member?: Staff; fitReservePx?: number; full?: boolean; compact?: boolean }> = ({ name, member, fitReservePx, full, compact }) => {
   const shortName = getShortName(name);
   const fullLabel = full ? getFullName(name) : shortName;
   const label = member ? fullLabel : companyLabel(fullLabel);
   const fit = `min(0.8rem, calc((100cqw - ${fitReservePx}px) / ${textEm(label)}))`;
-  const style = fitReservePx === undefined
+  const len = textEm(label);
+  const style = compact
+    ? ({ '--len': len } as React.CSSProperties)
+    : fitReservePx === undefined
     ? undefined
     : { fontSize: full ? `max(11px, ${fit})` : fit };
   return (
-    <span className={`name-badge${full ? ' is-full' : ''}`} style={style} title={label !== fullLabel ? fullLabel : undefined}>
+    <span className={`name-badge${full ? ' is-full' : ''}${compact ? ' is-compact' : ''}${compact && len >= 3 ? ' is-long' : ''}`} style={style} title={label !== fullLabel ? fullLabel : undefined}>
       {member?.avatar_url ? (
         <img className="name-badge-face" src={member.avatar_url} alt="" />
       ) : (

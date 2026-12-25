@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-25a',
+    date: '2026-12-25',
+    sections: [
+      {
+        heading: '行動予定の表',
+        items: [
+          '同行者の名前（「小野木」など）が札からはみ出して、枠の線に触れていたのを直しました。画面がとても狭いときは、顔写真を省いて名前を全部出します。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-24',
     date: '2026-12-24',
     sections: [
