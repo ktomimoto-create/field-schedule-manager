@@ -56,7 +56,11 @@ const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => 
 };
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
-const STAGE_COLOR: Record<VisitStage, string> = { todo: '#94a3b8', moving: '#2563eb', working: '#0891b2', done: '#059669' };
+// 訪問先のピンの色。地図にある色（公園・IC の緑、海・川の水色、道路の灰色）は使わない（2026-12-25 上田さん「類似色あるから見づらい」）。
+// 未着手＝紫（一覧の番号の色に近い）、移動中・作業中＝人の状態と同じ青・橙、完了＝濃い紺に一覧と同じ緑のチェック・番号
+const STAGE_COLOR: Record<VisitStage, string> = { todo: '#7c3aed', moving: '#2563eb', working: '#d97706', done: '#0f172a' };
+/** ほかの人の、番号の無い完了のピンに入れるチェック */
+const DONE_CHECK = '<svg class="dm-site-pin-check" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 /** まとめたピンの色: 作業中 → 移動中 → 未着手 → 完了 の順に、いちばん今に近い段階 */
 const groupStage = (stages: VisitStage[]): VisitStage =>
   (['working', 'moving', 'todo', 'done'] as const).find(st => stages.includes(st)) ?? 'todo';
@@ -514,7 +518,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
           return ll ? [{ no: i + 1, ll, item: v }] : [];
         });
         for (const g of groupBySite(visits)) {
-          const color = STAGE_COLOR[groupStage(g.items.map(v => v.stage))];
+          const stage = groupStage(g.items.map(v => v.stage));
           const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
           const label = siteLabelLines(g.nos, names).map(l => `<div>${escapeHtml(l)}</div>`).join('');
           out.push({
@@ -522,9 +526,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             lat: g.ll.lat,
             lng: g.ll.lng,
             zIndex: 500,
-            html: `<div class="dm-site-pin is-selected${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            html: `<div class="dm-site-pin is-selected is-${stage}${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
             tooltip: g.items
-              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
+              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
               .join('\n'),
             onClick: () => setSelectedKey(p.key),
           });
@@ -538,9 +542,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             id: `s-${p.key}-${v.schedule.id}`,
             lat: ll.lat,
             lng: ll.lng,
-            zIndex: 0,
-            html: `<div class="dm-site-pin" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body"></div></div>`,
-            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
+            // 重なったら、これから行く所を上に出す
+            zIndex: v.stage === 'done' ? 0 : 10,
+            html: `<div class="dm-site-pin is-${v.stage}" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body">${v.stage === 'done' ? DONE_CHECK : ''}</div></div>`,
+            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             onClick: () => setSelectedKey(p.key),
           });
         });
