@@ -16,6 +16,12 @@ describe('overzoomTile', () => {
     expect(overzoomTile(0, 0, 20, 10, 9)).toBeNull()
     expect(overzoomTile(0, -1, 10, 10, 9)).toBeNull()
   })
+  it('偶数の拡大にしかタイルが無いとき、奇数の拡大では 1 段粗いタイルを 2 倍にする', () => {
+    expect(overzoomTile(455, 201, 9, 10, 9, 2)).toEqual({ z: 8, x: 227, y: 100, scale: 2, left: -256, top: -256 })
+    expect(overzoomTile(227, 100, 8, 10, 9, 2)).toEqual({ z: 8, x: 227, y: 100, scale: 1, left: -0, top: -0 })
+    // 拡大 11 からは、これまでどおり 10 のタイルから
+    expect(overzoomTile(1801, 800, 11, 10, 9, 2)).toMatchObject({ z: 10, scale: 2 })
+  })
   it('経度方向ははみ出しても折り返す', () => {
     expect(overzoomTile(-1, 0, 1, 10, 9)!.x).toBe(1)
   })

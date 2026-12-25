@@ -8,7 +8,7 @@ import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
 import { formatDistance, nearestPeople } from '../utils/nearestPeople';
 import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
 import { useBranchBase } from '../utils/route';
-import { nearestFrame, RAIN_MAX_ZOOM, useWeather } from '../utils/weather';
+import { nearestFrame, RAIN_MAX_ZOOM, RAIN_ZOOM_STEP, useWeather } from '../utils/weather';
 import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
 import { StaffAvatar } from './ScheduleCards';
@@ -459,7 +459,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const rainFrame = weather.now != null ? nearestFrame(weather.frames, rainAt ?? weather.now) : null;
   const rainUrl = rainFrame?.url ?? null;
   const rainOverlay = useMemo<MapTileOverlay | null>(
-    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
+    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, zoomStep: RAIN_ZOOM_STEP, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
     [rainUrl]
   );
   // 台風: 経路（赤）・強風域（黄の円）・予報の進路（白の点線）と予報円（白の点線の円）・中心の名札

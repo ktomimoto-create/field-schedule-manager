@@ -16,6 +16,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-25d',
+    date: '2026-12-25',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: ['地図の拡大の段階によって、雨が降っていても雨雲が出ないことがあったのを直しました。どの拡大でも出ます。'],
+      },
+    ],
+  },
+  {
     id: '2026-12-25c',
     date: '2026-12-25',
     sections: [
