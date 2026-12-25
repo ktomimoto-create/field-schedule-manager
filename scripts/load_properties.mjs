@@ -30,7 +30,9 @@ if (csvIdx === -1 || !args[csvIdx + 1]) {
 }
 const csvPath = args[csvIdx + 1];
 
-// Supabase 接続情報は frontend/.env.local から読む（値の手打ち禁止・タイプミス事故防止）
+// 接続先の URL は frontend/.env.local から読む（値の手打ち禁止・タイプミス事故防止）。
+// キーは FC の同期と同じ専用キー（環境変数 FSM_SUPABASE_KEY。登録は scripts/setup_fc_env.ps1）。
+// 画面用の anon キーは物件マスタに書き込めないので使わない
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const env = Object.fromEntries(
   readFileSync(join(root, 'frontend', '.env.local'), 'utf-8')
@@ -39,9 +41,14 @@ const env = Object.fromEntries(
     .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()])
 );
 const BASE = `${env.VITE_SUPABASE_URL}/rest/v1`;
+const KEY = (process.env.FSM_SUPABASE_KEY || '').trim();
+if (!KEY) {
+  console.error('環境変数 FSM_SUPABASE_KEY がありません。scripts/setup_fc_env.ps1 で登録し、ターミナルを開き直してください。');
+  process.exit(1);
+}
 const HEADERS = {
-  apikey: env.VITE_SUPABASE_ANON_KEY,
-  Authorization: `Bearer ${env.VITE_SUPABASE_ANON_KEY}`,
+  apikey: KEY,
+  Authorization: `Bearer ${KEY}`,
   'Content-Type': 'application/json',
 };
 
