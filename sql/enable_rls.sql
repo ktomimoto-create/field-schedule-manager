@@ -5,7 +5,7 @@
 -- 方針:
 --   1. 全テーブルで RLS を有効化（警告を解消）
 --   2. ログイン中のユーザー (authenticated): 閲覧・登録・更新・削除の全操作を許可
---   3. 未ログイン (anon): 画面初期表示用の閲覧 (SELECT) のみ許可、改ざん・削除は完全遮断
+--   3. 未ログイン (anon): 何も許可しない（2026-12-25 に閲覧も閉じた。sql/2026-12-25_close_anon_read.sql）
 -- ==============================================================================
 
 -- 1. 全対象テーブルの RLS を有効化
@@ -43,11 +43,4 @@ create policy "Allow all for authenticated users" on public.schedules for all to
 create policy "Allow all for authenticated users" on public.fc_requests for all to authenticated using (true) with check (true);
 create policy "Allow all for authenticated users" on public.fc_sync_status for all to authenticated using (true) with check (true);
 
--- 4. 未ログイン（anon）: 画面初期ロード用（閲覧のみ許可、書き込み・削除は完全禁止）
-create policy "Allow read for anon users" on public.properties for select to anon using (true);
-create policy "Allow read for anon users" on public.work_types for select to anon using (true);
-create policy "Allow read for anon users" on public.staff for select to anon using (true);
-create policy "Allow read for anon users" on public.audit_logs for select to anon using (true);
-create policy "Allow read for anon users" on public.schedules for select to anon using (true);
-create policy "Allow read for anon users" on public.fc_requests for select to anon using (true);
-create policy "Allow read for anon users" on public.fc_sync_status for select to anon using (true);
+-- 4. 未ログイン（anon）用のポリシーは作らない。表の権限を外す SQL は sql/2026-12-25_close_anon_read.sql
