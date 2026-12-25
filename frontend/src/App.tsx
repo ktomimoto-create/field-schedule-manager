@@ -36,6 +36,7 @@ import { fetchAllRows } from './utils/fetchAllRows';
 import { SCHEDULE_SELECT, createScheduleSync, toSchedule, type ScheduleRow } from './utils/scheduleSync';
 import { readScheduleVersions, readSchedulesByIds } from './utils/scheduleSyncApi';
 import { keepIfSame } from './utils/keepIfSame';
+import { requireSession } from './utils/requireSession';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
 import { isPendingTransfer, markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
@@ -218,7 +219,11 @@ function App() {
     setFeUnavailable(snap.unavailable);
     setFePositions(snap.positions);
   }, [isSandboxMode, feReader]);
+  const [user, setUser] = useState<any>(null);
+  // 購読などの目印は id にする。user は、画面に戻るたびの知らせ（SIGNED_IN）で中身が同じでも新しい物になる
+  const userId: string | undefined = user?.id;
   useEffect(() => {
+    if (!userId) return;
     const first = setTimeout(() => void refreshFeEvents(), 0);
     if (isSandboxMode) {
       const unsubscribe = subscribeSandboxFeEvents(() => void refreshFeEvents());
@@ -236,7 +241,7 @@ function App() {
       clearInterval(t);
       document.removeEventListener('visibilitychange', poll);
     };
-  }, [refreshFeEvents, isSandboxMode]);
+  }, [refreshFeEvents, isSandboxMode, userId]);
 
   // 同期保存（コピペ等）時の採番競合防止用の一時プール (キー: "YYYY-MM-DD", 値: 使用済みコースのSet)
   const tempUsedCoursesRef = useRef<Record<string, Set<number>>>({});
@@ -350,9 +355,6 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     localStorage.setItem('theme', theme);
   }, [theme]);
 
-  const [user, setUser] = useState<any>(null);
-  // 購読などの目印は id にする。user は、画面に戻るたびの知らせ（SIGNED_IN）で中身が同じでも新しい物になる
-  const userId: string | undefined = user?.id;
   // ログアウト・ログインし直したら、FE 画面から開いた印は戻す（次の人の表が「自分の予定だけ」で始まらないように）
   useEffect(() => {
     setOpenedFromFe(false);
@@ -393,8 +395,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     setDayCloseUnavailable(unavailable);
   }, [isSandboxMode]);
   useEffect(() => {
+    if (!userId) return;
     const first = setTimeout(() => void refreshDayCloses(), 0);
-    if (isSandboxMode || !user) return () => clearTimeout(first);
+    if (isSandboxMode) return () => clearTimeout(first);
     const channel = supabase
       .channel('day-closes-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'fsm_day_closes' }, () => void refreshDayCloses())
@@ -405,7 +408,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       clearInterval(t);
       supabase.removeChannel(channel);
     };
-  }, [refreshDayCloses, isSandboxMode, user]);
+  }, [refreshDayCloses, isSandboxMode, userId]);
   // 確定した日・拠点の予定を変えようとしたら止める。管理者も、確定を取り消してからでないと変えられない
   // （知らせは 3 秒に 1 回まで。時刻はモジュールの変数に持つ）
   const blockedByDayClose = (...items: (Pick<Schedule, 'date' | 'branch' | 'notes'> | null | undefined)[]): boolean => {
@@ -1244,6 +1247,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // 名簿・作業種別と、社員名簿の顔写真・部署。中身が同じなら入れ替えない（名簿を受け取る画面がまるごと描き直しになるため）
   const loadMasters = async () => {
+    await requireSession();
     const [staffRes, workTypesRes, profilesRes] = await Promise.all([
       supabase.from('staff').select('*'),
       supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
@@ -1383,15 +1387,17 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     }
   };
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
   const loadMastersRef = useRef(loadMasters);
+  const firstLoadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     reloadAllRef.current = () => void fetchData(true);
     loadMastersRef.current = loadMasters;
+    firstLoadRef.current = () => void fetchData();
   });
+  // 予定・名簿はログインしてから読む（ログイン前は何も読まない）
+  useEffect(() => {
+    if (userId) firstLoadRef.current();
+  }, [userId]);
 
   // 他ユーザーの変更をリアルタイム反映:
   // schedules の INSERT/UPDATE/DELETE を購読し、変わった予定だけを読んで差し替える。
@@ -2153,6 +2159,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               Microsoft アカウントでログイン
             </button>
 
+            {/* デモログインは開発の画面（npm run dev）だけ。公開している画面には出さない */}
+            {import.meta.env.DEV && (<>
             <div className="demo-login-divider">
               <span>またはデモ環境でテスト</span>
             </div>
@@ -2172,6 +2180,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                 黒川（大阪支店デモ）
               </button>
             </div>
+            </>)}
           </div>
         </div>
       ) : (

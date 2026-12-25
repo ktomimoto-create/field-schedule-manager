@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import { fetchAllRows } from './fetchAllRows';
+import { requireSession } from './requireSession';
 import { SCHEDULE_SELECT, type ScheduleRow, type VersionRow } from './scheduleSync';
 
 const READ_TIMEOUT_MS = 20_000;
@@ -8,6 +9,7 @@ const IDS_PER_READ = 100;
 
 /** 指定した id の予定を読む。消えた予定は返らない */
 export const readSchedulesByIds = async (ids: number[]): Promise<ScheduleRow[]> => {
+  await requireSession();
   const chunks: number[][] = [];
   for (let i = 0; i < ids.length; i += IDS_PER_READ) chunks.push(ids.slice(i, i + IDS_PER_READ));
   const pages = await Promise.all(chunks.map(async chunk => {
@@ -25,6 +27,7 @@ export const readSchedulesByIds = async (ids: number[]): Promise<ScheduleRow[]> 
 
 /** 全部の予定の id と版だけを読む */
 export const readScheduleVersions = async (): Promise<VersionRow[]> => {
+  await requireSession();
   const { data, error } = await fetchAllRows<VersionRow>((from, to) =>
     supabase
       .from('schedules')
