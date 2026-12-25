@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-25c',
+    date: '2026-12-25',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '訪問先のピンを、地図の色に紛れない色に変えました。これから行く所は紫、移動中は青、作業中は橙、完了は濃い紺に緑のチェックです。',
+          'ピンを少し大きくして、ふちをはっきりさせました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-25b',
     date: '2026-12-25',
     sections: [

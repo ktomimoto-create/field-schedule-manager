@@ -248,15 +248,19 @@
 }
 .dm-site-pin-body {
   position: absolute;
-  left: -8px;
-  top: -22px;
-  width: 16px;
-  height: 16px;
+  left: -10px;
+  top: -25px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   border: 2px solid #fff;
   border-radius: 50% 50% 50% 0;
   background: var(--c);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  /* 白いふちは明るい地図に溶けるので、外側にもう 1 本濃い線を付ける */
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6), 0 1px 4px rgba(0, 0, 0, 0.4);
   transform: rotate(-45deg);
 }
 .dm-site-pin.is-selected .dm-site-pin-body {
@@ -265,7 +269,16 @@
   width: 28px;
   height: 28px;
   border-width: 2px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+/* 完了のしるしは一覧と同じ緑 */
+.dm-site-pin-check {
+  flex: none;
+  transform: rotate(45deg);
+  color: #4ade80;
+}
+.dm-site-pin.is-done .dm-site-pin-no {
+  color: #4ade80;
 }
 /* 同じ敷地の訪問をまとめたピン（番号が「1・2」と長いので一回り大きく） */
 .dm-site-pin.is-group .dm-site-pin-body {
@@ -642,7 +655,7 @@
 .dm-seg:only-child { border-radius: 4px; }
 .dm-seg.is-done { background: color-mix(in oklch, var(--dm-prog-b) var(--tone, 100%), var(--dm-prog-a)); }
 .dm-seg.is-moving { background: color-mix(in srgb, #2563eb 22%, transparent); box-shadow: inset 0 0 0 1px #2563eb; }
-.dm-seg.is-working { background: color-mix(in srgb, #0891b2 24%, transparent); box-shadow: inset 0 0 0 1px #0891b2; }
+.dm-seg.is-working { background: color-mix(in srgb, #d97706 24%, transparent); box-shadow: inset 0 0 0 1px #d97706; }
 /* 残りの件数。数字の桁が全員で縦にそろうよう固定の幅にする */
 .dm-left {
   flex: 0 0 auto;
