@@ -769,9 +769,9 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     <th>氏名</th>
                     <th style={{ width: '40px', textAlign: 'center' }}>拠点</th>
                     <th>メールアドレス</th>
-                    <th style={{ width: '66px' }}>社員番号</th>
+                    <th style={{ width: '92px' }}>社員番号</th>
                     <th style={{ width: '110px' }}>デフォルトコース</th>
-                    <th style={{ width: '96px' }}>アクセス権限</th>
+                    <th style={{ width: '128px' }}>アクセス権限</th>
                     <th
                       style={{ width: '88px', textAlign: 'center' }}
                       title="オンライン: 開いていて 15 分以内に操作した人／退席中: 15 分以上操作なし／オフライン: 30 分以上操作なし、または画面を閉じている"
@@ -784,7 +784,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     >
                       最終ログイン
                     </th>
-                    <th style={{ width: '48px' }}>状態</th>
+                    <th style={{ width: '92px', textAlign: 'center' }}>状態</th>
                     <th style={{ width: '98px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '64px', textAlign: 'center' }}>アクション</th>
                   </tr>
@@ -804,13 +804,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                                 src={st.avatar_url} 
                                 alt={st.name} 
                                 className="master-staff-avatar" 
-                                style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover' }}
+                                style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover' }}
                               />
                             ) : (
                               <div className="master-staff-avatar-placeholder" style={{ 
                                 backgroundColor: 'var(--primary)', 
-                                width: '28px', 
-                                height: '28px', 
+                                width: '26px', 
+                                height: '26px', 
                                 borderRadius: '50%', 
                                 display: 'flex', 
                                 alignItems: 'center', 
@@ -895,17 +895,17 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             />
                           ) : normalizeRole(st.role) === 'developer' ? (
                             <span className="badge-admin">
-                              <Shield size={10} style={{ marginRight: '2px' }} />
+                              <Shield size={12} />
                               開発者
                             </span>
                           ) : normalizeRole(st.role) === 'manager' ? (
                             <span className="badge-admin" style={{ opacity: 0.85 }}>
-                              <Shield size={10} style={{ marginRight: '2px' }} />
+                              <Shield size={12} />
                               予定管理者
                             </span>
                           ) : normalizeRole(st.role) === 'viewer' ? (
-                            <span className="text-muted" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
-                              <Eye size={10} style={{ marginRight: '2px' }} />
+                            <span className="text-muted master-role-viewer" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
+                              <Eye size={12} />
                               閲覧者
                             </span>
                           ) : (
@@ -942,7 +942,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             );
                           })()}
                         </td>
-                        <td>
+                        <td style={{ textAlign: 'center' }}>
                           {isEditing ? (
                             <Select
                               className="form-control form-control-sm"
