@@ -351,6 +351,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   }, [theme]);
 
   const [user, setUser] = useState<any>(null);
+  // 購読などの目印は id にする。user は、画面に戻るたびの知らせ（SIGNED_IN）で中身が同じでも新しい物になる
+  const userId: string | undefined = user?.id;
   // ログアウト・ログインし直したら、FE 画面から開いた印は戻す（次の人の表が「自分の予定だけ」で始まらないように）
   useEffect(() => {
     setOpenedFromFe(false);
@@ -1397,7 +1399,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 版だけを照らし合わせる。名簿と作業種別は知らせが来ないので、戻ったときと 10 分ごとに読む。
   // ※お試しモード中は他者の変更を受信せず、完全なローカル環境を維持する。
   useEffect(() => {
-    if (!user || isSandboxMode) return;
+    if (!userId || isSandboxMode) return;
     scheduleSync.setActive(true);
     const catchUp = () => {
       void scheduleSync.check();
@@ -1430,7 +1432,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };
-  }, [user, isSandboxMode, scheduleSync]);
+  }, [userId, isSandboxMode, scheduleSync]);
 
   const [lrtDetailSchedule, setLrtDetailSchedule] = useState<Schedule | null>(null);
 
