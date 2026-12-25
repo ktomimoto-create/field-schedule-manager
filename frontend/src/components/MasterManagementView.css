@@ -131,7 +131,7 @@
   background: var(--bg-column-header);
   color: var(--text-secondary);
   font-weight: 600;
-  padding: 0.35rem 0.6rem;
+  padding: 0.35rem 0.5rem;
   border-bottom: 1px solid var(--border-glass);
   white-space: nowrap;
 }
@@ -139,7 +139,7 @@
 /* 1 人 1 行。バッジや列の文字を折り返さず、編集中（入力欄 28px）も同じ高さのままにする（2026-12-25 上田さん） */
 .master-table td {
   height: 34px;
-  padding: 2px 0.6rem;
+  padding: 2px 0.5rem;
   box-sizing: border-box;
   white-space: nowrap;
   line-height: 1.5;

@@ -766,12 +766,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
               <table className="master-table">
                 <thead>
                   <tr>
-                    <th>氏名</th>
+                    {/* 全部の列に幅を決めておく。決めていない列があると、広い画面で余った幅がそこだけに寄る（2026-12-25 上田さん）。
+                        minWidth は、狭い画面で編集を押したときに入力欄の字が切れない幅 */}
+                    <th style={{ width: '170px' }}>氏名</th>
                     <th style={{ width: '40px', textAlign: 'center' }}>拠点</th>
-                    <th>メールアドレス</th>
-                    <th style={{ width: '92px' }}>社員番号</th>
+                    <th style={{ width: '210px' }}>メールアドレス</th>
+                    <th style={{ width: '92px', minWidth: '92px' }}>社員番号</th>
                     <th style={{ width: '110px' }}>デフォルトコース</th>
-                    <th style={{ width: '128px' }}>アクセス権限</th>
+                    <th style={{ width: '128px', minWidth: '122px' }}>アクセス権限</th>
                     <th
                       style={{ width: '88px', textAlign: 'center' }}
                       title="オンライン: 開いていて 15 分以内に操作した人／退席中: 15 分以上操作なし／オフライン: 30 分以上操作なし、または画面を閉じている"
@@ -784,7 +786,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     >
                       最終ログイン
                     </th>
-                    <th style={{ width: '92px', textAlign: 'center' }}>状態</th>
+                    <th style={{ width: '92px', minWidth: '84px', textAlign: 'center' }}>状態</th>
                     <th style={{ width: '98px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '64px', textAlign: 'center' }}>アクション</th>
                   </tr>
