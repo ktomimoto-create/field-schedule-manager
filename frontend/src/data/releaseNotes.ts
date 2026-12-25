@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-25b',
+    date: '2026-12-25',
+    sections: [
+      {
+        heading: '設定（マスタ管理）',
+        items: [
+          'メンバーの一覧で「予定管理者」が 2 行に、「有効」「無効」が縦に折れていたのを直し、1 人 1 行の高さにそろえました。1 画面に見える人数が増えます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-25a',
     date: '2026-12-25',
     sections: [
