@@ -2,27 +2,26 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import type { Staff } from '../../types';
 import { getFullName, getShortName } from '../../types';
-import { boxText } from '../../utils/addedSchedule';
 import { companyLabel, textEm } from '../../utils/halfKana';
 import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
 import { placeToneTitle, prefShortLabel } from '../../utils/placeTone';
 import { workTypeKey } from '../../utils/scheduleDisplay';
 import type { PlaceLabel } from '../../utils/usePlaceLabel';
+import type { TypeBox } from '../../utils/unitSpec';
 
 // 表の 1 行のセルの中身（行動予定表と月間予定表で同じ見た目にするための共通の部品。2026-12-22 上田さん
 // 「月間予定表は行動予定表をベースにしたい」）。見た目の CSS は GridView.css（.grid-chip・.name-badge など）。
 
-/** タイプのバッジ。空なら何も出さない */
-export const TypeChip: React.FC<{ type: string | null | undefined }> = ({ type }) => {
-  const t = (type || '').trim();
-  return t ? <span className="grid-chip" title={`タイプ: ${type}`}>{type}</span> : null;
-};
+/** 予定に入っていない値を物件マスタから出しているときの、ツールチップの添え書き */
+const masterNote = (fromMaster: boolean): string => (fromMaster ? '（物件マスタから）' : '');
+
+/** タイプのバッジ。予定が空なら物件マスタの値、それも無ければ何も出さない */
+export const TypeChip: React.FC<{ value: TypeBox }> = ({ value: { type, typeFromMaster } }) =>
+  type ? <span className="grid-chip" title={`タイプ: ${type}${masterNote(typeFromMaster)}`}>{type}</span> : null;
 
 /** BOX のバッジ（「追加」の印の BOX は出さない。追加は物件名の横の AddedBadge で出す） */
-export const BoxChip: React.FC<{ box: string | null | undefined }> = ({ box }) => {
-  const t = boxText(box);
-  return t ? <span className="grid-chip is-box" title={`BOX: ${t}`}>{t}</span> : null;
-};
+export const BoxChip: React.FC<{ value: TypeBox }> = ({ value: { box, boxFromMaster } }) =>
+  box ? <span className="grid-chip is-box" title={`BOX: ${box}${masterNote(boxFromMaster)}`}>{box}</span> : null;
 
 /** 種別のバッジ（障害＝橙・2 次＝紫などの色分け） */
 export const WorkTypeChip: React.FC<{ workType: string | null | undefined }> = ({ workType }) => {
