@@ -137,7 +137,6 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [propertySuggestions, setPropertySuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [searchTimeout, setSearchTimeout] = useState<any>(null);
-  const [activeHoverId, setActiveHoverId] = useState<number | null>(null);
 
   // 依頼番号→FC同期データ補完用
   const [requestNumberHint, setRequestNumberHint] = useState('');
@@ -178,7 +177,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
           .limit(10);
         if (!error && data) {
           setPropertySuggestions(data);
-          setShowSuggestions(data.length > 0);
+          // 読み終わる前に次の欄へ移っていたら出さない（blur のあとに開くと、閉じるきっかけが無く残り続ける）
+          setShowSuggestions(data.length > 0 && document.activeElement?.id === 'unit_number');
         }
       } catch (err) {
         console.error('Failed to search properties:', err);
@@ -805,45 +805,18 @@ ${description || ''}
                 disabled={isInputDisabled}
               />
               {showSuggestions && (
-                <ul className="property-suggestions-list" style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  zIndex: 1000,
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-glass)',
-                  borderRadius: '6px',
-                  boxShadow: '0 8px 16px -2px rgba(0, 0, 0, 0.12)',
-                  maxHeight: '200px',
-                  overflowY: 'auto',
-                  padding: '4px 0',
-                  margin: '2px 0 0 0',
-                  listStyle: 'none'
-                }}>
+                <ul className="property-suggestions-list">
                   {propertySuggestions.map((prop) => (
                     <li
                       key={prop.id}
-                      onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
-                      onMouseEnter={() => setActiveHoverId(prop.id)}
-                      onMouseLeave={() => setActiveHoverId(null)}
-                      style={{
-                        padding: '8px 12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        borderBottom: '1px solid var(--border-glass)',
-                        fontSize: '0.85rem',
-                        lineHeight: 1.4,
-                        backgroundColor: activeHoverId === prop.id ? 'var(--hover-bg, rgba(99,102,241,0.1))' : 'transparent'
-                      }}
-                      onMouseDown={(e) => e.preventDefault()}
                       className="suggestion-item"
+                      onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
+                      onMouseDown={(e) => e.preventDefault()}
                     >
-                      <div style={{ fontWeight: 700 }}>
+                      <div className="suggestion-name">
                         号機: {prop.unit_number} - {prop.property_name}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted, #64748b)', marginTop: '2px' }}>
+                      <div className="suggestion-sub">
                         住所: {prop.address} | 型式: {prop.model_type}
                       </div>
                     </li>
@@ -883,7 +856,7 @@ ${description || ''}
             </div>
 
             <div className="form-group sm-field">
-              <div className="sm-label-row">
+              <div className="sm-label-row is-tall">
                 <label htmlFor="staff-input">対応者</label>
                 {canSuggest && (
                   <button
@@ -912,7 +885,9 @@ ${description || ''}
               />
             </div>
             <div className="form-group sm-field">
-              <label htmlFor="work_type">種別</label>
+              <div className="sm-label-row is-tall">
+                <label htmlFor="work_type">種別</label>
+              </div>
               <Select
                 id="work_type"
                 className="form-control"

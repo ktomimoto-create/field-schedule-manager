@@ -1475,6 +1475,49 @@ main {
 .sm-label-row > label {
   margin-bottom: 0 !important;
 }
+/* 「入れられそうな人」のボタン（24px）が入る行。ボタンが無いときも、横の「種別」も同じ高さにして、欄の位置を動かさない */
+.sm-label-row.is-tall {
+  min-height: 24px;
+  margin-bottom: 6px;
+}
+/* 号機を打ったときに出る物件の候補。枠線と区切り線は付けず、丸みと影で浮かせる */
+.property-suggestions-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  box-sizing: border-box;
+  max-height: 232px;
+  margin: 6px 0 0;
+  padding: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  list-style: none;
+  border: none;
+  border-radius: 16px;
+  background: var(--bg-secondary);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.suggestion-item {
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.suggestion-item:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.suggestion-name {
+  font-weight: 700;
+}
+.suggestion-sub {
+  margin-top: 2px;
+  color: var(--text-muted, #64748b);
+  font-size: 0.75rem;
+}
 .sm-field.form-group .sm-check {
   display: inline-flex;
   flex-direction: row;
