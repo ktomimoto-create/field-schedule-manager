@@ -24,6 +24,7 @@ import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
+import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
@@ -57,6 +58,12 @@ const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => 
   const st = STATUS[status];
   return <st.icon size={size} color={st.color} fill={st.filled ? st.color : 'none'} strokeWidth={st.filled ? 0 : 2} aria-hidden />;
 };
+/** 訪問先のピンの小さな印（未完了・完了の切替に使う。色と形は地図のピンと同じ） */
+const MiniPin = ({ done = false }: { done?: boolean }) => (
+  <span className={`dm-mini-pin${done ? ' is-done' : ''}`} aria-hidden>
+    {done && <Check size={8} strokeWidth={4} />}
+  </span>
+);
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
 // 訪問先のピンの色。地図にある色（公園・IC の緑、海・川の水色、道路の灰色）は使わない（2026-12-25 上田さん「類似色あるから見づらい」）。
@@ -155,6 +162,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     onDateChange?.(d.toISOString().slice(0, 10));
   };
   const [filter, setFilter] = useState<Status | 'all'>('all');
+  /** 地図に出す訪問先のピン（すべて・未完了だけ・完了だけ）。開き直すと「すべて」に戻る */
+  const [pinFilter, setPinFilter] = useState<PinFilter>('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
@@ -609,14 +618,15 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (!p) return null;
     const stops: PinStop<{ schedule: Schedule; stage: VisitStage }>[] = buildDayState(p.visits, p.events).visits.map((v, i) => ({
       no: i + 1,
-      ll: sitePos[(v.schedule.unit_number || '').trim()] ?? null,
+      // 未完了だけを出しているときは、終わった所・行かない所を順路に入れない
+      ll: pinFilter !== 'open' || isPinShown('open', v.stage, v.schedule.result) ? sitePos[(v.schedule.unit_number || '').trim()] ?? null : null,
       begun: v.stage !== 'todo',
       item: v,
     }));
     const tr = transportByKey.get(p.key);
     return { person: p, stops, mode: tr ? (tr.kind === 'train' ? 'transit' as const : 'car' as const) : travelModeOf(p.visits, false) };
-  }, [dropPin, shown, selectedKey, sitePos, transportByKey]);
-  const insertNo = insertBase && insertAfter?.key === insertBase.person.key ? insertBase.stops.find(s => s.item.schedule.id === insertAfter.id)?.no ?? null : null;
+  }, [dropPin, shown, selectedKey, sitePos, transportByKey, pinFilter]);
+  const insertNo = insertBase && insertAfter?.key === insertBase.person.key ? insertBase.stops.find(s => s.ll && isPinShown(pinFilter, s.item.stage, s.item.schedule.result) && s.item.schedule.id === insertAfter.id)?.no ?? null : null;
   const inserted = useMemo(
     () => (dropPin && insertBase && insertNo != null ? insertPinAfter(insertBase.stops, insertNo, dropPin, insertBase.mode) : null),
     [dropPin, insertBase, insertNo],
@@ -632,7 +642,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
         const visits = day.visits.flatMap((v, i) => {
           const ll = sitePos[(v.schedule.unit_number || '').trim()];
-          return ll ? [{ no: i + 1, ll, item: v }] : [];
+          return ll && isPinShown(pinFilter, v.stage, v.schedule.result) ? [{ no: i + 1, ll, item: v }] : [];
         });
         for (const g of groupBySite(visits)) {
           const stage = groupStage(g.items.map(v => v.stage));
@@ -659,7 +669,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
         day.visits.forEach((v, i) => {
           const ll = sitePos[(v.schedule.unit_number || '').trim()];
-          if (!ll) return;
+          if (!ll || !isPinShown(pinFilter, v.stage, v.schedule.result)) return;
           out.push({
             id: `s-${p.key}-${v.schedule.id}`,
             lat: ll.lat,
@@ -730,7 +740,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       });
     }
     return out;
-  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey, dropPin, insertNo]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey, dropPin, insertNo, pinFilter]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -775,7 +785,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const path: LatLng[] = [];
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
-      if (!ll) continue;
+      if (!ll || !isPinShown(pinFilter, v.stage, v.schedule.result)) continue; // 線も、出しているピンだけをつなぐ
       // 同じ敷地（100m 以内）が続くときは 1 点にする（ピンも 1 つにまとめているため）
       if (isSameSite(path[path.length - 1], ll)) continue;
       path.push(ll);
@@ -783,7 +793,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const route: MapLine[] = path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
     // 予定の順路の上に、実際に通った道を重ねる
     return [...route, ...trailLine];
-  }, [shown, sitePos, selectedKey, trailPositions, today, dropPin, inserted]);
+  }, [shown, sitePos, selectedKey, trailPositions, today, dropPin, inserted, pinFilter]);
   // 台風の線（下）＋選んだ人の順路・通った道（上）
   // 立てたピンから近い 3 人へは点線を引く（一覧と地図の人を結びつける）
   const dropLines = useMemo<MapLine[]>(
@@ -823,7 +833,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const fitAll = () => {
     const pts = [
       ...shown.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
-      ...shown.flatMap(p => p.visits.map(v => sitePos[(v.unit_number || '').trim()])).filter((v): v is LatLng => !!v),
+      ...shown.flatMap(p =>
+        buildDayState(p.visits, p.events)
+          .visits.filter(v => isPinShown(pinFilter, v.stage, v.schedule.result))
+          .map(v => sitePos[(v.schedule.unit_number || '').trim()]),
+      ).filter((v): v is LatLng => !!v),
     ];
     if (pts.length) mapRef.current?.fit(pts, 14);
   };
@@ -1218,6 +1232,23 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     <span className="dm-tool-menu-label"><PanelLeftClose size={16} aria-hidden />地図だけにする</span>
                     {!settings.listOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
                   </button>
+                  <div className="dm-tool-menu-h">訪問先のピン</div>
+                  {(['all', 'open', 'done'] as const).map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={pinFilter === k}
+                      className="dm-tool-menu-item"
+                      onClick={() => {
+                        setPinFilter(k);
+                        setKindMenuOpen(false);
+                      }}
+                    >
+                      <span className="dm-tool-menu-label">{k !== 'all' && <MiniPin done={k === 'done'} />}{PIN_FILTER_LABEL[k]}</span>
+                      {pinFilter === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    </button>
+                  ))}
                   <div className="dm-tool-menu-h">出す人</div>
                   <button
                     type="button"
@@ -1340,6 +1371,24 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               <Expand size={16} />
             </button>
           </span>
+          {!compact && (
+            <span className="dm-tool-group" role="group" aria-label="地図に出す訪問先のピン">
+              {(['open', 'done'] as const).map(k => (
+                <button
+                  key={k}
+                  type="button"
+                  className="dm-tool dm-tool-pins"
+                  aria-pressed={pinFilter === k}
+                  aria-label={`${PIN_FILTER_LABEL[k]}のピンだけにする`}
+                  onClick={() => setPinFilter(pinFilter === k ? 'all' : k)}
+                  title={pinFilter === k ? 'すべてのピンに戻す' : `${PIN_FILTER_LABEL[k]}のピンだけにする`}
+                >
+                  <MiniPin done={k === 'done'} />
+                  <span className="dm-tool-text">{PIN_FILTER_LABEL[k]}</span>
+                </button>
+              ))}
+            </span>
+          )}
           {!compact && (
             <span className="dm-tool-group">
               <button
