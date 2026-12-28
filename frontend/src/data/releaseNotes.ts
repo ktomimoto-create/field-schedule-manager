@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28l',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '左の一覧の「残り」に、キャンセルの予定を数えなくなりました。NG は終わった予定として数えます。右上のカードの完了の件数と「次の訪問」も同じです。',
+          '遅れの時間（+157分 など）が、「分」まで切れずに出るようになりました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28k',
     date: '2026-12-28',
     sections: [

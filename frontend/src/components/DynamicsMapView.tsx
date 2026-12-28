@@ -29,6 +29,7 @@ import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
+import { activeVisitsOf, nextVisitOf } from '../utils/activeVisits';
 import { TimelineView } from './TimelineView';
 import { isResultClosed } from '../utils/result';
 import { weekdayJa } from '../utils/timeline/dates';
@@ -86,6 +87,9 @@ interface Person {
   events: FeEvent[];
   status: Status;
   pos: (LatLng & { at: string }) | null;
+  /** 数える訪問（キャンセルを除く） */
+  totalCount: number;
+  /** 終わった訪問（完了・NG） */
   doneCount: number;
   /** 進みのバーの枠（予定 1 件 = 1 枠） */
   segments: ProgressSegment[];
@@ -184,7 +188,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const map = new Map<string, Person>();
     const ensure = (member: Staff | undefined, name: string) => {
       const key = member ? `id-${member.id}` : `name-${name}`;
-      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, doneCount: 0, segments: [] });
+      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, totalCount: 0, doneCount: 0, segments: [] });
       return map.get(key)!;
     };
     for (const s of todays) {
@@ -207,9 +211,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       // 画面を開いている間に送った位置の方が新しければ、そちらを使う（今日の分だけ）
       const live = p.member ? fePositions.find(fp => fp.staff_id === p.member!.id && jstDate(new Date(fp.recorded_at)) === today) : undefined;
       if (live && (!p.pos || live.recorded_at > p.pos.at)) p.pos = { lat: live.lat, lng: live.lng, at: live.recorded_at };
-      const dayVisits = buildDayState(p.visits, p.events).visits;
+      const dayVisits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
+      p.totalCount = dayVisits.length;
       p.doneCount = dayVisits.filter(v => v.stage === 'done').length;
-      p.segments = progressSegments(dayVisits.map(v => ({ stage: v.stage, label: v.schedule.property_name || v.schedule.work_type || '予定' })));
+      p.segments = progressSegments(dayVisits.map(v => ({ stage: v.stage, label: `${v.schedule.property_name || v.schedule.work_type || '予定'}${(v.schedule.result || '').trim() === 'NG' ? '（NG）' : ''}` })));
     }
     const courseOf = (p: Person) => {
       const n = Number(p.member?.default_course);
@@ -268,7 +273,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (!isToday) return m;
     for (const p of people) {
       const onShift = p.status !== 'off' && p.status !== 'done';
-      const visits = buildDayState(p.visits, p.events).visits;
+      const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
       const d = dwells.get(p.key);
       if (a) m.set(p.key, a);
@@ -282,7 +287,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const m = new Map<string, number>();
     if (!isToday) return m;
     for (const p of people) {
-      const visits = buildDayState(p.visits, p.events).visits;
+      const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const d = currentDelayMin({ visits, ended: p.status === 'done', date: today, nowMs });
       if (d != null) m.set(p.key, d);
     }
@@ -1041,7 +1046,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               const p = personById.get(m.id);
               if (!p) return null;
               const st = STATUS[p.status];
-              const left = Math.max(0, p.visits.length - p.doneCount);
+              const left = Math.max(0, p.totalCount - p.doneCount);
               const tr = transportByKey.get(p.key) ?? null;
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
@@ -1057,9 +1062,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     className="dm-progress"
                     role="progressbar"
                     aria-valuemin={0}
-                    aria-valuemax={p.visits.length}
+                    aria-valuemax={p.totalCount}
                     aria-valuenow={p.doneCount}
-                    title={`完了 ${p.doneCount} / ${p.visits.length}件`}
+                    title={`終わった（完了・NG） ${p.doneCount} / ${p.totalCount}件`}
                   >
                     {p.segments.map((sg, i) => (
                       <span
@@ -1561,9 +1566,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         {cardPerson && cardDay && (() => {
           const st = STATUS[cardPerson.status];
           const last = cardDay.lastEvent;
-          const total = cardDay.visits.length;
-          const done = cardDay.visits.filter(v => v.stage === 'done').length;
-          const nextVisit = cardDay.next?.visit ?? cardDay.visits.find(v => v.stage !== 'done') ?? null;
+          const active = activeVisitsOf(cardDay.visits);
+          const total = active.length;
+          const done = active.filter(v => v.stage === 'done').length;
+          const nextVisit = nextVisitOf(active);
           const addr = cardPosKey ? addrByPos[cardPosKey] : undefined;
           return (
             <div className="dm-card" style={{ ['--c' as string]: st.color }}>
