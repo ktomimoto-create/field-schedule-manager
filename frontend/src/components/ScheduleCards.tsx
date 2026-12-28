@@ -4,7 +4,7 @@ import type { Schedule, Staff } from '../types';
 import { getShortName, cleanMetadata, splitCoWorkers, normalizeTargetTime, isLrtSchedule } from '../types';
 import { statusMeta } from '../utils/scheduleDisplay';
 import { AddedBadge } from './shared/AddedBadge';
-import { boxText } from '../utils/addedSchedule';
+import { useTypeBox } from '../utils/useTypeBox';
 import './ScheduleCards.css';
 
 // 予定のカード表示（予定表の当日一覧と、月間予定表の日ごとの列で使う）
@@ -65,6 +65,7 @@ interface DayScheduleCardsProps {
 
 export const DayScheduleCards: React.FC<DayScheduleCardsProps> = ({ schedules, staff, canEdit, activeLocks, onOpenEditModal, onToggleComplete }) => {
   const [openId, setOpenId] = useState<number | string | null>(null);
+  const typeBoxOf = useTypeBox(schedules);
 
   if (schedules.length === 0) {
     return <div className="sc-empty">登録された予定はありません</div>;
@@ -176,8 +177,8 @@ export const DayScheduleCards: React.FC<DayScheduleCardsProps> = ({ schedules, s
               <dl className="sc-detail">
                 <div><dt>状態</dt><dd>{meta.label}</dd></div>
                 <div><dt>区分</dt><dd>{s.division || '—'}</dd></div>
-                <div><dt>タイプ</dt><dd>{s.type || '—'}</dd></div>
-                <div><dt>BOX</dt><dd>{boxText(s.box) || '—'}</dd></div>
+                <div><dt>タイプ</dt><dd>{typeBoxOf(s).type || '—'}</dd></div>
+                <div><dt>BOX</dt><dd>{typeBoxOf(s).box || '—'}</dd></div>
                 <div><dt>移動</dt><dd>{s.transport || '—'}</dd></div>
                 <div><dt>開始</dt><dd className="sc-num">{s.started_at || '—'}</dd></div>
                 <div><dt>完了</dt><dd className="sc-num">{s.completed_at || '—'}</dd></div>

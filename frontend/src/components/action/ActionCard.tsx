@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { Box, Check, Clock, FilePen, Hash, MapPin, Play, TriangleAlert } from 'lucide-react'
 import type { Schedule } from '../../types'
 import { PROGRESS_LABEL, progressOf } from '../../utils/timeline/progress'
@@ -6,7 +6,7 @@ import { targetTimeBadge } from '../../utils/timeline/parseTargetTime'
 import { workTone } from '../../utils/timeline/workTone'
 import { Spinner } from '../shared/Spinner'
 import { AddedBadge } from '../shared/AddedBadge'
-import { boxText } from '../../utils/addedSchedule'
+import { useTypeBox } from '../../utils/useTypeBox'
 
 interface Props {
   schedule: Schedule
@@ -31,6 +31,7 @@ export function ActionCard({ schedule: s, order, canReport, busy, onOpen, onStar
   const progress = progressOf(s)
   const badge = targetTimeBadge(s.target_time)
   const place = placeOf(s)
+  const box = useTypeBox(useMemo(() => [s], [s]))(s).box
 
   return (
     <article
@@ -66,10 +67,10 @@ export function ActionCard({ schedule: s, order, canReport, busy, onOpen, onStar
             <dd>{s.unit_number}</dd>
           </>
         )}
-        {boxText(s.box) && (
+        {box && (
           <>
             <dt><Box size={12} />BOX</dt>
-            <dd>{boxText(s.box)}</dd>
+            <dd>{box}</dd>
           </>
         )}
         {place && (

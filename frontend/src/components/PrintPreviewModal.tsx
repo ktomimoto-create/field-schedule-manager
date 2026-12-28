@@ -4,6 +4,8 @@ import type { Schedule, Staff } from '../types';
 import { getShortName, splitCoWorkers } from '../types';
 import { Printer, X } from 'lucide-react';
 import { Select } from './shared/Select';
+import { useTypeBox } from '../utils/useTypeBox';
+import { typeBoxForExport } from '../utils/unitSpec';
 import './PrintPreviewModal.css';
 
 interface PrintPreviewModalProps {
@@ -25,6 +27,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
 }) => {
   const [filterStaff, setFilterStaff] = useState<string>(initialFilterStaff);
   const [memos, setMemos] = useState<Record<string, string>>({});
+  const typeBoxOf = useTypeBox(schedules);
 
   if (!isOpen) return null;
 
@@ -167,11 +170,12 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
               ) : (
                 sortedSchedules.map((schedule) => {
                   const staffMember = staff.find(st => st.id === schedule.staff_id);
+                  const { type, box } = typeBoxForExport(schedule, typeBoxOf(schedule));
                   return (
                     <tr key={schedule.id}>
                       <td style={{ textAlign: 'center' }}>{schedule.division || ''}</td>
-                      <td>{schedule.type || ''}</td>
-                      <td>{schedule.box || ''}</td>
+                      <td>{type}</td>
+                      <td>{box}</td>
                       <td>{schedule.unit_number || ''}</td>
                       <td className="bold-cell">{schedule.property_name || ''}</td>
                       <td>{schedule.work_type || ''}</td>

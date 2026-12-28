@@ -26,6 +26,8 @@ import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { AddedBadge } from './shared/AddedBadge';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { currentTypeBoxOf, useTypeBox } from '../utils/useTypeBox';
+import { typeBoxForExport } from '../utils/unitSpec';
 import { Select } from './shared/Select';
 import DatePicker from './shared/DatePicker';
 import { useSheetSync } from '../hooks/useSheetSync';
@@ -245,6 +247,12 @@ const formatTsvCell = (val: any): string => {
   }
   return str;
 };
+
+const NO_SCHEDULES: Schedule[] = [];
+
+// コピーする 1 マスの中身。タイプ・BOX が空なら、画面に出ている物件マスタの値を入れる
+const tsvCellOf = (s: Schedule, field: keyof Schedule): string =>
+  formatTsvCell(field === 'type' || field === 'box' ? typeBoxForExport(s, currentTypeBoxOf(s))[field] : s[field]);
 
 // インライン直接入力用の軽量コンポーネント (キー入力による親全体の再レンダリングを防止)
 interface InlineInputProps {
@@ -664,6 +672,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     return schedules.filter(s => calendarDateSet.has(s.date));
   }, [schedules, calendarDates]);
   const placeOf = usePlaceLabel(calendarSchedules);
+  // タイプ・BOX が空の予定は、号機から物件マスタの値を出す（表のときだけ読む。カード・レーンには出していない）
+  const typeBoxOf = useTypeBox(viewMode === 'table' && !isLanes ? calendarSchedules : NO_SCHEDULES);
   // 表示用に手を入れた行（キャンセルの担当を外したもの）から、元の予定に戻すため
   const scheduleById = React.useMemo(() => new Map(schedules.map(s => [String(s.id), s])), [schedules]);
   // 日付ごとの予定（月の表の 35 日 × 全件の filter を、描画のたびに繰り返さない）
@@ -2152,7 +2162,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
               if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
               copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2000);
 
-              const rowText = FIELD_ORDER.map(field => formatTsvCell(sched[field])).join('\t');
+              const rowText = FIELD_ORDER.map(field => tsvCellOf(sched, field)).join('\t');
               navigator.clipboard.writeText(rowText).catch(err => {
                 console.error('Failed to write to clipboard:', err);
               });
@@ -2190,7 +2200,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
               const daySchedules = getSortedDaySchedules(dateStr);
               const sched = daySchedules[r];
 
-              const val = sched ? formatTsvCell(sched[field]) : '';
+              const val = sched ? tsvCellOf(sched, field) : '';
               rowText += (rowText ? '\t' : '') + val;
             }
             clipboardText += (clipboardText ? '\n' : '') + rowText;
@@ -2226,7 +2236,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
 
           if (targetSchedules.length > 0) {
             const lines = targetSchedules.map(sched => {
-              return FIELD_ORDER.map(field => formatTsvCell(sched[field])).join('\t');
+              return FIELD_ORDER.map(field => tsvCellOf(sched, field)).join('\t');
             });
             const tsvText = lines.join('\n');
 
@@ -2865,9 +2875,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           }}
         >
           {field === 'type' ? (
-            <TypeChip type={cleanMetadata(value)} />
+            <TypeChip value={typeBoxOf(schedule)} />
           ) : field === 'box' ? (
-            <BoxChip box={cleanMetadata(value)} />
+            <BoxChip value={typeBoxOf(schedule)} />
           ) : field === 'work_type' ? (
             <WorkTypeChip workType={cleanMetadata(value)} />
           ) : field === 'request_number' ? (
@@ -4518,7 +4528,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                 onClick={() => {
                   const sched = contextMenu.schedule!;
                   setContextMenu(null);
-                  const rowText = FIELD_ORDER.map(field => formatTsvCell(sched[field])).join('	');
+                  const rowText = FIELD_ORDER.map(field => tsvCellOf(sched, field)).join('	');
                   navigator.clipboard.writeText(rowText).catch(err => {
                     console.error('Failed to write to clipboard:', err);
                   });
@@ -4544,7 +4554,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                   setSelectedScheduleId(sched.id);
                   setContextMenu(null);
 
-                  const rowText = FIELD_ORDER.map(field => formatTsvCell(sched[field])).join('\t');
+                  const rowText = FIELD_ORDER.map(field => tsvCellOf(sched, field)).join('\t');
                   navigator.clipboard.writeText(rowText).catch(err => {
                     console.error('Failed to write to clipboard:', err);
                   });

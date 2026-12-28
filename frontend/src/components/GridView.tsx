@@ -23,6 +23,8 @@ import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress } from '../utils/scheduleDisplay';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { currentTypeBoxOf, loadTypeBox, useTypeBox } from '../utils/useTypeBox';
+import { typeBoxForExport } from '../utils/unitSpec';
 import { orderPlaces } from '../utils/areaOrder';
 import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
 import { distanceM } from '../utils/feEvents';
@@ -213,10 +215,11 @@ export const GridView: React.FC<GridViewProps> = ({
   // 予定表の 1 行を Excel の 1 行に
   const excelRowOf = (s: Schedule): (string | number)[] => {
     const staffMember = staff.find(st => st.id === s.staff_id);
+    const { type, box } = typeBoxForExport(s, currentTypeBoxOf(s));
     return [
       s.division || '',
-      s.type || '',
-      s.box || '',
+      type,
+      box,
       s.unit_number || '',
       s.property_name || '',
       s.work_type || '',
@@ -239,8 +242,11 @@ export const GridView: React.FC<GridViewProps> = ({
    * - 表で選んでいる絞り込み（担当者・状況・区分など）はそのまま効かせる
    * 戻り値は出した行の数（0 なら出していない）
    */
-  const exportRangeToExcel = (from: string, to: string): number => {
+  const exportRangeToExcel = async (from: string, to: string): Promise<number> => {
     const days = datesBetween(from, to);
+    // 表に出していない日の分も、タイプ・BOX を物件マスタから読んでから出す
+    const daySet = new Set(days);
+    await loadTypeBox(schedules.filter(s => daySet.has(s.date)));
     const multi = days.length > 1;
     const headers = [
       ...(multi ? ['日付'] : []),
@@ -363,6 +369,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 期間を選ぶ小さな窓（「Excelで開く」を押すと開く）
   const [excelRangeOpen, setExcelRangeOpen] = useState(false);
+  const [excelBusy, setExcelBusy] = useState(false);
   const [excelFrom, setExcelFrom] = useState(selectedDate);
   const [excelTo, setExcelTo] = useState(selectedDate);
   const excelRangeRef = useRef<HTMLDivElement | null>(null);
@@ -547,6 +554,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 県別・エリアが空の予定（大阪などの委託。住所からエリアを読むのが関東だけのため保存されていない）は、カードと同じく
   // 物件マスタ・LRT の住所から出す（読むだけ。2026-12-21 上田さん「ALSOKの予定って依頼番号で引いてるのにエリア出てこないの？」）
   const placeOf = usePlaceLabel(schedules);
+  // タイプ・BOX が空の予定は、号機から物件マスタの値を出す（見ている日だけ読む）
+  const typeBoxOf = useTypeBox(daySchedules);
   const placeChipOf = (s: Schedule): React.ReactNode => {
     const place = placeOf(s);
     return place ? <PlaceChip place={place} /> : null;
@@ -1723,7 +1732,8 @@ export const GridView: React.FC<GridViewProps> = ({
             const sched = sortedSchedules[r];
             const rowValues: unknown[] = [];
             for (let c = minCol; c <= maxCol; c++) {
-              rowValues.push(sched ? sched[GRID_COLUMNS[c]] : '');
+              const field = GRID_COLUMNS[c];
+              rowValues.push(!sched ? '' : field === 'type' || field === 'box' ? typeBoxForExport(sched, currentTypeBoxOf(sched))[field] : sched[field]);
             }
             values.push(rowValues);
           }
@@ -2234,8 +2244,15 @@ export const GridView: React.FC<GridViewProps> = ({
                     <button
                       type="button"
                       className="excel-range-go"
-                      disabled={excelRangeCount === 0}
-                      onClick={() => { if (exportRangeToExcel(excelFrom, excelTo) > 0) setExcelRangeOpen(false); }}
+                      disabled={excelRangeCount === 0 || excelBusy}
+                      onClick={async () => {
+                        setExcelBusy(true);
+                        try {
+                          if ((await exportRangeToExcel(excelFrom, excelTo)) > 0) setExcelRangeOpen(false);
+                        } finally {
+                          setExcelBusy(false);
+                        }
+                      }}
                     >
                       <Download size={16} />
                       <span>出す</span>
@@ -2587,7 +2604,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
-                      <TypeChip type={schedule.type} />
+                      <TypeChip value={typeBoxOf(schedule)} />
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2597,7 +2614,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
-                      <BoxChip box={schedule.box} />
+                      <BoxChip value={typeBoxOf(schedule)} />
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
