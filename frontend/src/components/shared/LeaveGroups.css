@@ -1,0 +1,50 @@
+/* 公休の人の枠（外勤・内勤）。行動予定の上の欄と、月間予定の日付の下で同じ見た目にする */
+.leave-group {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 3px 10px;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.dark-theme .leave-group { color: #f87171; }
+.leave-group-label {
+  padding-right: 10px;
+  border-right: 1px solid currentColor;
+  font-weight: 700;
+  line-height: 1;
+}
+.leave-group .sc-avatar { flex-shrink: 0; }
+.leave-group-name { white-space: nowrap; }
+
+/* 月間予定: 枠ごと押すと、その日の休暇をまとめて直せる */
+.leave-groups-btn {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.leave-groups-btn:hover .leave-group { filter: brightness(1.12); }
+.leave-groups-title {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}

@@ -20,6 +20,10 @@ import { DIVISION_FILTER_OPTIONS, keepRowForDivision } from '../utils/remainingC
 
 import { ChevronLeft, ChevronRight, Edit2, Plus, Search, Lock, LayoutList, Table2, ChevronDown, CalendarCheck, WrapText, ClipboardPaste, Check, Calendar as CalendarIcon, Megaphone, ArrowRightLeft, Undo2, Redo2 } from 'lucide-react';
 import { CompactScheduleCard, StaffAvatar } from './ScheduleCards';
+import { LeaveGroups } from './shared/LeaveGroups';
+import { WorkKindCounts } from './shared/WorkKindCounts';
+import { countWorkKinds } from '../utils/workKindCount';
+import { leaveGroupsOf, leaveText } from '../utils/leavePeople';
 import { StaffLaneBoard } from './StaffLaneBoard';
 import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, PrefChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
@@ -650,6 +654,14 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     staffId?: number;
     selectedIds?: number[];
   } | null>(null);
+
+  // 右クリックで出せるものが 1 つも無い行（コピー中の予定が無いときのフリー・未定の空き）では、メニューの枠を出さない。
+  // 空の枠だけの細いバーが出ていた（2026-12-28 上田さん）。未定の空きは貼り付ける人が決まらないので、コピー中でも出さない
+  const openContextMenu = (menu: { x: number; y: number; schedule: Schedule; selectedIds: number[] }) => {
+    const isEmptyRow = isTempSchedule(menu.schedule);
+    const canPaste = !!copiedSchedule && !String(menu.schedule.id).startsWith('temp-unassigned-');
+    setContextMenu(isEmptyRow && !canPaste ? null : menu);
+  };
 
   // 週・日付の並びは「見ている月」だけで決まる。描画のたびに作り直すと、それに頼る useMemo（sortedSchedulesMap など）が
   // 毎回計算し直しになり、月間予定表の切り替え・再描画が重くなる（2026-12-23）ので、年月が変わったときだけ作る
@@ -2592,16 +2604,27 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     // 選んでいる行・見ている月・ロックなど、いつも最新の中身で動くように、描き直すたびに付け替える（条件を並べると漏れて、古い選択でコピーや削除をしてしまう）
   });
 
-  // コンテキストメニュー非表示用
+  // 右クリックのメニューは、メニューの外を押す・スクロールする・Esc で閉じる。
+  // 表のセルは click を途中で止めるので、window の click では閉じなかった（2026-12-28 上田さん「右クリックもう一回押すまで消えない」）。先に届く capture で受ける
+  const isContextMenuOpen = contextMenu !== null;
   React.useEffect(() => {
-    const handleWindowClick = () => {
+    if (!isContextMenuOpen) return;
+    const closeOutside = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.custom-context-menu')) return;
       setContextMenu(null);
     };
-    window.addEventListener('click', handleWindowClick);
-    return () => {
-      window.removeEventListener('click', handleWindowClick);
+    const closeOnEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
     };
-  }, []);
+    window.addEventListener('mousedown', closeOutside, true);
+    window.addEventListener('wheel', closeOutside, { capture: true, passive: true });
+    window.addEventListener('keydown', closeOnEsc, true);
+    return () => {
+      window.removeEventListener('mousedown', closeOutside, true);
+      window.removeEventListener('wheel', closeOutside, true);
+      window.removeEventListener('keydown', closeOnEsc, true);
+    };
+  }, [isContextMenuOpen]);
 
   // 開いたときは、画面に出す前に今日の位置へ置く（月初を描いてから今日へ動かすと、見ない日の表まで描くことになる）
   useLayoutEffect(() => {
@@ -3229,6 +3252,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     }
     let total = 0;
     let untransferred = 0;
+    const counted: Schedule[] = [];
     for (const s of inMonth) {
       if (s.work_type === '休暇' || (s.work_type && internalTypes.includes(s.work_type))) continue;
       if (!keepRowForDivision(s, filterDivision, internalTypes, staff)) continue;
@@ -3236,9 +3260,10 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
       if (s.staff_name && offNames.get(s.date)?.has(s.staff_name.trim())) continue;
       if (s.notes && s.notes.includes('[__parent_id:') && !String(s.course || '').trim()) continue;
       total++;
+      counted.push(s);
       if (isPendingTransfer(s)) untransferred++;
     }
-    return { total, untransferred };
+    return { total, untransferred, kinds: countWorkKinds(counted) };
   })();
 
   return (
@@ -3289,6 +3314,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             </div>
           </div>
           <div className="month-head-right">
+            <WorkKindCounts count={monthHeadCounts.kinds} scope="今月" />
             <div className="month-count" title="見ている月の予定の件数（休暇・社内予定・休みの人の予定は数えない。区分の絞り込みに従う）">
               <CalendarIcon size={16} className="month-count-icon" aria-hidden="true" />
               <span className="month-count-title">今月の予定</span>
@@ -3550,6 +3576,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
               schedules: blended,
               freeSpaceSchedules: groupedFreeSpaceSchedules,
               hasRealSchedules,
+              kindCounts: countWorkKinds(displaySchedules),
               hasUnprocessedTransfer,
               isAllTransferred,
               unprocessedCount,
@@ -3576,6 +3603,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                   const { 
                     schedules: daySchedules, 
                     freeSpaceSchedules, 
+                    kindCounts,
+                    hasRealSchedules,
                     hasUnprocessedTransfer, 
                     isAllTransferred,
                     unprocessedCount,
@@ -3607,6 +3636,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                     {day.dayName}曜日{holidayName ? `・${holidayName}` : ''}
                                   </span>
                                 </div>
+                                {hasRealSchedules && <WorkKindCounts count={kindCounts} scope={`${day.date.getMonth() + 1}/${day.date.getDate()}`} small />}
                                 <div className="transfer-action-area" style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',
@@ -3666,10 +3696,23 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                     const member = findStaffByName(staff, n);
                                     return { name: n, member, faceUrl: member ? undefined : findProfileInBranch(profiles, n, groupBranch)?.avatar_url };
                                   });
+                                  // 公休の人は行動予定と同じ部品（外勤・内勤の枠、社員番号順）で出す
+                                  const leaveGroups = isHoliday ? leaveGroupsOf(group.items, staff, profiles) : [];
                                   const kindLabel = isHoliday ? group.work_type : `${group.work_type}${group.target_time ? ` ${group.target_time}` : ''}`;
 
                                   return (
                                     <div key={group.key} className="freespace-badge-container">
+                                      {leaveGroups.length > 0 ? (
+                                      <button
+                                        type="button"
+                                        className="leave-groups-btn"
+                                        style={readOnly ? { cursor: 'default' } : undefined}
+                                        onClick={() => { if (!readOnly) handleBadgeClick(day.dateStr, group); }}
+                                      >
+                                        <span className="leave-groups-title" title={readOnly ? undefined : 'クリックして公休を編集・取消'}>公休：</span>
+                                        <LeaveGroups groups={leaveGroups} />
+                                      </button>
+                                      ) : (
                                       <button
                                         type="button"
                                         className={`freespace-badge ${badgeClass}`}
@@ -3686,6 +3729,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                         ))}
                                         {showPropName && <span className="freespace-badge-desc">{group.property_name}</span>}
                                       </button>
+                                      )}
 
                                       {/* 簡易編集ポップアップ */}
                                       {activePopupGroup && activePopupGroup.key === group.key && activePopupDate === day.dateStr && (
@@ -3925,9 +3969,11 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                     ).size;
                     const freeCount = freeStaffSchedules.length;
                     const capTotal = busyCount + freeCount;
-                    const holidayNames = freeSpaceSchedules
-                      .filter((g: GroupedSchedule) => g.work_type === '休暇')
-                      .flatMap((g: GroupedSchedule) => g.staff_names.map(n => getShortName(n)));
+                    const leaveGroups = leaveGroupsOf(
+                      freeSpaceSchedules.filter((g: GroupedSchedule) => g.work_type === '休暇').flatMap((g: GroupedSchedule) => g.items),
+                      staff, profiles,
+                    );
+                    const holidayNames = leaveGroups.flatMap(g => g.people.map(p => p.name));
                     const isOtherMonth = day.date.getMonth() !== currentDate.getMonth();
                     const isSelectedDay = cardDay === day.dateStr;
                     const matchCount = q ? realSchedules.filter(s => [s.property_name, s.staff_name, s.unit_number].some(v => v && v.toLowerCase().includes(q))).length : 0;
@@ -4023,7 +4069,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                                 setSelectedScheduleId(schedule.id);
                                                 lastSelectedScheduleIdRef.current = typeof schedule.id === 'number' ? schedule.id : null;
                                               }
-                                              setContextMenu({ x, y, schedule, selectedIds: currentSelectedIds });
+                                              openContextMenu({ x, y, schedule, selectedIds: currentSelectedIds });
                                             }}
                                           />
                                         );
@@ -4081,7 +4127,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                           <i style={{ width: `${capTotal ? (busyCount / capTotal) * 100 : 0}%` }} />
                         </span>
                         {holidayNames.length > 0 && (
-                          <span className="month-cell-off" title={`休暇: ${holidayNames.join('・')}`}>
+                          <span className="month-cell-off" title={`公休: ${leaveText(leaveGroups)}`}>
                             休 {holidayNames.slice(0, 3).join('・')}{holidayNames.length > 3 ? ` 他${holidayNames.length - 3}` : ''}
                           </span>
                         )}
@@ -4258,7 +4304,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                                       lastSelectedScheduleIdRef.current = typeof schedule.id === 'number' ? schedule.id : null;
                                     }
 
-                                    setContextMenu({
+                                    openContextMenu({
                                       x,
                                       y,
                                       schedule,

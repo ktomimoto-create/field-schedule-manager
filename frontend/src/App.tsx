@@ -2193,6 +2193,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               monthSchedules={branchSchedulesWithLrt}
               allSchedules={displaySchedules}
               staff={branchStaff}
+              profiles={profileCards}
               currentStaffId={currentStaffId}
               notifications={notifications.items}
               unread={notifications.unread}
@@ -2599,6 +2600,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                   <DayScreen
                     schedules={transferredSchedules}
                     staff={branchStaff}
+                    profiles={profileCards}
                     role={currentUserRole}
                     currentStaffId={currentStaffId}
                     date={viewDate}
