@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28g',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '「ピンを立てる」を、文字の付いた単独のボタンにしました（PC）。',
+          '号機か住所を入れても、ピンが立つようにしました。ピンと近い人が入るように地図が動きます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28f',
     date: '2026-12-28',
     sections: [

@@ -852,6 +852,17 @@
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
+/* ピンを立てる: 何のボタンか分かるよう、これだけ文字を付ける。印は立つピンと同じ赤 */
+.dm-tool-drop {
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.dm-tool-drop svg {
+  color: #dc2626;
+}
 /* 地図の種類のメニュー（ボタンの下に開く） */
 .dm-tool-menu {
   position: absolute;
@@ -1100,11 +1111,61 @@
 .dm-drop-pin svg {
   display: block;
 }
+.dm-drop-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+.dm-drop-search input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.dm-drop-search input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+.dm-drop-candidate {
+  display: block;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dm-drop-candidate:hover {
+  background: var(--bg-tertiary);
+}
+.dm-drop-candidate:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.dm-drop-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .dm-drop-body {
   padding: 8px;
   overflow-y: auto;
 }
-.dm-drop-body > :not(.dm-place-fe) {
+.dm-drop-body > :not(.dm-place-fe):not(.dm-drop-candidate) {
   padding: 0 6px;
 }
 .dm-drop-addr {

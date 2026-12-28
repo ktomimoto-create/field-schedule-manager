@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
@@ -11,6 +11,7 @@ import { useBranchBase } from '../utils/route';
 import { nearestFrame, RAIN_MAX_ZOOM, RAIN_ZOOM_STEP, useWeather } from '../utils/weather';
 import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
+import { searchDropPlace, type DropPlace, type DropSearchResult } from '../utils/dropSearch';
 import { StaffAvatar } from './ScheduleCards';
 import { TransportBadge } from './TransportBadge';
 import { personTransportOf, TRANSPORT_SVG, useVehicleDay } from '../utils/vehicleDay';
@@ -30,6 +31,7 @@ import { TimelineView } from './TimelineView';
 import { isResultClosed } from '../utils/result';
 import { weekdayJa } from '../utils/timeline/dates';
 import DatePicker from './shared/DatePicker';
+import { Spinner } from './shared/Spinner';
 import './DynamicsMapView.css';
 
 // 動態管理（FE動態 #/map を移したもの）: 左に担当ごとの訪問カード（たためる・状態と完了件数つき）、右に地図。
@@ -508,25 +510,47 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [officePick, setOfficePick] = useState<{ id: BranchId; n: number } | null>(null);
   const branchPos = useBranchBase();
 
-  // 地図に立てるピン: 押した所から、今の位置・これから行く先が近い人を出す（specification.md 56 章）。
+  // 地図に立てるピン: 押した所（または入れた号機・住所）から、今の位置・これから行く先が近い人を出す（specification.md 56・57 章）。
   // スマホは地図が小さく、一覧がピンを隠すので出さない
   const [dropOn, setDropOn] = useState(false);
   const [dropPin, setDropPin] = useState<LatLng | null>(null);
   const [dropAddr, setDropAddr] = useState<{ key: string; text: string | null } | null>(null);
   const dropKey = dropPin ? `${dropPin.lat.toFixed(5)},${dropPin.lng.toFixed(5)}` : '';
+  // 号機・住所で探したとき: 入れた文字・見つかった場所・候補
+  const [dropText, setDropText] = useState('');
+  const [dropPlace, setDropPlace] = useState<DropPlace | null>(null);
+  const [dropFound, setDropFound] = useState<DropSearchResult | null>(null);
+  const [dropBusy, setDropBusy] = useState(false);
+  // 探している間に閉じる・地図を押す・探し直すと、前の結果は捨てる
+  const dropSeq = useRef(0);
+  const clearDrop = useCallback(() => {
+    dropSeq.current++;
+    setDropBusy(false);
+    setDropPin(null);
+    setDropPlace(null);
+    setDropFound(null);
+    setDropText('');
+  }, []);
+  const dropByMap = useCallback(
+    (ll: LatLng) => {
+      clearDrop();
+      setDropPin(ll);
+    },
+    [clearDrop],
+  );
   // 「拠点から近い FE」と同じ場所に一覧を出すので、どちらか片方だけ開く
   const toggleDrop = () => {
     setDropOn(o => !o);
-    setDropPin(null);
+    clearDrop();
     setPlacesOpen(false);
   };
   const togglePlaces = () => {
     setPlacesOpen(o => !o);
     setDropOn(false);
-    setDropPin(null);
+    clearDrop();
   };
   useEffect(() => {
-    if (!dropPin) return;
+    if (!dropPin || dropPlace) return;
     let cancelled = false;
     void reverseGeocode(dropPin.lat, dropPin.lng).then(text => {
       if (!cancelled) setDropAddr({ key: dropKey, text });
@@ -534,20 +558,44 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     return () => {
       cancelled = true;
     };
-  }, [dropPin, dropKey]);
-  const dropNear = useMemo(() => {
-    if (!dropPin) return [];
-    return nearestToPin(
-      dropPin,
-      shown.map(p => ({
-        ...p,
-        todo: buildDayState(p.visits, p.events).visits.flatMap(v => {
-          const ll = sitePos[(v.schedule.unit_number || '').trim()];
-          return ll && v.stage !== 'done' ? [{ visit: v.schedule, ll }] : [];
-        }),
-      })),
-    );
-  }, [dropPin, shown, sitePos]);
+  }, [dropPin, dropKey, dropPlace]);
+  const pinPeople = useMemo(
+    () =>
+      dropOn
+        ? shown.map(p => ({
+            ...p,
+            todo: buildDayState(p.visits, p.events).visits.flatMap(v => {
+              const ll = sitePos[(v.schedule.unit_number || '').trim()];
+              return ll && v.stage !== 'done' ? [{ visit: v.schedule, ll }] : [];
+            }),
+          }))
+        : [],
+    [dropOn, shown, sitePos],
+  );
+  const dropNear = useMemo(() => (dropPin ? nearestToPin(dropPin, pinPeople) : []), [dropPin, pinPeople]);
+  /** 探した場所にピンを立て、近い 3 人（30km まで）と一緒に入る広さに合わせる。左の一覧に隠れないよう余白を空ける */
+  const dropAt = (place: DropPlace) => {
+    setDropPin(place.ll);
+    setDropPlace(place);
+    setDropFound(null);
+    const near = nearestToPin(place.ll, pinPeople, 3).filter(x => x.m <= 30_000);
+    mapRef.current?.fit([place.ll, ...near.map(x => x.ll)], 15, { top: 80, right: 60, bottom: 60, left: 320 });
+  };
+  const searchDrop = async () => {
+    if (!dropText.trim()) return;
+    const seq = ++dropSeq.current;
+    setDropBusy(true);
+    const found = await searchDropPlace(dropText, Object.values(sitePos).filter((ll): ll is LatLng => !!ll));
+    if (seq !== dropSeq.current) return;
+    setDropBusy(false);
+    if (found.places.length === 1) {
+      dropAt(found.places[0]);
+      return;
+    }
+    setDropPin(null);
+    setDropPlace(null);
+    setDropFound(found);
+  };
 
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
@@ -1031,7 +1079,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onMapClick={dropOn ? setDropPin : undefined} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onMapClick={dropOn ? dropByMap : undefined} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
@@ -1219,16 +1267,6 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               <button
                 type="button"
                 className="dm-tool"
-                aria-pressed={dropOn}
-                onClick={toggleDrop}
-                title={dropOn ? 'ピンを消す' : 'ピンを立てて近い人を見る（地図を押した所から、今の位置・これから行く先が近い順）'}
-                aria-label="ピンを立てて近い人を見る"
-              >
-                <MapPinPlus size={16} />
-              </button>
-              <button
-                type="button"
-                className="dm-tool"
                 aria-pressed={settings.weather}
                 onClick={() => {
                   setRainAt(null);
@@ -1258,6 +1296,20 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               <Expand size={16} />
             </button>
           </span>
+          {!compact && (
+            <span className="dm-tool-group">
+              <button
+                type="button"
+                className="dm-tool dm-tool-drop"
+                aria-pressed={dropOn}
+                onClick={toggleDrop}
+                title={dropOn ? 'ピンを消して閉じる' : '地図を押すか、号機・住所を入れてピンを立てると、近い人が出ます'}
+              >
+                <MapPinPlus size={16} aria-hidden />
+                ピンを立てる
+              </button>
+            </span>
+          )}
         </div>
         {dropOn && (
           <section className="dm-places dm-drop" aria-label="ピンから近い人">
@@ -1268,12 +1320,49 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                 <X size={16} />
               </button>
             </div>
+            <form
+              className="dm-drop-search"
+              onSubmit={e => {
+                e.preventDefault();
+                void searchDrop();
+              }}
+            >
+              <input
+                type="text"
+                value={dropText}
+                onChange={e => setDropText(e.target.value)}
+                placeholder="号機か住所を入れる"
+                aria-label="号機か住所を入れてピンを立てる"
+                autoComplete="off"
+                autoFocus
+              />
+              <button type="submit" className="dm-tool" disabled={dropBusy || !dropText.trim()} title="ここにピンを立てる（Enter）" aria-label="ここにピンを立てる">
+                {dropBusy ? <Spinner size={16} label="探しています" /> : <Search size={16} />}
+              </button>
+            </form>
             <div className="dm-drop-body">
-              {!dropPin ? (
-                <div className="dm-place-empty">地図を押すとピンが立ちます</div>
+              {dropFound ? (
+                dropFound.message ? (
+                  <div className="dm-place-empty" role="status">{dropFound.message}</div>
+                ) : (
+                  <>
+                    <div className="dm-place-near-title">どこにピンを立てますか</div>
+                    {dropFound.places.map(p => (
+                      <button key={`${p.address}-${p.ll.lat}-${p.ll.lng}`} type="button" className="dm-drop-candidate" onClick={() => dropAt(p)}>
+                        {p.address}
+                      </button>
+                    ))}
+                    {dropFound.more > 0 && (
+                      <div className="dm-place-empty">ほかに <span className="dm-num">{dropFound.more.toLocaleString()}</span> 件。区・市から入れると絞れます</div>
+                    )}
+                  </>
+                )
+              ) : !dropPin ? (
+                <div className="dm-place-empty">地図を押しても、ピンが立ちます</div>
               ) : (
                 <>
-                  <div className="dm-drop-addr">{dropAddr?.key === dropKey ? dropAddr.text ?? '住所が分からない場所です' : ' '}</div>
+                  {dropPlace?.name && <div className="dm-drop-name">{dropPlace.name}</div>}
+                  <div className="dm-drop-addr">{dropPlace ? dropPlace.address : dropAddr?.key === dropKey ? dropAddr.text ?? '住所が分からない場所です' : ' '}</div>
                   <div className="dm-place-near-title">近い順（直線距離）</div>
                   {dropNear.length === 0 && <div className="dm-place-empty">位置や行く先が分かる人がいません</div>}
                   {dropNear.map(({ person, m, ll, visit }) => {
