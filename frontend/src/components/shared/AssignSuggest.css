@@ -27,6 +27,10 @@
   opacity: 0.45;
   cursor: default;
 }
+/* スマホの幅では見出しが折れるので、短い言葉に替える */
+.as-toggle-short {
+  display: none;
+}
 .as-panel {
   border: 1px solid var(--border-glass);
   border-radius: 10px;
@@ -130,6 +134,12 @@
 }
 /* 狭い画面: 2 段（名前・移動・終わり ／ 入れる所・作業の見込み） */
 @media (max-width: 480px) {
+  .as-toggle-full {
+    display: none;
+  }
+  .as-toggle-short {
+    display: inline;
+  }
   .as-head {
     display: none;
   }

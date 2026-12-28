@@ -889,13 +889,15 @@ ${description || ''}
                   <button
                     type="button"
                     className="as-toggle"
+                    aria-label="入れられそうな人"
                     aria-expanded={suggestOpen && suggestHasPlace}
                     disabled={isInputDisabled || !suggestHasPlace}
                     title={suggestHasPlace ? '近くを回っていて、この予定を入れられそうな人を出す' : '号機かエリアを入れると、入れられそうな人を出せます'}
                     onClick={() => setSuggestFor(suggestOpen ? null : suggestKey)}
                   >
                     <UserSearch size={12} aria-hidden />
-                    入れられそうな人
+                    <span className="as-toggle-full">入れられそうな人</span>
+                    <span className="as-toggle-short">候補</span>
                   </button>
                 )}
               </div>
