@@ -595,8 +595,9 @@
 
 /* 左を担当ごとのカードにした分、少し広げる */
 .dm-view {
-  /* 見出しに乗り物の枠（6em・約 65px）を足した分広げ、バーの長さを保つ（2026-12-22。420px → 490px） */
-  grid-template-columns: 490px minmax(0, 1fr);
+  /* 見出しに乗り物の枠（6em・約 65px）を足した分広げ、バーの長さを保つ（2026-12-22。420px → 490px）。
+     遅れの欄を広げた分も足す（2026-12-28。490px → 503px） */
+  grid-template-columns: 503px minmax(0, 1fr);
 }
 .dm-board .timeline-container.is-embedded {
   height: auto;
@@ -749,9 +750,8 @@
 }
 /* いまの遅れ「+15分」（無い人も同じ幅を取る）。1〜9 分は黄、10 分以上は赤 */
 .dm-board .dm-delay {
-  /* 「+360分」まで入る固定の幅 */
-  flex: 0 0 3.3em;
-  overflow: hidden;
+  /* 「+360分」まで入る固定の幅（太字の実測 4.12em。3.3em では「分」が切れた。2026-12-28） */
+  flex: 0 0 4.4em;
   font-size: 0.72rem;
   font-weight: 700;
   text-align: right;
