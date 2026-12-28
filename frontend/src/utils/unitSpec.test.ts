@@ -72,6 +72,24 @@ describe('createUnitSpecStore', () => {
     expect(make(read, first.box.v, { t: 31 * day }).store.get('1')).toBeUndefined()
     expect(make(read, 'こわれた値').store.get('1')).toBeUndefined()
   })
+  it('BOX が空の号機は覚え込まず、10 分後と次に開いたときに読み直す', async () => {
+    let box: number | null = null
+    const read = vi.fn(async (u: string[]) => u.map(x => row(x, 'RA2', box)))
+    const first = make(read)
+    await first.store.request(['131622'])
+    expect(first.store.get('131622')).toMatchObject({ t: 'RA2', b: '' })
+    await first.store.request(['131622'])
+    expect(read).toHaveBeenCalledTimes(1)
+    box = 11 // 同期が BOX 数を入れた
+    const reopened = make(read, first.box.v, { t: 1000 })
+    await reopened.store.request(['131622'])
+    expect(reopened.store.get('131622')?.b).toBe('11')
+    first.clock.t = 11 * 60_000
+    await first.store.request(['131622'])
+    expect(first.store.get('131622')?.b).toBe('11')
+    await first.store.request(['131622'])
+    expect(read).toHaveBeenCalledTimes(3)
+  })
   it('無い号機・読めなかった号機は 10 分たつまで聞き直さず、失敗しても投げない', async () => {
     const read = vi.fn(async (): Promise<MasterRow[]> => { throw new Error('通信エラー') })
     const { store, clock } = make(read)
