@@ -6,6 +6,7 @@ import { FeActionView } from './components/FeActionView';
 import { DynamicsMapView } from './components/DynamicsMapView';
 import { AlcoholView } from './components/AlcoholView';
 import { MobileShell } from './components/mobile/MobileShell';
+import { AreaFocus } from './components/shared/AreaFocus';
 import { TokyoIcon, OsakaIcon } from './components/BranchIcons';
 import { loadSandboxDay, sandboxImportEnabled } from './utils/sandboxImport';
 import { feEventsApi, listFeEvents, listLatestPositions, subscribeSandboxFeEvents, jstDate, FE_EVENT_LABELS, type FeEvent, type FePosition } from './utils/feEvents';
@@ -2737,6 +2738,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           )}
 
 
+          <AreaFocus enabled={activeTab === 'action' || activeTab === 'month'} />
           <ScheduleModal
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
