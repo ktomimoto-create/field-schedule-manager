@@ -732,7 +732,8 @@ ${description || ''}
             </div>
           </div>
 
-          {/* よく使う項目（縦にスクロールしなくて済むよう、2 列にまとめる。BOX・タイプ・エリア・県別・区分・移動手段は下の「詳細」へ） */}
+          {/* よく使う項目。並びは 依頼番号／号機・物件名／対応予定日・時間／対応者・同行者／種別・TIME／障害区分／作業内容／備考（2026-12-18 上田さん）。
+              BOX・タイプ・エリア・県別・区分・移動手段は下の「詳細」へ */}
           <div className={`sm-grid ${isAutofillFlashing ? 'autofill-flash' : ''}`}>
             <div className="form-group sm-field">
               <label htmlFor="request_number">
@@ -752,7 +753,7 @@ ${description || ''}
               {requestNumberHint && <div className="sm-hint">{requestNumberHint}</div>}
             </div>
 
-            <div className="form-group sm-field" style={{ position: 'relative' }}>
+            <div className="form-group sm-field sm-row-start" style={{ position: 'relative' }}>
               <label htmlFor="unit_number">号機</label>
               <input
                 type="text"
@@ -815,7 +816,7 @@ ${description || ''}
               )}
             </div>
 
-            <div className="form-group sm-field sm-span2">
+            <div className="form-group sm-field">
               <label htmlFor="property_name">物件名 *</label>
               <input
                 type="text"
@@ -829,16 +830,9 @@ ${description || ''}
               />
             </div>
 
-            {/* 日付の下は「時間」の欄（迄・定型の札で縦に長い）の横で空くので、TIME をそこに置く */}
-            <div className="sm-stack">
-              <div className="form-group sm-field">
-                <label htmlFor="date">対応予定日 *</label>
-                <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
-              </div>
-              <div className="form-group sm-field">
-                <label htmlFor="time_limit">TIME（作業時間）</label>
-                <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
-              </div>
+            <div className="form-group sm-field">
+              <label htmlFor="date">対応予定日 *</label>
+              <DatePicker id="date" value={date} onChange={setDate} disabled={isInputDisabled} noClear aria-label="対応予定日" />
             </div>
             <div className="form-group sm-field">
               <label htmlFor="target_time">時間（指定時間）</label>
@@ -864,6 +858,33 @@ ${description || ''}
                 }}
               />
             </div>
+            <div className="form-group sm-field">
+              <div className="sm-label-row">
+                <label htmlFor="co_worker">同行者</label>
+                <label className="sm-check" title="同行者の予定表にも、同じ予定を自動で入れる">
+                  <input
+                    type="checkbox"
+                    id="sync_co_worker"
+                    checked={isSyncCoWorker}
+                    onChange={(e) => setIsSyncCoWorker(e.target.checked)}
+                    disabled={isInputDisabled}
+                  />
+                  相手の予定表にも入れる
+                </label>
+              </div>
+              <PeoplePicker
+                id="co_worker"
+                multiple
+                staff={staff}
+                value={splitCoWorkers(coWorker, staff)}
+                exclude={staffName ? [staffName] : []}
+                placeholder="名前を打って追加（何人でも）"
+                aria-label="同行者"
+                disabled={isInputDisabled}
+                onChange={(val) => setCoWorker((val as string[]).join(', '))}
+              />
+            </div>
+
             <div className="form-group sm-field">
               <label htmlFor="work_type">種別</label>
               <Select
@@ -900,6 +921,10 @@ ${description || ''}
               )}
             </div>
 
+            <div className="form-group sm-field">
+              <label htmlFor="time_limit">TIME（作業時間）</label>
+              <DurationRoll value={timeLimit} onChange={setTimeLimit} disabled={isInputDisabled} />
+            </div>
             <div className="sm-span2 sm-disorder">
               <div className="form-group sm-field" style={{ minWidth: 0 }}>
                 <label htmlFor="disorder_type">障害区分</label>
@@ -968,33 +993,6 @@ ${description || ''}
                   ]}
                 />
               </div>
-            </div>
-
-            <div className="form-group sm-field sm-span2">
-              <div className="sm-label-row">
-                <label htmlFor="co_worker">同行者</label>
-                <label className="sm-check" title="同行者の予定表にも、同じ予定を自動で入れる">
-                  <input
-                    type="checkbox"
-                    id="sync_co_worker"
-                    checked={isSyncCoWorker}
-                    onChange={(e) => setIsSyncCoWorker(e.target.checked)}
-                    disabled={isInputDisabled}
-                  />
-                  相手の予定表にも入れる
-                </label>
-              </div>
-              <PeoplePicker
-                id="co_worker"
-                multiple
-                staff={staff}
-                value={splitCoWorkers(coWorker, staff)}
-                exclude={staffName ? [staffName] : []}
-                placeholder="名前を打って追加（何人でも）"
-                aria-label="同行者"
-                disabled={isInputDisabled}
-                onChange={(val) => setCoWorker((val as string[]).join(', '))}
-              />
             </div>
 
             <div className="form-group sm-field sm-span2">
