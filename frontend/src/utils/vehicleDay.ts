@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { talkScriptSupabase } from '../supabaseClient';
+import { supabase, talkScriptSupabase } from '../supabaseClient';
 import type { Schedule, Staff } from '../types';
 import { resolveStaffBranch } from '../types';
 import { isOutsourceStaff } from './laneOrder';
 import { isConsignment } from './remainingCount';
+import { withTimeout } from './withTimeout';
 
 // その日にだれがどの車・バイクを使うか（共有 Supabase の fsm_vehicle_day。sql/shared/fsm_vehicle_day.sql）。
+// 共有 Supabase には Waypoint のログインが効かないので、中継「fsm-vehicle-day」（sql/shared/functions/fsm-vehicle-day）に頼む。
 // 元は FE動態（fe-dotai）が Fun-navi から取り込んでいる予約と車両の一覧。表の「移動」と、移動の見込みの車・電車に使う。
 
 export interface VehicleUse {
@@ -130,6 +132,25 @@ export const TRANSPORT_SVG: Record<TransportKind, string> = {
   train: '<path d="M8 3.1V7a4 4 0 0 0 8 0V3.1"/><path d="m9 15-1-1"/><path d="m15 15 1-1"/><path d="M9 19c-2.8 0-5-2.2-5-5v-4a8 8 0 0 1 16 0v4c0 2.8-2.2 5-5 5Z"/><path d="m8 19-2 3"/><path d="m16 19 2 3"/>',
 };
 
+/** 中継に Waypoint のログインを付けて頼む。読めなければ投げる */
+export const fetchVehicleDay = async (date: string, names: string[]): Promise<VehicleUse[]> => {
+  const { data: s } = await supabase.auth.getSession();
+  const token = s.session?.access_token;
+  if (!token) throw new Error('ログインが確かめられません');
+  const { data, error } = await withTimeout(
+    talkScriptSupabase.functions.invoke('fsm-vehicle-day', {
+      body: { date, names },
+      headers: { 'x-waypoint-token': token, 'x-waypoint-apikey': (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '' },
+    }),
+    15_000,
+    '車の使い方の読み込み'
+  );
+  if (error) throw error;
+  const uses = (data as { uses?: VehicleUse[] } | null)?.uses;
+  if (!Array.isArray(uses)) throw new Error('車の使い方を読み込めませんでした');
+  return uses;
+};
+
 /** その日の車の使い方を共有 Supabase から読む。読めなければ null（表の「移動」は空のまま、移動の見込みは今までどおり） */
 export const useVehicleDay = (date: string, staff: Staff[]): VehicleUse[] | null => {
   const names = useMemo(
@@ -142,15 +163,16 @@ export const useVehicleDay = (date: string, staff: Staff[]): VehicleUse[] | null
   useEffect(() => {
     if (!date || names.length === 0) return;
     let cancelled = false;
-    void Promise.resolve(talkScriptSupabase.rpc('fsm_vehicle_day', { p_date: date, p_names: names })).then(({ data, error }) => {
-      if (cancelled) return;
-      if (error) {
-        console.warn('[車の使い方]', error.message);
+    fetchVehicleDay(date, names).then(
+      uses => {
+        if (!cancelled) setState({ key, uses });
+      },
+      (e: unknown) => {
+        if (cancelled) return;
+        console.warn('[車の使い方]', e);
         setState({ key, uses: null });
-        return;
       }
-      setState({ key, uses: (data || []) as VehicleUse[] });
-    });
+    );
     return () => {
       cancelled = true;
     };
