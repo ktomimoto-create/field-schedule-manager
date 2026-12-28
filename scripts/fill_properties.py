@@ -187,8 +187,8 @@ def in_master(units):
 
 
 def schedule_units(since, now):
-    """昨日以降の予定の号機。2 回目からは、前に見たあとで変わった予定だけ。"""
-    q = f'schedules?select=unit_number&date=gte.{(now - dt.timedelta(days=1)):%Y-%m-%d}&order=id'
+    """昨日以降の予定の号機（日付の近い順）。2 回目からは、前に見たあとで変わった予定だけ。"""
+    q = f'schedules?select=unit_number&date=gte.{(now - dt.timedelta(days=1)):%Y-%m-%d}&order=date,id'
     if since:
         q += '&updated_at=gt.' + urllib.parse.quote(since)
     out = []

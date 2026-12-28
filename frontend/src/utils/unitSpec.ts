@@ -77,7 +77,7 @@ export const typeBoxForExport = (s: SpecSource, tb: TypeBox): { type: string; bo
 });
 
 const KEEP_MS = 30 * 24 * 60 * 60_000; // 端末に覚えておく日数（物件マスタを入れ替えたら、長くてもこの日数で新しくなる）
-const UNKNOWN_MS = 10 * 60_000; // マスタに無い号機・読めなかった号機を、もう一度見に行くまで
+const UNKNOWN_MS = 10 * 60_000; // マスタに無い号機・値が空の号機・読めなかった号機を、もう一度見に行くまで
 const CHUNK = 100;
 
 interface StoreDeps {
@@ -101,6 +101,12 @@ export const createUnitSpecStore = ({ read, load, save, now = Date.now }: StoreD
     for (const [u, [t, b, n, at]] of Object.entries(saved)) if (now() - at < KEEP_MS) known.set(u, { t, b, n, at });
   } catch { /* 壊れていたら読み直す */ }
 
+  // マスタに足されたばかりの物件は BOX が空で、あとの同期で入る。空のまま覚え込まない
+  const complete = (u: string) => {
+    const s = known.get(u);
+    return !!s && !!s.t && !!s.b;
+  };
+
   const persist = () => {
     try {
       save(JSON.stringify(Object.fromEntries([...known].map(([u, s]) => [u, [s.t, s.b, s.n, s.at]]))));
@@ -120,7 +126,7 @@ export const createUnitSpecStore = ({ read, load, save, now = Date.now }: StoreD
       } catch { /* 読めなければ空のまま。しばらくしてから見に行く */ }
       for (const u of units) {
         waiting.delete(u);
-        if (!known.has(u)) retryAt.set(u, now() + UNKNOWN_MS);
+        if (!complete(u)) retryAt.set(u, now() + UNKNOWN_MS);
       }
       if (found) {
         persist();
@@ -134,7 +140,7 @@ export const createUnitSpecStore = ({ read, load, save, now = Date.now }: StoreD
     get: (unit: string | null | undefined): UnitSpec | undefined => known.get((unit || '').trim()),
     /** まだ知らない号機を読む。読み終わると解決する（失敗しても投げない） */
     request: (units: string[]): Promise<void> => {
-      for (const u of units) if (!known.has(u) && (retryAt.get(u) ?? 0) <= now()) waiting.add(u);
+      for (const u of units) if (!complete(u) && (retryAt.get(u) ?? 0) <= now()) waiting.add(u);
       if (waiting.size === 0) return running ?? Promise.resolve();
       running ??= run().finally(() => { running = null; });
       return running;
