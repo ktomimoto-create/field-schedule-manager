@@ -545,7 +545,7 @@ function ConfirmCard(p: ConfirmProps) {
 /** 追加する前に知らせること。時間の見込みは「入れられそうな人」と同じ計算 */
 function Warnings({ draft: d, member, staff, schedules, branch, feEvents, closed }: ConfirmProps & { member: Staff }) {
   const target = useTarget(d, staff);
-  const { loading, list, onLeave, dutyIds } = useAssignSuggestions({ staff, schedules, target, address: '', branch, feEvents });
+  const { loading, pending, list, onLeave, dutyIds } = useAssignSuggestions({ staff, schedules, target, address: '', branch, feEvents });
   const mine = list.find(s => s.member.id === member.id);
   const notes: string[] = [];
   if (closed) notes.push('この日は予定完了確定しているので、追加できません。');
@@ -564,7 +564,7 @@ function Warnings({ draft: d, member, staff, schedules, branch, feEvents, closed
           <span>{n}</span>
         </div>
       ))}
-      {loading && <div className="ask-checking"><Spinner size={16} label="時間の見込みを調べています" /></div>}
+      {(loading || (pending && !mine)) && <div className="ask-checking"><Spinner size={16} label="時間の見込みを調べています" /></div>}
     </>
   );
 }

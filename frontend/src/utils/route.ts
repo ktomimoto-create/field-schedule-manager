@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toHalfWidth, type Schedule } from '../types';
-import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
+import { fetchAddressesByUnit, geocodeAddress, lookupAddress, type LatLng } from './geocode';
 import { parseTimeSlot } from './scheduleDisplay';
 import { BRANCH_OFFICES, type BranchId } from './branchArea';
 
@@ -151,7 +151,11 @@ export const siteKey = (s: Schedule) =>
     .replace(/\s/g, '');
 export const sameBuilding = (a: Schedule | null | undefined, b: Schedule) => !!a && !!siteKey(b) && siteKey(a) === siteKey(b);
 
-/** 号機 → 位置（物件マスタの住所 → 国土地理院）。分かったものから少しずつ返す */
+/** 住所を同時に調べる数（1 件 1〜10 秒かかるので、1 件ずつだと 20 件で数分になることがある） */
+const GEOCODE_PARALLEL = 4;
+
+/** 号機 → 位置（物件マスタの住所 → 国土地理院）。分かったものから少しずつ返す。
+ *  住所が無い・見つからない号機は null、つながらず調べられなかった号機は入れない */
 export const useSitePositions = (schedules: Schedule[]) => {
   const [pos, setPos] = useState<Record<string, LatLng | null>>({});
   const unitsKey = useMemo(() => [...new Set(schedules.map(unitOf).filter(Boolean))].sort().join(','), [schedules]);
@@ -165,16 +169,23 @@ export const useSitePositions = (schedules: Schedule[]) => {
       const units = unitsKey.split(',');
       const addr = await fetchAddressesByUnit(units, namesRef.current).catch(() => ({} as Record<string, string>));
       let batch: Record<string, LatLng | null> = {};
-      for (let i = 0; i < units.length; i++) {
-        if (cancelled) return;
-        const u = units[i];
-        batch[u] = addr[u] ? await geocodeAddress(addr[u]) : null;
-        if (Object.keys(batch).length >= 10 || i === units.length - 1) {
-          const b = batch;
-          batch = {};
-          setPos(prev => ({ ...prev, ...b }));
+      let next = 0;
+      let done = 0;
+      const work = async () => {
+        while (next < units.length && !cancelled) {
+          const u = units[next++];
+          const p = addr[u] ? await lookupAddress(addr[u]) : null;
+          if (cancelled) return;
+          if (p !== undefined) batch[u] = p;
+          done++;
+          if (Object.keys(batch).length >= 10 || done === units.length) {
+            const b = batch;
+            batch = {};
+            setPos(prev => ({ ...prev, ...b }));
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: GEOCODE_PARALLEL }, work));
     })();
     return () => {
       cancelled = true;

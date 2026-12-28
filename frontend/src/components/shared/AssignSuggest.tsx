@@ -20,19 +20,19 @@ interface Props extends AssignInput {
 }
 
 export const AssignSuggest: React.FC<Props> = ({ staff, schedules, target, address, branch, feEvents, selectedName, onPick }) => {
-  const { loading, noPlace, list, daySchedules } = useAssignSuggestions({ staff, schedules, target, address, branch, feEvents });
+  const { loading, pending, missing, noPlace, list, daySchedules } = useAssignSuggestions({ staff, schedules, target, address, branch, feEvents });
   const placeOf = usePlaceLabel(daySchedules);
   const [showAll, setShowAll] = useState(false);
 
-  if (loading) {
+  if (loading || (pending && list.length === 0)) {
     return (
       <div className="as-panel is-center">
         <Spinner size={20} />
       </div>
     );
   }
-  if (noPlace) return <div className="as-panel as-empty">場所が分からないので探せません。号機を確かめてください。</div>;
-  if (list.length === 0) return <div className="as-panel as-empty">この日に入れられる人が見つかりません。</div>;
+  if (noPlace) return <div className="as-panel as-empty">場所が分からないので探せません。少し待っても出なければ、号機を確かめてください。</div>;
+  if (list.length === 0) return <div className="as-panel as-empty">{missing ? '場所を調べられませんでした。少し待って、もう一度開いてください。' : 'この日に入れられる人が見つかりません。'}</div>;
 
   const shown = showAll ? list : list.slice(0, FIRST_COUNT);
   const selectedId = findStaffByName(staff, selectedName)?.id;
@@ -83,6 +83,8 @@ export const AssignSuggest: React.FC<Props> = ({ staff, schedules, target, addre
           );
         })}
       </ul>
+      {pending && <div className="as-pending"><Spinner size={16} label="ほかの人の場所を調べています" /></div>}
+      {missing && <div className="as-missing">場所を調べられず、出していない人がいます。</div>}
       <div className="as-foot">
         <span>近さと空き時間だけの見込みです（技術・同行の要否は見ていません）</span>
         {list.length > FIRST_COUNT && (

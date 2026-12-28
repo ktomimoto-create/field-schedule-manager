@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Branch, Schedule, Staff } from '../types';
 import { areaQueryFallback } from './areaPositions';
-import { isInOffice, useDayPlanContext } from './dayPlan';
+import { useDayPlanContext } from './dayPlan';
 import type { FeEvent } from './feEvents';
 import { getFreeRowStaff } from './freeRowStaff';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from './geocode';
 import { applyHolidayDuty, fetchHolidayDuty, isOffDay, type HolidayDuty } from './holidayDuty';
 import { getHolidaySet } from './holidays';
 import { hmToMin } from './scheduleDisplay';
-import { assignCandidates, suggestAssignees, type AssignSuggestion } from './suggestAssignee';
+import { assignCandidates, sitesKnown, suggestAssignees, type AssignSuggestion } from './suggestAssignee';
 import { nowHmJst, todayJst } from './timeline/dates';
 
 // 「入れられそうな人」の材料（場所・その日の予定・休日出勤表）を読み、近い順に並べて返す。計算は suggestAssignee.ts。
 // 予定の画面の一覧（AssignSuggest）と「AIに頼む」（AskPanel）が同じ結果を使う
 
-/** 場所を調べ終わらなくても、この時間がたったら分かった分で出す */
+/** 場所を調べ終わらなくても、この時間がたったら、場所が全部分かっている人だけ先に出す */
 const WAIT_MS = 10_000;
+/** 残りの人の場所を待つのをやめる時間。調べられなかった号機があると、いつまでも分からないため */
+const GIVE_UP_MS = 60_000;
 
 const shiftDate = (date: string, days: number) => {
   const [y, m, d] = date.split('-').map(Number);
@@ -58,7 +60,11 @@ export interface AssignInput {
 
 export interface AssignResult {
   loading: boolean;
-  /** 入れたい予定の場所が分からない（候補を出せない） */
+  /** 一部の人だけ先に出していて、残りの人の場所をまだ調べている */
+  pending: boolean;
+  /** 場所を調べられず、出していない人がいる */
+  missing: boolean;
+  /** 入れたい予定の場所か、出る場所が分からない（候補を出せない） */
   noPlace: boolean;
   list: AssignSuggestion[];
   /** その日に休みの予定がある人 */
@@ -98,14 +104,16 @@ export const useAssignSuggestions = ({ staff, schedules, target, address, branch
     return () => window.clearInterval(id);
   }, []);
   const [waitedKey, setWaitedKey] = useState('');
+  const [gaveUpKey, setGaveUpKey] = useState('');
   useEffect(() => {
-    const id = window.setTimeout(() => setWaitedKey(dutyKey), WAIT_MS);
-    return () => window.clearTimeout(id);
+    const ids = [window.setTimeout(() => setWaitedKey(dutyKey), WAIT_MS), window.setTimeout(() => setGaveUpKey(dutyKey), GIVE_UP_MS)];
+    return () => ids.forEach(id => window.clearTimeout(id));
   }, [dutyKey]);
 
   const waited = waitedKey === dutyKey;
   const dutyReady = duty?.key === dutyKey;
-  const sitesReady = daySchedules.every(s => isInOffice(s) || !(s.unit_number || '').trim() || (s.unit_number || '').trim() in ctx.sitePos);
+  const sitesReady = sitesKnown(daySchedules, ctx.sitePos);
+  // 出る場所（本社・大阪支店）が分からないうちは、だれの移動も出せない
   const baseReady = !!ctx.homeBase('') && (branch !== 'osaka' || !!ctx.branchPos?.('osaka'));
   const loading = targetPos === undefined || !(waited || (dutyReady && sitesReady && baseReady));
 
@@ -116,12 +124,18 @@ export const useAssignSuggestions = ({ staff, schedules, target, address, branch
   );
   const people = useMemo(() => assignCandidates(staff, daySchedules, onDuty), [staff, daySchedules, onDuty]);
   const list = useMemo<AssignSuggestion[]>(
-    () => (loading || !targetPos ? [] : suggestAssignees(people.candidates, target, targetPos, ctx, date === todayJst() ? hmToMin(nowHm) : null)),
-    [loading, targetPos, people, target, ctx, date, nowHm],
+    () =>
+      loading || !targetPos || !baseReady
+        ? []
+        : suggestAssignees(people.candidates.filter(c => sitesKnown(c.items, ctx.sitePos)), target, targetPos, ctx, date === todayJst() ? hmToMin(nowHm) : null),
+    [loading, targetPos, baseReady, people, target, ctx, date, nowHm],
   );
   const dutyIds = useMemo(
     () => (dutyReady && duty.value?.days.has(date) ? new Set(onDuty.map(st => st.id)) : null),
     [dutyReady, duty, date, onDuty],
   );
-  return { loading, noPlace: !loading && !targetPos, list, onLeave: people.onLeave, dutyIds, daySchedules };
+  const noPlace = !loading && (!targetPos || !baseReady);
+  const partial = !loading && !noPlace && !sitesReady;
+  const gaveUp = gaveUpKey === dutyKey;
+  return { loading, pending: partial && !gaveUp, missing: partial && gaveUp, noPlace, list, onLeave: people.onLeave, dutyIds, daySchedules };
 };

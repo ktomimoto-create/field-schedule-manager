@@ -44,24 +44,43 @@ export const fetchAddressesByUnit = async (units: string[], namesByUnit?: Record
   return out;
 };
 
-/** 住所 → 緯度経度（国土地理院）。見つからなければ null */
-export const geocodeAddress = async (address: string): Promise<LatLng | null> => {
+/** 国土地理院は混むと 1 件 10 秒ほどかかる（2026-12-28 実測） */
+const GSI_TIMEOUT_MS = 20_000;
+
+/** undefined = 調べられなかった（つながらない・断られた）。null = 調べたが見つからない */
+const askGsi = async (key: string): Promise<LatLng | null | undefined> => {
+  try {
+    const res = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(GSI_TIMEOUT_MS) });
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { geometry: { coordinates: [number, number] } }[];
+    const hit = json[0]?.geometry?.coordinates;
+    const val = hit ? { lng: hit[0], lat: hit[1] } : null;
+    // 待っている間にほかの住所が貯まっているので、読み直してから足す（同時に調べた分を消さない）
+    writeCache({ ...readCache(), [key]: val });
+    return val;
+  } catch {
+    return undefined;
+  }
+};
+
+/** 調べている途中の住所。同じ住所を同時に頼まれたら、同じ返事を待つ */
+const asking = new Map<string, Promise<LatLng | null | undefined>>();
+
+/** 住所 → 緯度経度（国土地理院）。見つからなければ null、調べられなければ undefined（1 回だけ調べ直す） */
+export const lookupAddress = async (address: string): Promise<LatLng | null | undefined> => {
   const key = address.trim();
   if (!key) return null;
   const cache = readCache();
   if (key in cache) return cache[key];
-  try {
-    const res = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(key)}`);
-    const json = (await res.json()) as { geometry: { coordinates: [number, number] } }[];
-    const hit = json[0]?.geometry?.coordinates;
-    const val = hit ? { lng: hit[0], lat: hit[1] } : null;
-    cache[key] = val;
-    writeCache(cache);
-    return val;
-  } catch {
-    return null;
-  }
+  const running = asking.get(key);
+  if (running) return running;
+  const job = askGsi(key).then(p => (p === undefined ? askGsi(key) : p)).finally(() => asking.delete(key));
+  asking.set(key, job);
+  return job;
 };
+
+/** 住所 → 緯度経度（国土地理院）。見つからない・調べられないときは null */
+export const geocodeAddress = async (address: string): Promise<LatLng | null> => (await lookupAddress(address)) ?? null;
 
 export interface AddressHit {
   title: string;
