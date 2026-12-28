@@ -16,6 +16,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28c',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '行動予定・月間予定',
+        items: ['障害・工事の件数の間に、依頼者承認済の件数も出すようにしました。障害の件数には含めていません。'],
+      },
+    ],
+  },
+  {
     id: '2026-12-28b',
     date: '2026-12-28',
     sections: [
