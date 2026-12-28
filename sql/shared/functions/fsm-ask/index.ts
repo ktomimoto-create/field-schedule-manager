@@ -107,16 +107,25 @@ const readWithClaude = async (req: AskRequest, apiKey: string): Promise<AskReadi
 };
 
 const readWithGemini = async (req: AskRequest, apiKey: string): Promise<AskReading> => {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+  // 送り直しも含めて、この時間で打ち切る
+  const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
+  const send = () => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    signal,
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: `${SYSTEM_PROMPT}\n\n次の JSON Schema に合う JSON だけを返す:\n${JSON.stringify(READING_SCHEMA)}` }] },
       contents: [{ role: 'user', parts: [{ text: userContent(req) }] }],
       generationConfig: { responseMimeType: 'application/json' },
     }),
   });
+  let res = await send();
+  // 503 は一瞬の混雑のことが多いので、1 回だけ送り直す（429 は回数の上限なので送り直さない）
+  if (res.status === 503) {
+    await res.body?.cancel();
+    await new Promise(r => setTimeout(r, 800));
+    res = await send();
+  }
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`HTTP ${res.status}`);
