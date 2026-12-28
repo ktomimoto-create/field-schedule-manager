@@ -63,6 +63,23 @@ export const geocodeAddress = async (address: string): Promise<LatLng | null> =>
   }
 };
 
+export interface AddressHit {
+  title: string;
+  ll: LatLng;
+}
+
+/** 住所の一部 → 候補すべて（国土地理院）。つながらないときは null。打つたびに変わるので端末には貯めない */
+export const searchAddress = async (address: string): Promise<AddressHit[] | null> => {
+  try {
+    const res = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(address.trim())}`, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { geometry: { coordinates: [number, number] }; properties: { title: string } }[];
+    return json.map(h => ({ title: h.properties.title, ll: { lng: h.geometry.coordinates[0], lat: h.geometry.coordinates[1] } }));
+  } catch {
+    return null;
+  }
+};
+
 const REV_KEY = 'field_app_revgeo_cache_v1';
 
 /** 緯度経度 → 住所（OpenStreetMap の Nominatim。カードを出したときだけ問い合わせ、端末に貯める） */
