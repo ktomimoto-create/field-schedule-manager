@@ -216,7 +216,7 @@ export function NoticeSendDialog({ row, timing, date, dateText, onSave, onClose 
       <div className="alc-dialog-target">{row.name}さん</div>
       <div>{dateText}の{NOTICE_TIMING_LABEL[timing]}の測定がまだです、というメールを本人に送ります。</div>
       {timing === 'after' && !row.before.done && <div>運転前も記録がありません。車を使ったかを確かめてから送ってください。</div>}
-      <div>1〜2 分ほどで届きます。送ったあとは取り消せません。</div>
+      <div>1〜2 分ほど（19:00〜翌 8:00 は 15 分ほど）で届きます。送ったあとは取り消せません。</div>
     </DialogShell>
   );
 }
