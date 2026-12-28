@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28k',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '地図の左上の「未完了」「完了」を押すと、訪問先のピンをそれだけにできるようにしました（スマホは「…」の中）。もう一度押すと、すべてのピンに戻ります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28j',
     date: '2026-12-28',
     sections: [

@@ -200,6 +200,7 @@
 /* 地図 */
 .dm-map-wrap {
   position: relative;
+  container: dm-map / inline-size;
   min-height: 360px;
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
@@ -862,6 +863,50 @@
 }
 .dm-tool-drop svg {
   color: #dc2626;
+}
+/* 未完了・完了のピンだけにする切替 */
+.dm-tool-pins {
+  gap: 8px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.dm-mini-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: #7c3aed;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6);
+  transform: rotate(-45deg);
+}
+.dm-mini-pin.is-done {
+  background: #0f172a;
+}
+.dm-mini-pin svg {
+  color: #4ade80;
+  transform: rotate(45deg);
+}
+/* 地図が狭いとき、右上の人のカードの下に操作ボタンが隠れないようにする: 未完了・完了は印だけにし、まだ足りなければ折り返す */
+@container dm-map (max-width: 900px) {
+  .dm-tool-pins {
+    width: 32px;
+    padding: 0;
+  }
+  .dm-tool-pins .dm-tool-text {
+    display: none;
+  }
+}
+@container dm-map (max-width: 800px) {
+  .dm-view:not(.is-compact) .dm-map-wrap:has(.dm-card) .dm-tools {
+    max-width: calc(100% - 330px);
+  }
 }
 /* 地図の種類のメニュー（ボタンの下に開く） */
 .dm-tool-menu {
@@ -1594,4 +1639,10 @@ body.dark-theme .dm-insert-add {
 /* 閉じた人の全体事項の札が、下の人の枠に当たらないよう下にもすき間を取る（2026-12-22 上田さん「閉じた時に帰社後面談が下の枠とぶつかってるよ」） */
 .staff-board-column.is-collapsed .dm-notices.is-person {
   padding-bottom: 8px;
+}
+/* 操作ボタンが 2 段に折り返しているとき（上の .dm-tools）は、その下に出す */
+@container dm-map (max-width: 800px) {
+  .dm-view:not(.is-compact) .dm-map-wrap:has(.dm-card) :is(.dm-places, .dm-map-badge) {
+    top: 102px;
+  }
 }
