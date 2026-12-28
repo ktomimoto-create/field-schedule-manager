@@ -39,6 +39,21 @@
   line-height: 1.4;
   border-color: color-mix(in srgb, var(--c) 55%, transparent);
 }
+/* 差し戻す（コメントを付けて対応者へ返す） */
+.rm-option.rm-sendback {
+  --c: var(--sent-back);
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  line-height: 1.4;
+}
+.rm-note {
+  max-width: 240px;
+  padding: 4px 6px 6px;
+  color: var(--text-primary);
+}
 .rm-option.rm-cancel { --c: #64748b; }
 .rm-option:hover:not(:disabled) {
   background: color-mix(in srgb, var(--c) 12%, transparent);

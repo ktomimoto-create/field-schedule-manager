@@ -11,7 +11,7 @@ import { isPersonalLeave } from '../utils/leave';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
-import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown, CornerDownRight, CornerUpLeft } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -50,6 +50,10 @@ import { ResultMenu } from './shared/ResultMenu';
 import { RefnoPicker } from './shared/RefnoPicker';
 import { useConfirm } from './shared/useConfirm';
 import { resultConfirmOptions } from './shared/resultConfirm';
+import { SendBackChip } from './shared/SendBackChip';
+import { SendBackNote } from './shared/SendBackNote';
+import { sendBackOptions } from './shared/sendBackConfirm';
+import { canSendBack, sendBackState, sendBackTime, splitSendBacks } from '../utils/sendBack';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
 import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
@@ -173,6 +177,10 @@ interface GridViewProps {
   onAdminCheck?: (scheduleId: number | string, checked: boolean) => Promise<void>;
   /** まとめて管理者確認をする（未確認の完了・NG を一度に） */
   onAdminCheckMany?: (scheduleIds: (number | string)[]) => Promise<void>;
+  /** 差し戻す（コメントを付けて対応者へ返す）。予定管理者で、DB に列があるときだけ渡す */
+  onSendBack?: (scheduleId: number | string, comment: string) => Promise<void>;
+  /** その予定の日の表へ移り、結果の欄に合わせる（差し戻しの一覧から） */
+  onFocusSchedule?: (scheduleId: number) => void;
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 対応状況の切替（管理側・カードの右クリック）と、そのカードの変更履歴 */
   onSetProgress?: (s: Schedule, p: Progress) => Promise<void>;
@@ -205,6 +213,8 @@ export const GridView: React.FC<GridViewProps> = ({
   onUpdateResult,
   onAdminCheck,
   onAdminCheckMany,
+  onSendBack,
+  onFocusSchedule,
   onReorder,
   onSetProgress,
   loadStatusHistory,
@@ -589,6 +599,8 @@ export const GridView: React.FC<GridViewProps> = ({
   };
   // 完了と NG に分けて数え、それぞれで絞り込み・まとめて確認ができる（2026-12-18 上田さん）
   const { done: uncheckedDone, ng: uncheckedNg } = uncheckedByResult(daySchedules, today);
+  // 差し戻し（見ている日だけでなく全部の日。次の日に直したものを見落とさないように）
+  const { waiting: sentBackWaiting, fixed: sentBackFixed } = splitSendBacks(schedules);
   const [uncheckedFilter, setUncheckedFilter] = useState<'' | '完了' | 'NG'>('');
   useEffect(() => {
     if (uncheckedFilter === '完了' && uncheckedDone.length === 0) setUncheckedFilter('');
@@ -836,15 +848,17 @@ export const GridView: React.FC<GridViewProps> = ({
     // まだの件数は、上の「本日の残件数」と同じ数え方（委託を数えるかの切り替えも同じ）にする
     const notFinished = remainingCount;
     const notChecked = uncheckedDone.length + uncheckedNg.length;
+    const notFixed = sentBackWaiting.filter(s => s.date === selectedDate).length;
     const ok = await confirm({
       title: `${Number(selectedDate.slice(5, 7))}月${Number(selectedDate.slice(8, 10))}日の予定を完了確定しますか？`,
       body: (
         <div className="day-close-confirm">
           <p>確定すると、この日の予定は誰も変更できなくなります（結果・時刻・内容の変更、管理者確認、追加・削除、FE画面の到着・作業完了、シートからの取り込み）。管理者も、直すときは確定を取り消してから直します。</p>
-          {(notFinished > 0 || notChecked > 0) && (
+          {(notFinished > 0 || notChecked > 0 || notFixed > 0) && (
             <ul>
               {notFinished > 0 && <li>まだ終わっていない予定が <strong>{notFinished}</strong> 件あります（本日の残件数）。</li>}
               {notChecked > 0 && <li>管理者が未確認の予定が <strong>{notChecked}</strong> 件あります。</li>}
+              {notFixed > 0 && <li>差し戻し中の予定が <strong>{notFixed}</strong> 件あります。確定すると、対応者は「直しました」を押せません。</li>}
             </ul>
           )}
         </div>
@@ -1941,6 +1955,9 @@ export const GridView: React.FC<GridViewProps> = ({
                 ))}
               </div>
             )}
+            {canManageSchedules(currentUserRole) && onFocusSchedule && (
+              <SendBackChip waiting={sentBackWaiting} fixed={sentBackFixed} onOpen={onFocusSchedule} />
+            )}
             {dayClose ? (
               <div
                 className="day-close-chip"
@@ -2506,6 +2523,9 @@ export const GridView: React.FC<GridViewProps> = ({
                 // 管理者がまだ確認していない完了・NG。予定管理者の画面では行も結果もオレンジにする（確認したら完了は緑・NG は赤。
                 // 2026-12-18 上田さん「完了をオレンジにすれば未確認かどうか分かる。未確認の札は要らない」）
                 const unchecked = isAdmin && !!onAdminCheck && needsAdminCheck(schedule, today);
+                // 差し戻し: waiting＝対応者が直すのを待っている（行も結果も赤紫）、fixed＝直したので確認待ち（オレンジ）
+                const sentBack = sendBackState(schedule);
+                const sentBackTitle = sentBack ? `差し戻し（${getShortName(schedule.send_back_by || '')} ${sendBackTime(schedule.send_back_at)}）: ${schedule.send_back_comment || ''}` : '';
                 const unassignedFor = rowCancelled ? null : unassignedMinutes(schedule, nowMs, today);
                 const isLrt = isLrtSchedule(schedule);
                 // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
@@ -2544,7 +2564,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onOpenEditModal(schedule);
                     } : undefined}
                     title={isLrt ? 'LRT（工事進行管理）の予定です。ダブルクリックで詳細を開きます' : undefined}
-                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${unassignedFor !== null ? ' row-unassigned-alert' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
+                    className={`spreadsheet-row ${isLrt ? 'lrt-row' : ''} ${rowToneClass({ cancelled: rowCancelled, sentBack: sentBack === 'waiting', unchecked, stage: rowStage, result: schedule.result })} ${isLocked ? 'locked-by-other-row' : ''}${unassignedFor !== null ? ' row-unassigned-alert' : ''}${blockEnds.has(rowIndex) ? ' person-block-end' : ''}`}
                   >
                     {blockAt.has(rowIndex) && renderPersonBlockCell(blockAt.get(rowIndex)!)}
                     <td 
@@ -2801,7 +2821,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       {isAdmin ? (
                         <button
                           type="button"
-                          className={`btn-result btn-result-${resultTone(shownResult)}${unchecked ? ' is-unchecked' : ''}${liveStage ? ` is-${liveStage}` : ''}`}
+                          className={`btn-result btn-result-${resultTone(shownResult)}${sentBack === 'waiting' ? ' is-sent-back' : unchecked ? ' is-unchecked' : ''}${liveStage ? ` is-${liveStage}` : ''}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             // 完了確定した日は、結果のメニューを開かずに知らせる（確定を取り消してから直す）
@@ -2809,7 +2829,7 @@ export const GridView: React.FC<GridViewProps> = ({
                             const r = e.currentTarget.getBoundingClientRect();
                             setResultMenu({ schedule, at: { x: r.left, y: r.bottom + 4 } });
                           }}
-                          title={unchecked ? '管理者が未確認（押して「確認する」を選ぶと緑になる）' : `${liveStage ? `${STAGE_TEXT[liveStage]}${liveSince ? `（${liveSince}〜）` : ''}。` : ''}押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）`}
+                          title={sentBack === 'waiting' ? sentBackTitle : unchecked ? '管理者が未確認（押して「確認する」を選ぶと緑になる）' : `${liveStage ? `${STAGE_TEXT[liveStage]}${liveSince ? `（${liveSince}〜）` : ''}。` : ''}押して結果を選ぶ（完了・NG・キャンセル・未対応に戻す）`}
                           aria-haspopup="menu"
                         >
                           {liveStage ? (
@@ -2823,9 +2843,9 @@ export const GridView: React.FC<GridViewProps> = ({
                           ) : (
                             <>
                               <span className="btn-result-label">
-                                {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                                {sentBack === 'waiting' ? <CornerUpLeft size={12} /> : resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
-                                <span className="btn-result-text">{resultLabel(shownResult)}</span>
+                                <span className="btn-result-text">{sentBack === 'waiting' ? '差し戻し中' : resultLabel(shownResult)}</span>
                               </span>
                               {isResultClosed(schedule.result) && (schedule.completed_at || doneBy) && (
                                 <span className="btn-result-time" title={doneByTitle || undefined}>
@@ -2838,8 +2858,10 @@ export const GridView: React.FC<GridViewProps> = ({
                         </button>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: '6px' }}>
-                          <span className={`status-badge-cell result-badge-${liveStage ?? resultTone(shownResult)}`} style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
-                            {liveStage ? STAGE_TEXT[liveStage] : resultLabel(shownResult)}
+                          <span className={`status-badge-cell result-badge-${liveStage ?? (sentBack === 'waiting' ? 'sent-back' : resultTone(shownResult))}`}
+                            title={sentBack === 'waiting' ? sentBackTitle : undefined}
+                            style={{ display: 'inline-block', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.75rem' }}>
+                            {liveStage ? STAGE_TEXT[liveStage] : sentBack === 'waiting' ? '差し戻し中' : resultLabel(shownResult)}
                           </span>
                           {liveStage ? (
                             liveSince && <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>{liveSince}〜</span>
@@ -2852,6 +2874,12 @@ export const GridView: React.FC<GridViewProps> = ({
                             )
                           )}
                         </div>
+                      )}
+                      {isAdmin && sentBack === 'fixed' && (
+                        <span className="admin-checked-label is-fixed" title={`直しました（${sendBackTime(schedule.send_back_fixed_at)}）${schedule.send_back_reply ? `: ${schedule.send_back_reply}` : ''}\n${sentBackTitle}`}>
+                          <CornerDownRight size={12} />
+                          直し済み
+                        </span>
                       )}
                       {isAdmin && onAdminCheck && schedule.admin_checked_at && isResultClosed(schedule.result) ? (
                         // 管理者確認のボタン・名前・時刻は予定管理者にだけ出す（対応者には出さない）
@@ -2916,7 +2944,7 @@ export const GridView: React.FC<GridViewProps> = ({
           at={resultMenu.at}
           current={isCancelledSchedule(resultMenu.schedule) ? 'キャンセル' : (resultMenu.schedule.result || '')}
           onCheck={
-            onAdminCheck && needsAdminCheck(resultMenu.schedule, today)
+            onAdminCheck && (needsAdminCheck(resultMenu.schedule, today) || sendBackState(resultMenu.schedule))
               ? async () => {
                   const target = resultMenu.schedule;
                   setResultMenu(null);
@@ -2924,6 +2952,17 @@ export const GridView: React.FC<GridViewProps> = ({
                 }
               : undefined
           }
+          onSendBack={
+            onSendBack && canSendBack(resultMenu.schedule)
+              ? async () => {
+                  const target = resultMenu.schedule;
+                  setResultMenu(null);
+                  const comment = await ask(sendBackOptions(target));
+                  if (comment) await onSendBack(target.id, comment);
+                }
+              : undefined
+          }
+          note={sendBackState(resultMenu.schedule) ? <SendBackNote s={resultMenu.schedule} /> : undefined}
           onSelect={async choice => {
             const target = resultMenu.schedule;
             setResultMenu(null);

@@ -37,6 +37,7 @@ export const showOsNotice = (notice: ProgressNotice, onOpen: (scheduleId: number
     const title =
       notice.kind === 'start' ? '現地の開始'
       : notice.kind === 'complete' ? '現地の完了'
+      : notice.kind === 'fixed' ? '差し戻しの直し'
       : notice.kind === 'dayclose' ? '予定完了確定'
       : '担当が決まっていない予定'
     const n = new Notification(title, {

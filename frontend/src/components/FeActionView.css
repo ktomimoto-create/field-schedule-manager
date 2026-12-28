@@ -62,6 +62,60 @@
 .fe-dwell-btn:active:not(:disabled) { transform: translateY(1px); }
 .fe-dwell-btn:disabled { opacity: 0.5; cursor: default; }
 
+/* 差し戻し（管理者からの「直してほしいこと」）。いちばん上に出す。色は shared/SendBack.css の --sent-back */
+.fe-sentback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--sent-back) 45%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--sent-back) 8%, var(--bg-secondary));
+  color: var(--text-primary);
+}
+.fe-sentback p { margin: 0; }
+.fe-sentback-head {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  color: var(--sent-back);
+  line-height: 1.4;
+}
+.fe-sentback-title { font-weight: 700; }
+.fe-sentback-by { color: var(--text-secondary); font-size: 0.75rem; text-align: right; }
+.fe-sentback-target {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.fe-sentback-date { color: var(--text-secondary); }
+.fe-sentback-comment { font-size: 0.95rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.fe-sentback-closed { color: var(--text-secondary); font-size: 0.8rem; }
+.fe-sentback-btn {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border: 1px solid color-mix(in srgb, var(--sent-back) 55%, transparent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--sent-back);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.fe-sentback-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--sent-back) 12%, transparent); }
+.fe-sentback-btn:active:not(:disabled) { transform: translateY(1px); }
+.fe-sentback-btn:disabled { opacity: 0.5; cursor: default; }
+
 .fe-notice.is-warn {
   border-color: rgba(217, 119, 6, 0.4);
   background: rgba(217, 119, 6, 0.08);

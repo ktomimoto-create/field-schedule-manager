@@ -531,6 +531,15 @@
   background: rgba(234, 88, 12, 0.28) !important;
 }
 
+/* 差し戻し中＝赤紫（対応者が直すのを待っている。色は shared/SendBack.css） */
+.row-sent-back {
+  background: color-mix(in srgb, var(--sent-back) 9%, transparent) !important;
+  box-shadow: inset 3px 0 0 var(--sent-back);
+}
+.spreadsheet-row.row-sent-back:hover {
+  background: color-mix(in srgb, var(--sent-back) 18%, transparent) !important;
+}
+
 /* キャンセル＝灰。文字も薄くし、物件名に取り消し線（2026-12-17 上田さん「キャンセルってわかりづらい」） */
 .row-cancelled {
   background: rgba(100, 116, 139, 0.16) !important;
@@ -745,6 +754,7 @@
 .btn-result-ng { --c: #dc2626; background: color-mix(in srgb, #dc2626 12%, var(--bg-primary)); }
 /* 管理者がまだ確認していない完了・NG（予定管理者の画面だけ）。確認すると完了は緑・NG は赤に戻る */
 .btn-result.is-unchecked { --c: #ea580c; background: color-mix(in srgb, #ea580c 14%, var(--bg-primary)); }
+.btn-result.is-sent-back { --c: var(--sent-back); background: color-mix(in srgb, var(--sent-back) 12%, var(--bg-primary)); }
 .btn-result-cancel { --c: #475569; background: color-mix(in srgb, #64748b 18%, var(--bg-primary)); }
 .dark-theme .btn-result-cancel { --c: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, var(--bg-primary)); }
 .btn-result:hover { border-color: var(--c); }
@@ -769,6 +779,7 @@
 .result-badge-ng { color: #dc2626; background: color-mix(in srgb, #dc2626 12%, transparent); }
 .result-badge-cancel { color: #475569; background: color-mix(in srgb, #64748b 18%, transparent); }
 .dark-theme .result-badge-cancel { color: #cbd5e1; background: color-mix(in srgb, #94a3b8 22%, transparent); }
+.result-badge-sent-back { color: var(--sent-back); background: color-mix(in srgb, var(--sent-back) 12%, transparent); }
 .result-badge-todo { color: var(--text-secondary); background: var(--bg-primary); }
 /* 結果がまだで、移動中・作業中のとき（動態マップと同じ色） */
 .btn-result.is-moving { --c: #2563eb; background: color-mix(in srgb, #2563eb 12%, var(--bg-primary)); }
@@ -1413,6 +1424,11 @@ tr:hover .cell-edit-modal-btn {
 .admin-checked-time {
   flex-shrink: 0;
   margin-left: 2px;
+}
+/* 差し戻しを直した（確認待ち） */
+.admin-checked-label.is-fixed {
+  color: #ea580c;
+  font-weight: 700;
 }
 .admin-checked-label.can-undo {
   cursor: pointer;
@@ -2094,6 +2110,7 @@ tr:hover .cell-edit-modal-btn {
 .person-block-mode .row-moving > td[id$="-0"] { box-shadow: inset 3px 0 0 #2563eb; }
 .person-block-mode .row-ng > td[id$="-0"] { box-shadow: inset 3px 0 0 #dc2626; }
 .person-block-mode .row-unchecked > td[id$="-0"] { box-shadow: inset 3px 0 0 #ea580c; }
+.person-block-mode .row-sent-back > td[id$="-0"] { box-shadow: inset 3px 0 0 var(--sent-back); }
 .person-block-mode .row-cancelled > td[id$="-0"] { box-shadow: inset 3px 0 0 #94a3b8; }
 
 /* FTS の予定で担当が決まらないまま 10 分たった行（2026-12-21 上田さん「FTSで名前未設定が10分継続したら気づけるようにわかりやすくして」）。

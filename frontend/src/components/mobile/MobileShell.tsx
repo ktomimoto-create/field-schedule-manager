@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  CornerUpLeft,
   ListChecks,
   LogOut,
   MapPin,
@@ -19,6 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   SquarePen,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react'
@@ -35,6 +37,10 @@ import { addDays, addMonths, monthDays, nowHmJst, todayJst, weekdayJa, weekdayOf
 import { useConfirm } from '../shared/useConfirm'
 import DatePicker from '../shared/DatePicker'
 import { resultConfirmOptions } from '../shared/resultConfirm'
+import { SendBackNote } from '../shared/SendBackNote'
+import { sendBackOptions } from '../shared/sendBackConfirm'
+import { needsAdminCheck } from '../../utils/adminCheck'
+import { canSendBack, sendBackState } from '../../utils/sendBack'
 import {
   RUN_STATE_LABEL,
   dayStats,
@@ -84,6 +90,8 @@ interface Props {
     notes?: string,
   ) => Promise<void>
   onAdminCheck?: (id: number | string, checked: boolean) => Promise<void>
+  /** 差し戻す（コメントを付けて対応者へ返す）。予定管理者で、DB に列があるときだけ渡す */
+  onSendBack?: (id: number | string, comment: string) => Promise<void>
   onOpenAdd?: () => void
   /** 「AIに頼む」の窓を開く（予定管理者だけ） */
   onOpenAsk?: () => void
@@ -146,13 +154,23 @@ function Avatar({ name, staff, src, size = 34 }: { name: string; staff?: Staff; 
 
 function ResultCell({ s }: { s: Schedule }) {
   const st = runState(s)
+  const back = sendBackState(s)
   return (
     <span className="m-res-cell">
-      <span className={`m-res is-${st}`}>
-        {STATE_ICON[st]}
-        {RUN_STATE_LABEL[st]}
-      </span>
-      {s.completed_at && st !== 'cancel' && <span className="m-res-at num">{s.completed_at}</span>}
+      {back === 'waiting' ? (
+        <span className="m-res is-sent-back">
+          <CornerUpLeft size={12} strokeWidth={2.4} />
+          差し戻し中
+        </span>
+      ) : (
+        <span className={`m-res is-${st}`}>
+          {STATE_ICON[st]}
+          {RUN_STATE_LABEL[st]}
+        </span>
+      )}
+      {back === 'fixed'
+        ? <span className="m-res-at is-fixed">直し済み</span>
+        : s.completed_at && st !== 'cancel' && <span className="m-res-at num">{s.completed_at}</span>}
     </span>
   )
 }
@@ -358,7 +376,7 @@ const passes = (p: PersonDay, f: FilterKey): boolean =>
 export function MobileShell(props: Props) {
   const {
     role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, profiles, currentStaffId,
-    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenAsk, onOpenSchedule, closedFor,
+    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onSendBack, onOpenAdd, onOpenAsk, onOpenSchedule, closedFor,
     onRefresh, onLogout, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
   } = props
   // 予定管理者・開発者でも、自分のスタッフの行があれば現地対応者の画面（FE画面）で使える（この端末に残す）
@@ -410,7 +428,7 @@ export function MobileShell(props: Props) {
   const [filter, setFilter] = useState<FilterKey>('all')
   const [personKey, setPersonKey] = useState<string | null>(null)
   const [sheetId, setSheetId] = useState<string | null>(null)
-  const [confirm, confirmElement] = useConfirm()
+  const [confirm, confirmElement, ask] = useConfirm()
 
   // ---- その日 ----
   const today = todayJst()
@@ -516,11 +534,28 @@ export function MobileShell(props: Props) {
     }
   }
 
+  // 確認する・差し戻す（予定管理者。完了・NG の予定だけ）
+  const checkFromSheet = async (s: Schedule) => {
+    if (!onAdminCheck || saving) return
+    setSaving(true)
+    try { await onAdminCheck(s.id, true) } finally { setSaving(false) }
+  }
+  const sendBackFromSheet = async (s: Schedule) => {
+    if (!onSendBack || saving) return
+    const comment = await ask(sendBackOptions(s))
+    if (!comment) return
+    setSaving(true)
+    try { await onSendBack(s.id, comment) } finally { setSaving(false) }
+  }
+
   const sheet = sheetSchedule && (() => {
     const s = sheetSchedule
     const ro = sheetReadOnly(s)
     const st = runState(s)
     const who = staff.find(x => x.id === s.staff_id)
+    const back = sendBackState(s)
+    const showCheck = !ro && !!onAdminCheck && (needsAdminCheck(s, todayJst()) || back !== null)
+    const showSendBack = !ro && !!onSendBack && canSendBack(s)
     const ok = pick !== null && (pick !== 'キャンセル' || reason.trim() !== '')
     return (
       <>
@@ -555,6 +590,30 @@ export function MobileShell(props: Props) {
                 <div className="m-cell m-kv"><span className="k">時刻</span><span className="v num">{s.started_at || '—'} 〜 {s.completed_at || '—'}</span></div>
               )}
             </div>
+            {back && (
+              <div className="m-group m-sendback">
+                <SendBackNote s={s} />
+              </div>
+            )}
+            {(showCheck || showSendBack) && (
+              <>
+                <div className="m-sec-h"><span>管理者の確認</span></div>
+                <div className={`m-choices${showCheck && showSendBack ? ' is-2' : ' is-1'}`}>
+                  {showCheck && (
+                    <button type="button" className="m-choice m-glass is-check" disabled={saving} onClick={() => void checkFromSheet(s)}>
+                      <UserCheck size={16} />
+                      確認する
+                    </button>
+                  )}
+                  {showSendBack && (
+                    <button type="button" className="m-choice m-glass is-sent-back" disabled={saving} onClick={() => void sendBackFromSheet(s)}>
+                      <CornerUpLeft size={16} />
+                      差し戻す
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
             {ro ? (
               <p className="m-sheet-note">{ro}</p>
             ) : canEdit ? (
@@ -959,6 +1018,8 @@ export function MobileShell(props: Props) {
                     ? noticeText(n)
                     : n.kind === 'unassigned'
                     ? `「${n.propertyName}」の担当がまだ決まっていません${n.minutes ? `（${n.minutes} 分）` : ''}`
+                    : n.kind === 'fixed'
+                    ? `${n.staffName}さんが「${n.propertyName}」の差し戻しを直しました`
                     : `${n.staffName}さんが「${n.propertyName}」を${n.kind === 'start' ? '開始' : '完了'}しました`}
                 </span>
                 <span className="m-noti-t num">{n.at}</span>

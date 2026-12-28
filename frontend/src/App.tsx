@@ -54,6 +54,7 @@ import { LrtErrorBar } from './components/shared/LrtErrorBar';
 import { DayCloseReminderBar } from './components/shared/DayCloseReminderBar';
 import { useDayCloseOverdue } from './hooks/useDayCloseOverdue';
 import type { ProgressNotice } from './utils/timeline/notification';
+import { hasSendBackColumns, sendBackFixedPatch, sendBackPatch } from './utils/sendBack';
 import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
 import { NotificationBadge } from './components/shared/NotificationBadge';
@@ -896,6 +897,40 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       alert(err.message || 'エラーが発生しました。');
     }
   };
+
+  // 差し戻し（utils/sendBack.ts・sql/send_back.sql）。管理者がコメントを付けて対応者へ返し、対応者が「直しました」で管理者の未確認に戻す
+  const saveSendBack = async (scheduleId: number | string, patch: Partial<Schedule>, label: string, auditText: string) => {
+    if (String(scheduleId).startsWith('lrt:')) return; // LRT の予定は予定表の DB に無い
+    const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
+    const target = schedules.find(s => s.id === idVal);
+    if (blockedByDayClose(target)) return;
+    if (isSandboxMode) {
+      setSchedules(prev => {
+        const updated = prev.map(s => (s.id === idVal ? { ...s, ...patch } : s));
+        localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updated));
+        return updated;
+      });
+      return;
+    }
+    try {
+      const { error: patchError } = await withTimeout(
+        supabase.from('schedules').update(patch).eq('id', idVal),
+        15_000,
+        label
+      );
+      if (patchError) throw new Error(`${label}を保存できませんでした。`);
+      void saveAuditLog(idVal, 'update_result', target ? target.property_name : '', auditText);
+      void scheduleSync.syncNow([idVal]);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'エラーが発生しました。');
+    }
+  };
+  const handleSendBack = (scheduleId: number | string, comment: string) =>
+    saveSendBack(scheduleId, sendBackPatch(selfEditorName, comment, new Date().toISOString()), '差し戻し', `差し戻しました（${selfEditorName}）: ${comment.trim()}`);
+  const handleSendBackFixed = (scheduleId: number | string, reply: string) =>
+    saveSendBack(scheduleId, sendBackFixedPatch(selfEditorName, reply, new Date().toISOString()), '「直しました」', `差し戻しを直しました（${selfEditorName}）${reply.trim() ? `: ${reply.trim()}` : ''}`);
+  // DB に列が無いあいだ（sql/send_back.sql を流す前）は「差し戻す」を出さない
+  const sendBackReady = useMemo(() => isSandboxMode || hasSendBackColumns(schedules), [isSandboxMode, schedules]);
 
   // まとめて管理者確認（表の「管理者 未確認」の完了・NG のまとめて確認）。1 回の更新で全部に付ける
   const handleAdminCheckMany = async (scheduleIds: (number | string)[]) => {
@@ -2069,6 +2104,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     handleUpdateScheduleResult: viewerGuard(handleUpdateScheduleResult),
     handleAdminCheck: viewerGuard(handleAdminCheck),
     handleAdminCheckMany: viewerGuard(handleAdminCheckMany),
+    handleSendBack: viewerGuard(handleSendBack),
+    handleSendBackFixed: viewerGuard(handleSendBackFixed),
     handleReorderSchedules: viewerGuard(handleReorderSchedules),
     handleSetProgress: viewerGuard(handleSetProgress),
     handleTransferSchedules: viewerGuard(handleTransferSchedules),
@@ -2129,6 +2166,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       feUnavailable={feUnavailable}
       onRecorded={() => void refreshFeEvents()}
       onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
+      onSendBackFixed={ro.handleSendBackFixed}
       onReorder={ro.handleReorderSchedules}
       closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
       onOpenSchedules={() => {
@@ -2212,6 +2250,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               onMarkAllRead={notifications.markAllRead}
               onUpdateResult={ro.handleUpdateScheduleResult}
               onAdminCheck={canManageDay ? ro.handleAdminCheck : undefined}
+              onSendBack={canManageDay && sendBackReady ? ro.handleSendBack : undefined}
               onOpenAdd={canManageDay ? () => ro.handleOpenAddModal(viewDate) : undefined}
               onOpenAsk={canManageDay ? () => setAskOpen(true) : undefined}
               onOpenSchedule={ro.handleOpenEditModal}
@@ -2668,6 +2707,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onUpdateResult={ro.handleUpdateScheduleResult}
                     onAdminCheck={ro.handleAdminCheck}
                     onAdminCheckMany={ro.handleAdminCheckMany}
+                    onSendBack={canManageDay && sendBackReady ? ro.handleSendBack : undefined}
+                    onFocusSchedule={handleOpenNotice}
                     onReorder={ro.handleReorderSchedules}
                     onSetProgress={ro.handleSetProgress}
                     loadStatusHistory={loadStatusHistory}
