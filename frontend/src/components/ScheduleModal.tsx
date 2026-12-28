@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fieldWorkTypeNames } from '../utils/workTypeOptions';
-import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
-import { X, Mail, Lock, ChevronRight } from 'lucide-react';
+import type { Branch, Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
+import { X, Mail, Lock, ChevronRight, UserSearch } from 'lucide-react';
 import { PeoplePicker } from './shared/PeoplePicker';
+import { AssignSuggest } from './shared/AssignSuggest';
+import type { FeEvent } from '../utils/feEvents';
+import { todayJst } from '../utils/timeline/dates';
 import { detailsSummaryText } from '../utils/scheduleForm';
 import { Select } from './shared/Select';
 import { DurationRoll, TargetTimeRoll } from './shared/TimeRollFields';
@@ -41,12 +44,19 @@ interface ScheduleModalProps {
   readOnly?: boolean;
   /** 新規のとき、最初から入れておく値（表・カードの人の列から開いたとき） */
   prefill?: { staffName?: string; targetTime?: string } | null;
+  /** 「入れられそうな人」に使う: いまの拠点と、FE のボタン記録 */
+  branch?: Branch;
+  feEvents?: FeEvent[];
 }
+
+const NO_SCHEDULES: Schedule[] = [];
+const NO_EVENTS: FeEvent[] = [];
 
 export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   isOpen,
   onClose,
   staff,
+  schedules = NO_SCHEDULES,
   selectedDate,
   selectedSchedule,
   onSave,
@@ -59,6 +69,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   currentUserRole,
   readOnly = false,
   prefill = null,
+  branch = 'tokyo',
+  feEvents = NO_EVENTS,
 }) => {
   // 現場作業用の種別リスト（月間予定表のセルの選択肢と同じもと）
   const fieldWorkTypeList = useMemo(() => fieldWorkTypeNames(workTypes), [workTypes]);
@@ -106,10 +118,15 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [forceUnlocked, setForceUnlocked] = useState(false);
+  // 「入れられそうな人」を開いている予定の id。別の予定に替わったら閉じた形に戻る
+  const suggestKey = String(selectedSchedule?.id ?? 'new');
+  const [suggestFor, setSuggestFor] = useState<string | null>(null);
+  const suggestOpen = suggestFor === suggestKey;
 
   useEffect(() => {
     if (!isOpen) {
       setForceUnlocked(false);
+      setSuggestFor(null);
     }
   }, [isOpen]);
 
@@ -500,6 +517,25 @@ ${description || ''}
     };
   }, [isOpen, isSubmitting, onClose]);
 
+  // 入れられそうな人（押したときだけ調べる。2026-12-28 上田さん「提案もしてくれると尚良し（こちらから聞いたら）」）
+  const canSuggest = canManageSchedules(currentUserRole) && !readOnly && status !== 'cancelled' && !!date && date >= todayJst();
+  const suggestHasPlace = !!(unitNumber.trim() || propertyAddress || area.trim());
+  const suggestTarget = useMemo<Schedule>(
+    () => ({
+      id: selectedSchedule?.id ?? 'new', status: 'free', division: null, type: null, box: null, unit_number: unitNumber.trim(),
+      property_name: propertyName.trim(), work_type: workType, description: null, target_time: targetTime, date, staff_id: null,
+      area, prefecture, transport: null, co_worker: null, request_number: null, time_limit: timeLimit, course: null, result: null,
+      notes: null, disorder_type: null, level: null, level_3: null, created_at: '', updated_at: '',
+    }),
+    [selectedSchedule?.id, unitNumber, propertyName, workType, targetTime, date, area, prefecture, timeLimit],
+  );
+  const pickStaffName = (name: string) => {
+    setStaffName(name);
+    // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
+    // （空のまま保存すると、保存時に自動で番号が振られる）
+    setCourse(findStaffByName(staff, name)?.default_course || '');
+  };
+
   if (!isOpen) return null;
 
   const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
@@ -526,6 +562,7 @@ ${description || ''}
     setLevel3('');
     setPropertySuggestions([]);
     setShowSuggestions(false);
+    setSuggestFor(null);
     setSavedInRow(n => n + 1);
     setTimeout(() => firstFieldRef.current?.focus(), 0);
   };
@@ -846,7 +883,22 @@ ${description || ''}
             </div>
 
             <div className="form-group sm-field">
-              <label htmlFor="staff-input">対応者</label>
+              <div className="sm-label-row">
+                <label htmlFor="staff-input">対応者</label>
+                {canSuggest && (
+                  <button
+                    type="button"
+                    className="as-toggle"
+                    aria-expanded={suggestOpen && suggestHasPlace}
+                    disabled={isInputDisabled || !suggestHasPlace}
+                    title={suggestHasPlace ? '近くを回っていて、この予定を入れられそうな人を出す' : '号機かエリアを入れると、入れられそうな人を出せます'}
+                    onClick={() => setSuggestFor(suggestOpen ? null : suggestKey)}
+                  >
+                    <UserSearch size={12} aria-hidden />
+                    入れられそうな人
+                  </button>
+                )}
+              </div>
               <PeoplePicker
                 id="staff-input"
                 staff={staff}
@@ -854,14 +906,7 @@ ${description || ''}
                 placeholder="名前を打って選ぶ（空＝フリー）"
                 aria-label="対応者"
                 disabled={isInputDisabled}
-                onChange={(val) => {
-                  const name = String(val);
-                  setStaffName(name);
-                  // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
-                  // （空のまま保存すると、保存時に自動で番号が振られる）
-                  const matched = findStaffByName(staff, name);
-                  setCourse(matched?.default_course || '');
-                }}
+                onChange={(val) => pickStaffName(String(val))}
               />
             </div>
             <div className="form-group sm-field">
@@ -899,6 +944,21 @@ ${description || ''}
                 />
               )}
             </div>
+
+            {canSuggest && suggestOpen && suggestHasPlace && (
+              <div className="sm-span2">
+                <AssignSuggest
+                  staff={staff}
+                  schedules={schedules}
+                  target={suggestTarget}
+                  address={propertyAddress}
+                  branch={branch}
+                  feEvents={feEvents}
+                  selectedName={staffName}
+                  onPick={(m) => pickStaffName(m.name)}
+                />
+              </div>
+            )}
 
             <div className="sm-span2 sm-disorder">
               <div className="form-group sm-field" style={{ minWidth: 0 }}>

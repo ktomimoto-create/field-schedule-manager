@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28d',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '予定の追加・編集',
+        items: [
+          '対応者の右の「入れられそうな人」を押すと、近くを回っていて空きのある人を、増える移動の少ない順に出すようにしました。名前を押すと対応者に入ります。',
+          '近さと空き時間だけの見込みです。技術や同行の要否は見ていません。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28c',
     date: '2026-12-28',
     sections: [
