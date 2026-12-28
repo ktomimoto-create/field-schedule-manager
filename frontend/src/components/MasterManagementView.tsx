@@ -3,7 +3,8 @@ import type { Staff, WorkType, UserRole, Branch } from '../types';
 import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment, splitKnownSurname } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2, Eye } from 'lucide-react';
-import { supabase, talkScriptSupabase } from '../supabaseClient';
+import { supabase } from '../supabaseClient';
+import { fetchStaffDirectory, type DirectoryProfile } from '../utils/staffDirectory';
 
 import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
@@ -12,6 +13,10 @@ import { compareStaffByCode } from '../utils/laneOrder';
 import { PRESENCE_LABEL, presenceOf, type PersonPresence } from '../utils/presenceState';
 import { PresenceDot } from './shared/PresenceDot';
 import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
+
+// 同期・自動入力の対象（エンジニアリング事業部の在籍者）
+const isActiveEngMember = (p: DirectoryProfile) =>
+  (ENG_DEPARTMENTS as readonly string[]).includes(p.department ?? '') && p.status !== 'retired' && p.is_active !== false;
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -111,18 +116,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   useEffect(() => {
     if (activeSubTab === 'staff') {
       setLoadingEngMembers(true);
-      talkScriptSupabase
-        .from('profiles')
-        .select('employee_id, display_name, email, section, department, status, is_active, avatar_url')
-        .in('department', [...ENG_DEPARTMENTS])
-        .order('employee_id', { ascending: true })
-        .then(({ data, error }) => {
-          setLoadingEngMembers(false);
-          if (!error && data) {
-            const activeOnly = data.filter(p => p.status !== 'retired' && p.is_active !== false);
-            setEngMembers(activeOnly);
-          }
-        });
+      fetchStaffDirectory()
+        .then(all => {
+          const activeOnly = all.filter(isActiveEngMember);
+          activeOnly.sort((a, b) => String(a.employee_id ?? '').localeCompare(String(b.employee_id ?? '')));
+          setEngMembers(activeOnly);
+        })
+        .catch(e => console.warn('社員の候補を読み込めませんでした', e))
+        .finally(() => setLoadingEngMembers(false));
     }
   }, [activeSubTab]);
 
@@ -153,16 +154,10 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     setIsSyncing(true);
     try {
       // 1. 外部 profiles の取得（エンジニアリング事業部・在籍者のみ）
-      const { data: profiles, error: profError } = await talkScriptSupabase
-        .from('profiles')
-        .select('display_name, email, employee_id, department, status, is_active')
-        .in('department', [...ENG_DEPARTMENTS]);
-
-      if (profError) {
-        throw new Error(`外部プロフィールの取得に失敗しました: ${profError.message}`);
-      }
-
-      const activeProfiles = (profiles || []).filter(p => p.status !== 'retired' && p.is_active !== false);
+      const profiles = await fetchStaffDirectory().catch((e: Error) => {
+        throw new Error(`外部プロフィールの取得に失敗しました: ${e.message}`);
+      });
+      const activeProfiles = profiles.filter(isActiveEngMember);
 
       if (activeProfiles.length === 0) {
         throw new Error('エンジニアリング事業部の社員データが見つかりませんでした。');
