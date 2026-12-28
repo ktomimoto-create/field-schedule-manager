@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28d',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: 'アルコールチェック',
+        items: [
+          '未測定のメールを送る・送らないを、この画面で決められるようにしました。送れるのは今日と前の日の分です。',
+          'まだ測っていない人の「未」の横の紙飛行機を押すと、期限の前でも本人にメールを送れます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28c',
     date: '2026-12-28',
     sections: [

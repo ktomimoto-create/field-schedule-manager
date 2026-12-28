@@ -2,18 +2,19 @@
 // 判定は FE動態の judgeDay をそのまま使う（utils/alcohol/judge.ts）ので、同じ日の結果は FE動態と同じになる。
 // 材料は共有 Supabase の中継（fsm-alcohol-day）から読む。予定管理者・開発者だけが見られる。
 // 区分の修正・名前の紐付け・予約の紐付け・名簿の変更の確認は第 3 段で移した（AlcoholEditDialogs）。FE動態と同じ表に書く。
-// 未測定メールの承認と送信は、まだ FE動態で行う。
+// 未測定メールを送る・送らないも、ここで決められる（2026-12-28）。印を付けるだけで、送るのは今までどおり会社 PC（FE動態と共通）。
 // 月ごとの表・年ごとの実施率と CSV は第 2 段で移した（AlcoholMonthView / AlcoholYearView）。
 // FE動態 origin/main 35bc392 の画面に合わせた（夜勤・スリーゼロ停止日・メールの状態・運転者に当たらない予約・手直しの履歴）。
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calendar1, CalendarDays, CalendarRange, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, MailCheck, MailWarning, MailX, Pencil, RefreshCw, UserCog, Users, Wine } from 'lucide-react';
+import { AlertTriangle, Calendar1, CalendarDays, CalendarRange, Car, Check, ChevronDown, ChevronLeft, ChevronRight, Download, Mail, MailCheck, MailWarning, MailX, Pencil, RefreshCw, Send, UserCog, Users, Wine, X } from 'lucide-react';
 import DatePicker from './shared/DatePicker';
 import { Spinner } from './shared/Spinner';
 import { judgeDay } from '../utils/alcohol/judge';
 import { AC_CATEGORY_META, AC_DATA_SINCE, AC_FLAG_META, AC_SYNC_META, AC_SYNC_ORDER, isStale } from '../utils/alcohol/meta';
 import { fetchAcDays, prevDateOf, saveAcEdit, type AcDayData } from '../utils/alcohol/fetchDay';
 import type { AcEdit } from '../utils/alcohol/edit';
-import { ChangesDialog, LinkNameDialog, LinkReservationDialog, OverrideDialog } from './AlcoholEditDialogs';
+import { canRequestNotice, isNoticeSendable, NOTICE_TIMING_LABEL, pendingNoticesOf, type NoticeTiming } from '../utils/alcohol/notice';
+import { ChangesDialog, LinkNameDialog, LinkReservationDialog, NoticeSendDialog, OverrideDialog } from './AlcoholEditDialogs';
 import type { AcCell, AcNoticeRecord, AcReservation, AcRow, AcUnresolved } from '../utils/alcohol/types';
 import type { Staff } from '../types';
 import { AlcoholMonthView } from './AlcoholMonthView';
@@ -60,13 +61,13 @@ function CellView({ cell, needs, late }: { cell: AcCell; needs: boolean; late: b
   return <span className={`alc-cell ${red ? 'alc-cell-warn' : 'alc-cell-todo'}`} title={red ? '20:00 を過ぎても未測定' : undefined}><span className="alc-cell-gap" aria-hidden />未</span>;
 }
 
-/** 運転前・運転後の欄の横の、未測定のメール通知の状態（FE動態と同じ。送る・承認は FE動態で行う） */
+/** 運転前・運転後の欄の横の、未測定のメール通知の状態（FE動態と同じ） */
 function NoticeMark({ notice }: { notice?: AcNoticeRecord }) {
   if (!notice) return null;
   const at = notice.sent_at ? hm(notice.sent_at) : '';
   if (notice.status === 'sent') return <span className="alc-notice-mark alc-notice-sent" title={`未測定のメールを送りました（${at}）`}><MailCheck size={12} aria-label="メール送信済み" /></span>;
   if (notice.status === 'skipped') return <span className="alc-notice-mark alc-notice-skipped" title={`メールは送らないことにしました${notice.decided_by_name ? `（${notice.decided_by_name}）` : ''}`}><MailX size={12} aria-label="メールは送らない" /></span>;
-  return <span className="alc-notice-mark alc-notice-pending" title={notice.status === 'pending' ? 'メールの送信待ち（FE動態の画面で送るか決めてください）' : 'メールを送っているところです'}><MailWarning size={12} aria-label="メール送信待ち" /></span>;
+  return <span className="alc-notice-mark alc-notice-pending" title={notice.status === 'pending' ? 'メールの送信待ち（上のお知らせで送るか決めてください）' : `メールを送る予定です${notice.decided_by_name ? `（${notice.decided_by_name}）` : ''}`}><MailWarning size={12} aria-label={notice.status === 'pending' ? 'メール送信待ち' : 'メール送信予定'} /></span>;
 }
 
 /** 一覧の予約の欄。日をまたぐ予約は日付付きで 2 行にする（FE動態と同じ） */
@@ -136,6 +137,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
     | { kind: 'name'; target: AcUnresolved }
     | { kind: 'rsv'; rsv: AcReservation; siblings: AcReservation[] }
     | { kind: 'changes'; changes: AcDayData['changes'] }
+    | { kind: 'notice'; row: AcRow; timing: NoticeTiming; date: string }
     | null
   >(null);
 
@@ -181,6 +183,20 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
     setDialog(null);
     reload();
   };
+  // 「送らない」は確認をはさまず、その場で保存する。保存中は同じ札のボタンを押せなくする
+  const [skipping, setSkipping] = useState<string | null>(null);
+  const [skipError, setSkipError] = useState<string | null>(null);
+  const skipNotice = async (n: AcNoticeRecord) => {
+    setSkipping(`${n.driver_id}-${n.timing}`);
+    setSkipError(null);
+    try {
+      await saveAcEdit({ action: 'notice_skip', date: n.work_date, driver_id: n.driver_id, timing: n.timing }, isSandbox);
+    } catch (e) {
+      setSkipError(e instanceof Error ? e.message : String(e));
+    }
+    setSkipping(null);
+    reload();
+  };
   const pickView = (v: View) => {
     if (v === 'month') setMonth((view === 'year' ? year + month.slice(4) : date.slice(0, 7)));
     if (v === 'year') setYear((view === 'month' ? month : date).slice(0, 4));
@@ -200,13 +216,22 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
       .filter(r => (r.category === 'target' || r.category === 'half') && (!r.before.done || !r.after.done))
       .map(r => ({ id: r.driver.id, name: r.name, what: [!r.before.done && '運転前', !r.after.done && '運転後'].filter(Boolean).join('・') }));
   }, [prevData, now]);
-  // 承認待ちのメール。承認までに測った人や、区分を直して対象外になった人は出さない（FE動態と同じ）
-  const pendingNotices = (shown?.notices ?? [])
-    .filter(n => n.status === 'pending')
-    .map(n => ({ n, row: result?.rows.find(r => r.driver.id === n.driver_id) }))
-    .filter(x => x.row && (x.row.category === 'target' || x.row.category === 'half') && !x.row[x.n.timing].done);
+  const pendingNotices = pendingNoticesOf(shown?.notices ?? [], result?.rows ?? []);
   const noticeOf = (driverId: string, timing: 'before' | 'after') => shown?.notices?.find(n => n.driver_id === driverId && n.timing === timing);
   const today = todayStr();
+  const sendable = isNoticeSendable(date, today);
+  /** 運転前・運転後の欄の右端。メールの状態か、まだ記録が無ければ送るボタン */
+  const noticeSlot = (r: AcRow, timing: NoticeTiming) => {
+    const notice = noticeOf(r.driver.id, timing);
+    if (notice) return <NoticeMark notice={notice} />;
+    if (!canRequestNotice(r, timing, { date, today, outage: Boolean(result?.outage) })) return null;
+    const label = `${r.name}さんに、${NOTICE_TIMING_LABEL[timing]}が未測定のメールを送る`;
+    return (
+      <button type="button" className="alc-send-btn" title={label} aria-label={label} onClick={e => { e.stopPropagation(); setDialog({ kind: 'notice', row: r, timing, date }); }} onKeyDown={e => e.stopPropagation()}>
+        <Send size={12} aria-hidden />
+      </button>
+    );
+  };
   const late = !result?.outage && (date < today || (date === today && now.getHours() >= 20));
   const active = result?.rows.filter(r => r.category === 'target' || r.category === 'half') ?? [];
   const excludedAll = result?.rows.filter(r => r.category === 'leave' || r.category === 'novehicle') ?? [];
@@ -258,8 +283,8 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
           </span>
           <span className="alc-vehicle" title={r.vehicles.join('、')}><WithNums text={r.vehicles.join('、')} /></span>
           <span className="alc-num alc-center alc-rsv-time">{r.startsAt && r.endsAt ? <RsvTime from={r.startsAt} to={r.endsAt} /> : ''}</span>
-          <span className="alc-center alc-cell-wrap"><CellView cell={r.before} needs={needs} late={late} /><NoticeMark notice={noticeOf(r.driver.id, 'before')} /></span>
-          <span className="alc-center alc-cell-wrap"><CellView cell={r.after} needs={needs} late={late} /><NoticeMark notice={noticeOf(r.driver.id, 'after')} /></span>
+          <span className="alc-center alc-cell-wrap"><CellView cell={r.before} needs={needs} late={late} /><span className="alc-cell-slot">{noticeSlot(r, 'before')}</span></span>
+          <span className="alc-center alc-cell-wrap"><CellView cell={r.after} needs={needs} late={late} /><span className="alc-cell-slot">{noticeSlot(r, 'after')}</span></span>
           <span className="alc-flags">
             {r.flags.map(f => <span key={f} className={`alc-badge tone-${AC_FLAG_META[f].tone}`}>{AC_FLAG_META[f].label}</span>)}
           </span>
@@ -330,7 +355,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
         </div>
       </div>
       <p className="alc-note">
-        ここで直した内容は FE動態にも出ます。未測定のメールを送るかは FE動態で決めます。{isSandbox && 'お試しモードでは見本のデータを出しています（直しても保存されません）。'}
+        ここで直した内容や、未測定のメールを送る・送らないは FE動態にも出ます。{isSandbox && 'お試しモードでは見本のデータを出しています（直しても保存されません）。'}
       </p>
 
       {view === 'month' && (
@@ -378,14 +403,26 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
               </div>
             </div>
           )}
+          {skipError && (
+            <div className="alc-notice alc-notice-bad" role="alert">
+              <AlertTriangle size={16} aria-hidden />
+              <span>「送らない」にできませんでした: {skipError}</span>
+            </div>
+          )}
           {(prevMissed.length > 0 || result.unresolved.length > 0 || shown.changes.length > 0 || (result.orphans?.length ?? 0) > 0 || pendingNotices.length > 0) && (
             <div className="alc-notices">
               {pendingNotices.length > 0 && (
                 <div className="alc-notice alc-notice-bad">
                   <Mail size={16} aria-hidden />
-                  <span>送信待ちのメールが <span className="alc-num">{pendingNotices.length}</span> 件あります（運転前も記録が無いので、送る前に確かめてください。送るかは FE動態で決めます）。</span>
+                  <span>送信待ちのメールが <span className="alc-num">{pendingNotices.length}</span> 件あります（{sendable ? '運転前も記録が無いので、送る前に車を使ったか確かめてください' : '送れるのは今日と前の日の分だけです。「送らない」にすると、ここから消えます'}）。</span>
                   {pendingNotices.map(({ n, row }) => (
-                    <span key={`${n.driver_id}-${n.timing}`} className="alc-chip alc-chip-bad">{row?.name.split(' ')[0]}（{n.timing === 'before' ? '運転前' : '運転後'}）</span>
+                    <span key={`${n.driver_id}-${n.timing}`} className="alc-chip alc-chip-bad alc-chip-acts">
+                      {row.name.split(' ')[0]}（{NOTICE_TIMING_LABEL[n.timing]}）
+                      {sendable && (
+                        <button type="button" className="alc-chip-act" title="メールを送る" aria-label={`${row.name}さんにメールを送る`} disabled={skipping === `${n.driver_id}-${n.timing}`} onClick={() => setDialog({ kind: 'notice', row, timing: n.timing, date })}><Send size={12} aria-hidden /></button>
+                      )}
+                      <button type="button" className="alc-chip-act" title="送らない" aria-label={`${row.name}さんには送らない`} disabled={skipping === `${n.driver_id}-${n.timing}`} onClick={() => void skipNotice(n)}><X size={12} aria-hidden /></button>
+                    </span>
                   ))}
                 </div>
               )}
@@ -456,6 +493,7 @@ export const AlcoholView: React.FC<Props> = ({ isSandbox, staff }) => {
       {dialog?.kind === 'override' && <OverrideDialog row={dialog.row} date={dialog.date} dateText={dateLabel(dialog.date)} onSave={save} onClose={closeDialog} />}
       {dialog?.kind === 'name' && <LinkNameDialog target={dialog.target} drivers={shown?.drivers ?? []} staffOf={staffOf} onSave={save} onClose={closeDialog} />}
       {dialog?.kind === 'rsv' && <LinkReservationDialog rsv={dialog.rsv} timeText={span(dialog.rsv.starts_at, dialog.rsv.ends_at)} siblings={dialog.siblings} drivers={shown?.drivers ?? []} staffOf={staffOf} onSave={save} onClose={closeDialog} />}
+      {dialog?.kind === 'notice' && <NoticeSendDialog row={dialog.row} timing={dialog.timing} date={dialog.date} dateText={dateLabel(dialog.date)} onSave={save} onClose={closeDialog} />}
       {dialog?.kind === 'changes' && <ChangesDialog changes={dialog.changes} onSave={save} onClose={closeDialog} />}
     </div>
   );

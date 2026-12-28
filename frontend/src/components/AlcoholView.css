@@ -233,10 +233,10 @@ button.alc-chip:hover {
 }
 .alc-row {
   display: grid;
-  grid-template-columns: minmax(140px, 1.2fr) 96px minmax(0, 1.4fr) 112px 88px 88px minmax(0, 1.4fr) 32px;
+  grid-template-columns: minmax(140px, 1.2fr) 96px minmax(0, 1.4fr) 112px 96px 96px minmax(0, 1.4fr) 32px;
   align-items: center;
   gap: 12px;
-  min-width: 904px;
+  min-width: 920px;
   padding: 8px 14px;
   box-sizing: border-box;
 }
@@ -420,7 +420,59 @@ button.alc-chip:hover {
 }
 /* 運転前・運転後の欄の横の、メール通知の状態アイコン */
 .alc-cell-wrap {
+  position: relative;
+}
+/* 状態アイコン・送るボタンは欄の右端の決まった場所に置く（有る行と無い行で、時刻や「未」の位置がずれないように） */
+.alc-cell-slot {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+}
+.alc-send-btn,
+.alc-chip-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  box-sizing: border-box;
+  background: transparent;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.alc-send-btn {
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+.alc-send-btn:hover {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+/* 送信待ちの名前の札の中の「送る」「送らない」 */
+.alc-chip-acts {
   gap: 4px;
+  padding-right: 2px;
+}
+.alc-chip-act {
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 999px;
+  color: inherit;
+}
+.alc-chip-act:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.alc-chip-act:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .alc-notice-mark {
   display: inline-flex;

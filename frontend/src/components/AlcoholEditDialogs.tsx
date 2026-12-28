@@ -1,4 +1,4 @@
-// アルコールチェックの直しの画面 4 つ（FE動態の OverrideModal・LinkNameModal・LinkReservationModal・DriverChangesModal を移したもの）。
+// アルコールチェックの直しの画面 4 つと、未測定メールを送る前の確認（直しの 4 つは FE動態の OverrideModal・LinkNameModal・LinkReservationModal・DriverChangesModal を移したもの）。
 // 見た目の枠は確認のポップ（shared/ConfirmDialog.css の cd-*）と同じ。書きかけのときは、外側や Esc で閉じない（「やめる」で閉じる）。
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,6 +8,7 @@ import { Spinner } from './shared/Spinner';
 import { StaffAvatar } from './ScheduleCards';
 import { AC_CATEGORY_META, AC_CATEGORY_ORDER, AC_CHANGE_META, AC_SOURCE_LABEL } from '../utils/alcohol/meta';
 import type { AcEdit } from '../utils/alcohol/edit';
+import { NOTICE_TIMING_LABEL, type NoticeTiming } from '../utils/alcohol/notice';
 import type { AcCategory, AcDriver, AcDriverChange, AcReservation, AcRow, AcUnresolved } from '../utils/alcohol/types';
 import { compareByEmployeeCode, type DriverStaffLookup } from '../utils/alcohol/staffMatch';
 import './shared/ConfirmDialog.css';
@@ -196,6 +197,26 @@ export function LinkReservationDialog({ rsv, timeText, siblings, drivers, staffO
           <span>同じ利用目的のほかの予約（{siblings.length} 件）にもまとめて紐付ける</span>
         </label>
       )}
+    </DialogShell>
+  );
+}
+
+/** 未測定メールを送る前の確認。押すと本人に届き、取り消せないので 1 回はさむ（2026-12-28 上田さん） */
+export function NoticeSendDialog({ row, timing, date, dateText, onSave, onClose }: Base & { row: AcRow; timing: NoticeTiming; date: string; dateText: string }) {
+  const { saving, error, run } = useSaving(onSave);
+  return (
+    <DialogShell
+      title="未測定のメールを送る"
+      dirty={false}
+      saving={saving}
+      error={error}
+      onClose={onClose}
+      actions={<SaveButton label="送る" saving={saving} onClick={() => void run({ action: 'notice_send', date, driver_id: row.driver.id, timing })} />}
+    >
+      <div className="alc-dialog-target">{row.name}さん</div>
+      <div>{dateText}の{NOTICE_TIMING_LABEL[timing]}の測定がまだです、というメールを本人に送ります。</div>
+      {timing === 'after' && !row.before.done && <div>運転前も記録がありません。車を使ったかを確かめてから送ってください。</div>}
+      <div>1〜2 分ほど（19:00〜翌 8:00 は 15 分ほど）で届きます。送ったあとは取り消せません。</div>
     </DialogShell>
   );
 }
