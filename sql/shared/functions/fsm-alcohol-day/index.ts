@@ -17,7 +17,9 @@
 //   { edit: { action, … } } → 区分の修正・取り消し、名前の紐付け、予約の紐付け、名簿の変更の確認。
 //     上の 1・2 を通った人だけ。共有 Supabase の関数 fsm_ac_edit（sql/shared/fsm_ac_edit.sql）を service_role で呼ぶ。
 //     直した人は、確かめたログインのメールと Waypoint の staff の氏名（画面から送られた名前は使わない）。
-//   未測定メールの承認・送信はしない（FE動態で行う）。
+// 未測定メール（2026-12-28 第 4 段）:
+//   { edit: { action: 'notice_send' | 'notice_skip', date, driver_id, timing } } → 送る・送らないを決める。関数 fsm_ac_notice（sql/shared/fsm_ac_notice.sql）。
+//   ここからメールは送らない。「送る予定」の印を付けるだけで、送るのは会社 PC（fe-dotai の sync-3zero.mjs）。送れるのは今日と前の日だけ。
 //
 // 置き方: verify_jwt は false（Waypoint のトークンは共有 Supabase では検証できないため、上の 1・2 で確かめる）。
 
@@ -192,6 +194,10 @@ const parseEdit = (raw: unknown): { action: string; args: Record<string, unknown
     case 'ack_changes':
       if (!Array.isArray(e.ids) || e.ids.length === 0 || e.ids.length > 200 || !e.ids.every(n => Number.isSafeInteger(n))) return null;
       return { action: e.action, args: { ids: e.ids } };
+    case 'notice_send':
+    case 'notice_skip':
+      if (!isDate(e.date) || !isText(e.driver_id, 100) || !['before', 'after'].includes(e.timing as string)) return null;
+      return { action: e.action, args: { date: e.date, driver_id: e.driver_id, timing: e.timing } };
     default:
       return null;
   }
@@ -223,11 +229,14 @@ Deno.serve(async req => {
       const edit = parseEdit(body.edit);
       if (!edit) return json({ error: '直す内容が正しくありません' }, 400, origin);
       const edb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-      const { error } = await edb.rpc('fsm_ac_edit', { p_action: edit.action, p_args: edit.args, p_email: check.email, p_name: await waypointName(token, apikey, check.email) });
+      const who = { p_email: check.email, p_name: await waypointName(token, apikey, check.email) };
+      const { error } = edit.action.startsWith('notice_')
+        ? await edb.rpc('fsm_ac_notice', { p_action: edit.action, p_date: edit.args.date, p_driver_id: edit.args.driver_id, p_timing: edit.args.timing, ...who })
+        : await edb.rpc('fsm_ac_edit', { p_action: edit.action, p_args: edit.args, ...who });
       if (error) {
-        // 22023 は fsm_ac_edit が付けた、そのまま見せてよい理由
+        // 22023 は fsm_ac_edit・fsm_ac_notice が付けた、そのまま見せてよい理由
         if (error.code === '22023') return json({ error: error.message }, 400, origin);
-        throw new Error(`fsm_ac_edit: ${error.message}`);
+        throw new Error(`${edit.action}: ${error.message}`);
       }
       return json({ ok: true }, 200, origin);
     }

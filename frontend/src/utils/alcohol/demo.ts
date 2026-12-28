@@ -1,11 +1,11 @@
 // FE動態（fe-dotai）の src/lib/alcohol/demo.ts を移したもの。お試しモードで画面を見るための見本（本番のデータではない）。
 // Supabase 未設定のときの見本データ。判定の主な場合（対象・済・未・半休・休暇・車なし・印・要確認・名簿の変更）を 1 画面で見られるようにする。
 
-import type { AcDayInput, AcDriverChange, AcSyncStatus } from './types'
+import type { AcDayInput, AcDriverChange, AcNoticeRecord, AcSyncStatus } from './types'
 
 const at = (date: string, hm: string) => new Date(`${date}T${hm}:00+09:00`).toISOString()
 
-export function demoAcDay(date: string): AcDayInput & { sync: AcSyncStatus[]; changes: AcDriverChange[] } {
+export function demoAcDay(date: string): AcDayInput & { sync: AcSyncStatus[]; changes: AcDriverChange[]; notices: AcNoticeRecord[] } {
   const now = new Date().toISOString()
   const d = (id: string, last: string, first: string) => ({ id, last_name: last, first_name: first, email: `${id}@example.com`, status: 'active' })
   return {
@@ -44,6 +44,9 @@ export function demoAcDay(date: string): AcDayInput & { sync: AcSyncStatus[]; ch
       { source: 'mail', last_ok_at: null, last_try_at: now, last_error: '未設定（計画 4 で接続）', fail_count: 1 },
       { source: 'schedule', last_ok_at: now, last_try_at: now, last_error: '', fail_count: 0 },
       { source: 'vehicles', last_ok_at: now, last_try_at: now, last_error: '', fail_count: 0 },
+    ],
+    notices: [
+      { work_date: date, driver_id: 'd1', timing: 'before', recipient: 'd1@example.com', status: 'pending', sent_at: at(date, '08:10'), decided_by_name: '' },
     ],
     changes: [
       { id: 1, driver_id: 'd8', kind: 'reassigned', before: { name: '退職 太郎', email: 'old@example.com' }, after: { name: '丸山 四郎', email: 'd8@example.com' }, detected_at: now, acknowledged_at: null },
