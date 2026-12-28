@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fieldWorkTypeNames } from '../utils/workTypeOptions';
-import type { Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
-import { X, Mail, Lock, ChevronRight } from 'lucide-react';
+import type { Branch, Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
+import { X, Mail, Lock, ChevronRight, UserSearch } from 'lucide-react';
 import { PeoplePicker } from './shared/PeoplePicker';
+import { AssignSuggest } from './shared/AssignSuggest';
+import type { FeEvent } from '../utils/feEvents';
+import { todayJst } from '../utils/timeline/dates';
 import { detailsSummaryText } from '../utils/scheduleForm';
 import { Select } from './shared/Select';
 import { DurationRoll, TargetTimeRoll } from './shared/TimeRollFields';
@@ -41,12 +44,19 @@ interface ScheduleModalProps {
   readOnly?: boolean;
   /** 新規のとき、最初から入れておく値（表・カードの人の列から開いたとき） */
   prefill?: { staffName?: string; targetTime?: string } | null;
+  /** 「入れられそうな人」に使う: いまの拠点と、FE のボタン記録 */
+  branch?: Branch;
+  feEvents?: FeEvent[];
 }
+
+const NO_SCHEDULES: Schedule[] = [];
+const NO_EVENTS: FeEvent[] = [];
 
 export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   isOpen,
   onClose,
   staff,
+  schedules = NO_SCHEDULES,
   selectedDate,
   selectedSchedule,
   onSave,
@@ -59,6 +69,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   currentUserRole,
   readOnly = false,
   prefill = null,
+  branch = 'tokyo',
+  feEvents = NO_EVENTS,
 }) => {
   // 現場作業用の種別リスト（月間予定表のセルの選択肢と同じもと）
   const fieldWorkTypeList = useMemo(() => fieldWorkTypeNames(workTypes), [workTypes]);
@@ -106,10 +118,15 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [forceUnlocked, setForceUnlocked] = useState(false);
+  // 「入れられそうな人」を開いている予定の id。別の予定に替わったら閉じた形に戻る
+  const suggestKey = String(selectedSchedule?.id ?? 'new');
+  const [suggestFor, setSuggestFor] = useState<string | null>(null);
+  const suggestOpen = suggestFor === suggestKey;
 
   useEffect(() => {
     if (!isOpen) {
       setForceUnlocked(false);
+      setSuggestFor(null);
     }
   }, [isOpen]);
 
@@ -120,7 +137,6 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const [propertySuggestions, setPropertySuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [searchTimeout, setSearchTimeout] = useState<any>(null);
-  const [activeHoverId, setActiveHoverId] = useState<number | null>(null);
 
   // 依頼番号→FC同期データ補完用
   const [requestNumberHint, setRequestNumberHint] = useState('');
@@ -161,7 +177,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
           .limit(10);
         if (!error && data) {
           setPropertySuggestions(data);
-          setShowSuggestions(data.length > 0);
+          // 読み終わる前に次の欄へ移っていたら出さない（blur のあとに開くと、閉じるきっかけが無く残り続ける）
+          setShowSuggestions(data.length > 0 && document.activeElement?.id === 'unit_number');
         }
       } catch (err) {
         console.error('Failed to search properties:', err);
@@ -500,6 +517,25 @@ ${description || ''}
     };
   }, [isOpen, isSubmitting, onClose]);
 
+  // 入れられそうな人（押したときだけ調べる。2026-12-28 上田さん「提案もしてくれると尚良し（こちらから聞いたら）」）
+  const canSuggest = canManageSchedules(currentUserRole) && !readOnly && status !== 'cancelled' && !!date && date >= todayJst();
+  const suggestHasPlace = !!(unitNumber.trim() || propertyAddress || area.trim());
+  const suggestTarget = useMemo<Schedule>(
+    () => ({
+      id: selectedSchedule?.id ?? 'new', status: 'free', division: null, type: null, box: null, unit_number: unitNumber.trim(),
+      property_name: propertyName.trim(), work_type: workType, description: null, target_time: targetTime, date, staff_id: null,
+      area, prefecture, transport: null, co_worker: null, request_number: null, time_limit: timeLimit, course: null, result: null,
+      notes: null, disorder_type: null, level: null, level_3: null, created_at: '', updated_at: '',
+    }),
+    [selectedSchedule?.id, unitNumber, propertyName, workType, targetTime, date, area, prefecture, timeLimit],
+  );
+  const pickStaffName = (name: string) => {
+    setStaffName(name);
+    // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
+    // （空のまま保存すると、保存時に自動で番号が振られる）
+    setCourse(findStaffByName(staff, name)?.default_course || '');
+  };
+
   if (!isOpen) return null;
 
   const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
@@ -526,6 +562,7 @@ ${description || ''}
     setLevel3('');
     setPropertySuggestions([]);
     setShowSuggestions(false);
+    setSuggestFor(null);
     setSavedInRow(n => n + 1);
     setTimeout(() => firstFieldRef.current?.focus(), 0);
   };
@@ -768,45 +805,18 @@ ${description || ''}
                 disabled={isInputDisabled}
               />
               {showSuggestions && (
-                <ul className="property-suggestions-list" style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  zIndex: 1000,
-                  background: 'var(--bg-secondary)',
-                  border: '1px solid var(--border-glass)',
-                  borderRadius: '6px',
-                  boxShadow: '0 8px 16px -2px rgba(0, 0, 0, 0.12)',
-                  maxHeight: '200px',
-                  overflowY: 'auto',
-                  padding: '4px 0',
-                  margin: '2px 0 0 0',
-                  listStyle: 'none'
-                }}>
+                <ul className="property-suggestions-list">
                   {propertySuggestions.map((prop) => (
                     <li
                       key={prop.id}
-                      onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
-                      onMouseEnter={() => setActiveHoverId(prop.id)}
-                      onMouseLeave={() => setActiveHoverId(null)}
-                      style={{
-                        padding: '8px 12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        borderBottom: '1px solid var(--border-glass)',
-                        fontSize: '0.85rem',
-                        lineHeight: 1.4,
-                        backgroundColor: activeHoverId === prop.id ? 'var(--hover-bg, rgba(99,102,241,0.1))' : 'transparent'
-                      }}
-                      onMouseDown={(e) => e.preventDefault()}
                       className="suggestion-item"
+                      onClick={() => { if (!isInputDisabled) handleSelectProperty(prop); }}
+                      onMouseDown={(e) => e.preventDefault()}
                     >
-                      <div style={{ fontWeight: 700 }}>
+                      <div className="suggestion-name">
                         号機: {prop.unit_number} - {prop.property_name}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted, #64748b)', marginTop: '2px' }}>
+                      <div className="suggestion-sub">
                         住所: {prop.address} | 型式: {prop.model_type}
                       </div>
                     </li>
@@ -846,7 +856,24 @@ ${description || ''}
             </div>
 
             <div className="form-group sm-field">
-              <label htmlFor="staff-input">対応者</label>
+              <div className="sm-label-row is-tall">
+                <label htmlFor="staff-input">対応者</label>
+                {canSuggest && (
+                  <button
+                    type="button"
+                    className="as-toggle"
+                    aria-label="入れられそうな人"
+                    aria-expanded={suggestOpen && suggestHasPlace}
+                    disabled={isInputDisabled || !suggestHasPlace}
+                    title={suggestHasPlace ? '近くを回っていて、この予定を入れられそうな人を出す' : '号機かエリアを入れると、入れられそうな人を出せます'}
+                    onClick={() => setSuggestFor(suggestOpen ? null : suggestKey)}
+                  >
+                    <UserSearch size={12} aria-hidden />
+                    <span className="as-toggle-full">入れられそうな人</span>
+                    <span className="as-toggle-short">候補</span>
+                  </button>
+                )}
+              </div>
               <PeoplePicker
                 id="staff-input"
                 staff={staff}
@@ -854,18 +881,13 @@ ${description || ''}
                 placeholder="名前を打って選ぶ（空＝フリー）"
                 aria-label="対応者"
                 disabled={isInputDisabled}
-                onChange={(val) => {
-                  const name = String(val);
-                  setStaffName(name);
-                  // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
-                  // （空のまま保存すると、保存時に自動で番号が振られる）
-                  const matched = findStaffByName(staff, name);
-                  setCourse(matched?.default_course || '');
-                }}
+                onChange={(val) => pickStaffName(String(val))}
               />
             </div>
             <div className="form-group sm-field">
-              <label htmlFor="work_type">種別</label>
+              <div className="sm-label-row is-tall">
+                <label htmlFor="work_type">種別</label>
+              </div>
               <Select
                 id="work_type"
                 className="form-control"
@@ -899,6 +921,21 @@ ${description || ''}
                 />
               )}
             </div>
+
+            {canSuggest && suggestOpen && suggestHasPlace && (
+              <div className="sm-span2">
+                <AssignSuggest
+                  staff={staff}
+                  schedules={schedules}
+                  target={suggestTarget}
+                  address={propertyAddress}
+                  branch={branch}
+                  feEvents={feEvents}
+                  selectedName={staffName}
+                  onPick={(m) => pickStaffName(m.name)}
+                />
+              </div>
+            )}
 
             <div className="sm-span2 sm-disorder">
               <div className="form-group sm-field" style={{ minWidth: 0 }}>

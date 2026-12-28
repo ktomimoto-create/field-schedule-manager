@@ -2741,7 +2741,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             isOpen={isModalOpen}
             onClose={() => setIsModalOpen(false)}
             staff={branchStaff}
-            schedules={branchSchedules}
+            schedules={branchSchedulesWithLrt}
+            branch={currentBranch}
+            feEvents={feEvents}
             selectedDate={selectedDate}
             selectedSchedule={selectedSchedule}
             onSave={ro.handleSaveSchedule}
