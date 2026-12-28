@@ -24,7 +24,7 @@ import { CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, 
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
-import { supabase, talkScriptSupabase } from './supabaseClient';
+import { supabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles, type ProfileCard } from './utils/staffBranch';
@@ -37,6 +37,7 @@ import { SCHEDULE_SELECT, createScheduleSync, toSchedule, type ScheduleRow } fro
 import { readScheduleVersions, readSchedulesByIds } from './utils/scheduleSyncApi';
 import { keepIfSame } from './utils/keepIfSame';
 import { requireSession } from './utils/requireSession';
+import { loadStaffDirectory } from './utils/staffDirectory';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
 import { isPendingTransfer, markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
@@ -1248,12 +1249,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 名簿・作業種別と、社員名簿の顔写真・部署。中身が同じなら入れ替えない（名簿を受け取る画面がまるごと描き直しになるため）
   const loadMasters = async () => {
     await requireSession();
-    const [staffRes, workTypesRes, profilesRes] = await Promise.all([
+    const [staffRes, workTypesRes, profiles] = await Promise.all([
       supabase.from('staff').select('*'),
       supabase.from('work_types').select('*').order('sort_order', { ascending: true }),
-      talkScriptSupabase
-        .from('profiles')
-        .select('email, avatar_url, employee_id, department, section, telephone, display_name')
+      loadStaffDirectory()
     ]);
     if (staffRes.error || workTypesRes.error) {
       throw new Error(LOAD_ERROR);
@@ -1264,23 +1263,20 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     const profilesMapByEmpCode = new Map<string, string>();
     // 拠点（東／西）はエンジ名簿の部署で決める（大阪・福岡・広島が付く部署＝西、エンジニアリング事業部＝東）。
     // 社員番号 → メール → 氏名の順で照合する（utils/staffBranch.ts）
-    const matchProfile = makeProfileMatcher(!profilesRes.error && profilesRes.data ? profilesRes.data : []);
-    if (!profilesRes.error && profilesRes.data) {
-      profilesRes.data.forEach((p: any) => {
-        if (p.avatar_url) {
-          if (p.email) {
-            profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
-          }
-          if (p.employee_id) {
-            profilesMapByEmpCode.set(String(p.employee_id).trim(), p.avatar_url);
-          }
+    const matchProfile = makeProfileMatcher(profiles);
+    profiles.forEach(p => {
+      if (p.avatar_url) {
+        if (p.email) {
+          profilesMapByEmail.set(p.email.toLowerCase().trim(), p.avatar_url);
         }
-      });
-    }
+        if (p.employee_id) {
+          profilesMapByEmpCode.set(String(p.employee_id).trim(), p.avatar_url);
+        }
+      }
+    });
     const avatars = Object.fromEntries(profilesMapByEmail);
     setProfileAvatarByEmail(prev => keepIfSame(prev, avatars));
-    const cards = !profilesRes.error && profilesRes.data ? (profilesRes.data as ProfileCard[]) : [];
-    setProfileCards(prev => keepIfSame(prev, cards));
+    setProfileCards(prev => keepIfSame<ProfileCard[]>(prev, profiles));
 
     const staffData: Staff[] = (staffRes.data || []).map((st: any) => {
       const staffEmail = st.email ? st.email.toLowerCase().trim() : '';
