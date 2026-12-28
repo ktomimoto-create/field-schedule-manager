@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28a',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '行動予定・月間予定',
+        items: [
+          'タイプ・BOX が空の予定にも、号機から物件マスタのタイプ・BOX を出すようにしました。シートに書いてある値があれば、そちらを出します。',
+          'コピー・Excel・印刷プレビューにも、同じ値が入ります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-25d',
     date: '2026-12-25',
     sections: [
