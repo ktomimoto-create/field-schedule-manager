@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28h',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          'ピンを立てて、選んだ人の番号（3 など）を押すと、そのあとにピンへ寄る順路が出るようにしました（PC）。増える移動時間の見込みも出ます。もう一度押すと戻ります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28g',
     date: '2026-12-28',
     sections: [

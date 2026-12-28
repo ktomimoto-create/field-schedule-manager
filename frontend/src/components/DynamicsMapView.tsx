@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -8,6 +8,7 @@ import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
 import { formatDistance, nearestPeople, nearestToPin } from '../utils/nearestPeople';
 import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
 import { useBranchBase } from '../utils/route';
+import { insertPinAfter, type PinStop } from '../utils/pinInsert';
 import { nearestFrame, RAIN_MAX_ZOOM, RAIN_ZOOM_STEP, useWeather } from '../utils/weather';
 import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
@@ -18,7 +19,7 @@ import { personTransportOf, TRANSPORT_SVG, useVehicleDay } from '../utils/vehicl
 import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson } from '../utils/dayNotices';
-import { isSameSite } from '../utils/route';
+import { isSameSite, travelModeOf } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
@@ -531,6 +532,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     setDropFound(null);
     setDropText('');
   }, []);
+  // ピンを、選んだ人のどの訪問のあとに回すか（番号のピンを押して選ぶ。specification.md 58 章）。
+  // ピンを立て直しても、選んだ番号のあとのまま比べられるように残す
+  const [insertAfter, setInsertAfter] = useState<{ key: string; id: Schedule['id'] } | null>(null);
   const dropByMap = useCallback(
     (ll: LatLng) => {
       clearDrop();
@@ -542,12 +546,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const toggleDrop = () => {
     setDropOn(o => !o);
     clearDrop();
+    setInsertAfter(null);
     setPlacesOpen(false);
   };
   const togglePlaces = () => {
     setPlacesOpen(o => !o);
     setDropOn(false);
     clearDrop();
+    setInsertAfter(null);
   };
   useEffect(() => {
     if (!dropPin || dropPlace) return;
@@ -597,6 +603,25 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     setDropFound(found);
   };
 
+  // 選んだ人の訪問（番号・位置）と、そこへピンを挟んだときの順路
+  const insertBase = useMemo(() => {
+    const p = dropPin ? shown.find(x => x.key === selectedKey) : undefined;
+    if (!p) return null;
+    const stops: PinStop<{ schedule: Schedule; stage: VisitStage }>[] = buildDayState(p.visits, p.events).visits.map((v, i) => ({
+      no: i + 1,
+      ll: sitePos[(v.schedule.unit_number || '').trim()] ?? null,
+      begun: v.stage !== 'todo',
+      item: v,
+    }));
+    const tr = transportByKey.get(p.key);
+    return { person: p, stops, mode: tr ? (tr.kind === 'train' ? 'transit' as const : 'car' as const) : travelModeOf(p.visits, false) };
+  }, [dropPin, shown, selectedKey, sitePos, transportByKey]);
+  const insertNo = insertBase && insertAfter?.key === insertBase.person.key ? insertBase.stops.find(s => s.item.schedule.id === insertAfter.id)?.no ?? null : null;
+  const inserted = useMemo(
+    () => (dropPin && insertBase && insertNo != null ? insertPinAfter(insertBase.stops, insertNo, dropPin, insertBase.mode) : null),
+    [dropPin, insertBase, insertNo],
+  );
+
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
     const out: MapPin[] = [];
@@ -612,17 +637,22 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         for (const g of groupBySite(visits)) {
           const stage = groupStage(g.items.map(v => v.stage));
           const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
+          const lastId = g.items[g.items.length - 1].schedule.id;
           const label = siteLabelLines(g.nos, names).map(l => `<div>${escapeHtml(l)}</div>`).join('');
           out.push({
             id: `s-${p.key}-${g.items.map(v => v.schedule.id).join('-')}`,
             lat: g.ll.lat,
             lng: g.ll.lng,
             zIndex: 500,
-            html: `<div class="dm-site-pin is-selected is-${stage}${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            html: `<div class="dm-site-pin is-selected is-${stage}${g.nos.length > 1 ? ' is-group' : ''}${insertNo != null && g.nos.includes(insertNo) ? ' is-insert' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
             tooltip: g.items
               .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
               .join('\n'),
-            onClick: () => setSelectedKey(p.key),
+            // ピンを立てている間は、押した番号のあとに寄る順路を出す（もう一度押すと戻す）
+            onClick: () => {
+              setSelectedKey(p.key);
+              if (dropPin) setInsertAfter(prev => (prev?.key === p.key && prev.id === lastId ? null : { key: p.key, id: lastId }));
+            },
           });
         }
       } else {
@@ -700,7 +730,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       });
     }
     return out;
-  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey, dropPin]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey, dropPin, insertNo]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -729,6 +759,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const histRows = p.member && trailPositions.key === `${p.member.id}|${today}` ? trailPositions.rows : [];
     const trail = buildTrail(p.events, [...histRows, ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng, recorded_at: p.pos.at }] : [])]);
     const trailLine: MapLine[] = trail.length >= 2 ? [{ id: `trail-${p.key}`, path: trail.map(t => ({ lat: t.lat, lng: t.lng })), color: '#ff2d95', weight: 4, casing: '#ffffff' }] : [];
+    if (dropPin && inserted && inserted !== 'begun') {
+      // ピンを挟んだ順路: 変わらない所は青のまま、寄り道はピンと同じ赤、通らなくなる区間は灰色の点線
+      const { prev, next, before, after } = inserted;
+      const part = (id: string, path: LatLng[], color: string): MapLine[] =>
+        path.length >= 2 ? [{ id: `${id}-${p.key}`, path, color, weight: 7, casing: '#ffffff', followRoads: true }] : [];
+      return [
+        ...(next && !isSameSite(prev.ll, next.ll) ? [{ id: `skip-${p.key}`, path: [prev.ll, next.ll], color: '#475569', weight: 3, followRoads: true, dashed: true }] : []),
+        ...part('before', before, '#1d4ed8'),
+        ...part('after', after, '#1d4ed8'),
+        ...part('detour', [prev.ll, dropPin, ...(next ? [next.ll] : [])], DROP_COLOR),
+        ...trailLine,
+      ];
+    }
     const path: LatLng[] = [];
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
@@ -740,12 +783,13 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const route: MapLine[] = path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
     // 予定の順路の上に、実際に通った道を重ねる
     return [...route, ...trailLine];
-  }, [shown, sitePos, selectedKey, trailPositions, today]);
+  }, [shown, sitePos, selectedKey, trailPositions, today, dropPin, inserted]);
   // 台風の線（下）＋選んだ人の順路・通った道（上）
   // 立てたピンから近い 3 人へは点線を引く（一覧と地図の人を結びつける）
   const dropLines = useMemo<MapLine[]>(
-    () => (dropPin ? dropNear.slice(0, 3).map(x => ({ id: `drop-${x.person.key}`, path: [dropPin, x.ll], color: DROP_COLOR, weight: 2, dashed: true })) : []),
-    [dropPin, dropNear],
+    // 順路にピンを挟んでいる間は、寄り道の線と紛れるので引かない
+    () => (dropPin && !(inserted && inserted !== 'begun') ? dropNear.slice(0, 3).map(x => ({ id: `drop-${x.person.key}`, path: [dropPin, x.ll], color: DROP_COLOR, weight: 2, dashed: true })) : []),
+    [dropPin, dropNear, inserted],
   );
   const mapLines = useMemo(() => [...typhoonLines, ...lines, ...dropLines], [typhoonLines, lines, dropLines]);
 
@@ -1363,6 +1407,36 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                 <>
                   {dropPlace?.name && <div className="dm-drop-name">{dropPlace.name}</div>}
                   <div className="dm-drop-addr">{dropPlace ? dropPlace.address : dropAddr?.key === dropKey ? dropAddr.text ?? '住所が分からない場所です' : ' '}</div>
+                  {insertBase && insertBase.stops.some(s => s.ll) && (
+                    <div className="dm-insert">
+                      <div className="dm-insert-head">
+                        <span className="dm-insert-name">{insertBase.person.name}</span>
+                        {inserted && inserted !== 'begun' && (
+                          <span className="dm-insert-add" title="ピンに寄ると増える移動の見込み（直線距離から。余裕の 10 分を含む。ピンでの作業時間は含まない）">
+                            移動 <span className="dm-num">+{inserted.addMove}</span>分
+                          </span>
+                        )}
+                        {insertNo != null && (
+                          <button type="button" className="dm-tool" onClick={() => setInsertAfter(null)} title="もとの順路に戻す" aria-label="もとの順路に戻す">
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+                      {inserted === 'begun' ? (
+                        <div className="dm-insert-note" role="status"><span className="dm-num">{insertNo}</span> より後の訪問がもう進んでいるので、ここには入れられません</div>
+                      ) : inserted ? (
+                        <ol className="dm-insert-steps">
+                          <li><span className={`dm-insert-no dm-num is-${inserted.prev.item.stage}`} style={{ background: STAGE_COLOR[inserted.prev.item.stage] }}>{inserted.prev.no}</span><span className="dm-insert-place">{inserted.prev.item.schedule.property_name || inserted.prev.item.schedule.unit_number}</span></li>
+                          <li className="is-leg">約<span className="dm-num">{inserted.toPin}</span>分</li>
+                          <li><span className="dm-insert-no is-pin"><MapPinIcon size={12} aria-hidden /></span><span className="dm-insert-place">{dropPlace?.name || 'ピンの場所'}</span></li>
+                          {inserted.next && <li className="is-leg">約<span className="dm-num">{inserted.fromPin}</span>分</li>}
+                          {inserted.next && <li><span className={`dm-insert-no dm-num is-${inserted.next.item.stage}`} style={{ background: STAGE_COLOR[inserted.next.item.stage] }}>{inserted.next.no}</span><span className="dm-insert-place">{inserted.next.item.schedule.property_name || inserted.next.item.schedule.unit_number}</span></li>}
+                        </ol>
+                      ) : (
+                        <div className="dm-insert-note">地図の番号を押すと、そのあとにピンへ寄る順路が出ます</div>
+                      )}
+                    </div>
+                  )}
                   <div className="dm-place-near-title">近い順（直線距離）</div>
                   {dropNear.length === 0 && <div className="dm-place-empty">位置や行く先が分かる人がいません</div>}
                   {dropNear.map(({ person, m, ll, visit }) => {
