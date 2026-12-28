@@ -21,7 +21,7 @@ import { PasteImportModal } from './components/PasteImportModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { WhatsNewModal } from './components/shared/WhatsNewModal';
 import { RELEASE_SEEN_KEY, hasUnseenRelease, latestReleaseId } from './data/releaseNotes';
-import { CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock } from 'lucide-react';
+import { CalendarDays, ListChecks, RefreshCw, AlertCircle, Settings, Sun, Moon, BarChart3, HelpCircle, ZoomIn, ZoomOut, Smartphone, LayoutList, Table2, Grid3x3, MapPinned, Wine, Download, FlaskConical, Check, Megaphone, Lock, Sparkles } from 'lucide-react';
 import { HeaderMoreMenu, type HeaderMoreItem } from './components/shared/HeaderMoreMenu';
 import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
@@ -30,6 +30,7 @@ import { resolveAddress } from './utils/addressResolver';
 import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles, type ProfileCard } from './utils/staffBranch';
 import { todayJst } from './utils/timeline/dates';
+import { fieldWorkTypeNames } from './utils/workTypeOptions';
 import { applyLrtOrders, fetchLrtSchedules, LrtLoadError, lrtFetchRange, saveLrtOrders, syncLrtDoneTimes, toLrtOrders, toLrtSchedules, type LrtExternalSchedule } from './utils/lrtSchedules';
 import './App.css';
 import { Spinner, SpinnerBlock } from './components/shared/Spinner';
@@ -42,6 +43,7 @@ import { loadStaffDirectory } from './utils/staffDirectory';
 import { fillPrefectureFromArea } from './utils/fillPrefecture';
 import { isPendingTransfer, markCancelledCoWorkerChildren, revertFromCancelFields } from './utils/result';
 import { fetchAddressesByUnit } from './utils/geocode';
+import { AskPanel } from './components/ask/AskPanel';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
@@ -423,6 +425,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     return true;
   };
   const [isHelpGuideOpen, setIsHelpGuideOpen] = useState(false);
+  // 「AIに頼む」の窓と、そこで作りかけの予定（予定表に「ここに入る」と出す）
+  const [askOpen, setAskOpen] = useState(false);
+  const [askGhost, setAskGhost] = useState<Schedule | null>(null);
   // 更新のお知らせ。見たいちばん新しい id をこの端末に残し、それより新しいお知らせがあれば顔写真とメニューに印を付ける
   const [releaseSeenId, setReleaseSeenId] = useState<string | null>(() => localStorage.getItem(RELEASE_SEEN_KEY));
   const [whatsNew, setWhatsNew] = useState<{ seenBefore: string | null } | null>(null);
@@ -1555,7 +1560,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 同行者の子予定（備考に親の id を持つ）の id
   const childIdsOf = (parentId: number) => schedules.filter(s => s.notes?.includes(`[__parent_id:${parentId}__]`)).map(s => Number(s.id));
 
-  const handleSaveSchedule = async (scheduleData: Partial<Schedule>) => {
+  /** 保存して、その予定の id を返す（止めて保存しなかったときは null） */
+  const saveScheduleForId = async (scheduleData: Partial<Schedule>): Promise<number | null> => {
     {
       const before = scheduleData.id != null ? schedules.find(s => String(s.id) === String(scheduleData.id)) : undefined;
       const after = {
@@ -1563,7 +1569,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         branch: scheduleData.branch ?? before?.branch,
         notes: scheduleData.notes ?? before?.notes ?? '',
       } as Pick<Schedule, 'date' | 'branch' | 'notes'>;
-      if (blockedByDayClose(before, after)) return;
+      if (blockedByDayClose(before, after)) return null;
     }
     // LRT の予定（id が "lrt:..."、または画面側で Number() されて NaN になったもの）は保存しない
     if (
@@ -1571,7 +1577,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       (typeof scheduleData.id === 'number' && Number.isNaN(scheduleData.id))
     ) {
       alert('この予定は LRT（工事進行管理）から読み込んだものなので、予定表では変更できません。\n変更は LRT で行ってください。');
-      return;
+      return null;
     }
     const isEdit = !!scheduleData.id;
 
@@ -1719,10 +1725,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
       // お試しモード時はローカル配列のみ更新（本番SupabaseへのINSERT/UPDATEは行わない）
       if (isSandboxMode) {
+        const idVal = isEdit ? Number(payload.id) : (
+          Math.max(...schedules.map(s => typeof s.id === 'number' ? s.id : 0), 10000) + 1 + Math.floor(Math.random() * 100)
+        );
         setSchedules(prev => {
-          const idVal = isEdit ? Number(payload.id) : (
-            Math.max(...prev.map(s => typeof s.id === 'number' ? s.id : 0), 10000) + 1 + Math.floor(Math.random() * 100)
-          );
           const existingRec = isEdit ? prev.find(s => s.id === idVal) : null;
           const nowIso = new Date().toISOString();
 
@@ -1802,7 +1808,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updatedList));
           return updatedList;
         });
-        return;
+        return idVal;
       }
 
       let savedId: number | null = null;
@@ -1911,10 +1917,14 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       );
 
       await scheduleSync.syncNow(touchedIds);
+      return savedId;
     } catch (err: any) {
       alert(err.message || 'エラーが発生しました。');
       throw err;
     }
+  };
+  const handleSaveSchedule = async (scheduleData: Partial<Schedule>): Promise<void> => {
+    await saveScheduleForId(scheduleData);
   };
 
   const handleDeleteSchedule = async (id: number) => {
@@ -1999,6 +2009,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 予定管理者の携帯は「自分の予定」（同じ gantt の枠で出す DayScreen のカード）も残す
   const canManageDay = canManageSchedules(currentUserRole);
   const canViewAll = canViewSchedules(currentUserRole);
+  const showAsk = !!user && canManageDay && askOpen;
   const isViewer = currentUserRole === 'viewer';
   // 「自分の予定」は管理者の PC 幅と閲覧者には出さない（閲覧者は自分の予定を持たない）
   const hideGantt = (canManageDay && !isMobile) || isViewer;
@@ -2130,7 +2141,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   );
 
   return (
-    <div className="app-container">
+    <div className={`app-container${showAsk && !isMobile ? ' is-ask-open' : ''}`}>
       {/* 未ログイン時のログインゲートウェイ */}
       {!user ? (
         <div className="login-gateway-container">
@@ -2202,6 +2213,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               onUpdateResult={ro.handleUpdateScheduleResult}
               onAdminCheck={canManageDay ? ro.handleAdminCheck : undefined}
               onOpenAdd={canManageDay ? () => ro.handleOpenAddModal(viewDate) : undefined}
+              onOpenAsk={canManageDay ? () => setAskOpen(true) : undefined}
               onOpenSchedule={ro.handleOpenEditModal}
               closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
               onRefresh={() => fetchData(false)}
@@ -2328,6 +2340,19 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             </div>
 
             <div className="header-actions">
+              {canManageDay && (
+                <button
+                  type="button"
+                  className="btn-ask"
+                  onClick={() => setAskOpen(v => !v)}
+                  title="AIに頼む（話しかけて予定を足す）"
+                  aria-label="AIに頼む"
+                  aria-expanded={showAsk}
+                >
+                  <Sparkles size={16} />
+                  <span>AIに頼む</span>
+                </button>
+              )}
               {/* グループ1: 作業・表示操作 */}
               <button className="btn btn-secondary header-desktop-only" onClick={() => fetchData(false)} title="データを更新">
                 <RefreshCw size={16} />
@@ -2649,6 +2674,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     viewDate={viewDate}
                     onViewDateChange={setViewDate}
                     focusRequest={focusRequest}
+                    ghost={showAsk ? askGhost : null}
                     dayClose={dayCloseUnavailable ? undefined : findDayClose(dayCloses, viewDate, currentBranch)}
                     onCloseDay={!dayCloseUnavailable && canManageDay ? handleCloseDay : undefined}
                     onReopenDay={!dayCloseUnavailable && canManageDay ? handleReopenDay : undefined}
@@ -2738,6 +2764,24 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           )}
 
 
+          {canManageDay && (
+            <AskPanel
+              open={showAsk}
+              onClose={() => setAskOpen(false)}
+              staff={branchStaff}
+              schedules={branchSchedulesWithLrt}
+              branch={currentBranch}
+              feEvents={feEvents}
+              workTypes={fieldWorkTypeNames(workTypes)}
+              viewDate={viewDate}
+              onViewDate={setViewDate}
+              onGhost={setAskGhost}
+              onAdd={saveScheduleForId}
+              onUndo={ro.handleDeleteSchedule}
+              isClosed={d => !!scheduleDayClose(dayCloses, { date: d, branch: currentBranch, notes: '' } as Pick<Schedule, 'date' | 'branch' | 'notes'>)}
+              transferred={activeTab === 'month' && !isMobile ? 0 : 1}
+            />
+          )}
           <AreaFocus enabled={activeTab === 'action' || activeTab === 'month'} />
           <ScheduleModal
             isOpen={isModalOpen}

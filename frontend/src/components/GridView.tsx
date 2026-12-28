@@ -40,6 +40,7 @@ import { AddedBadge } from './shared/AddedBadge';
 import { BoxChip, DivisionChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
+import { isGhost } from '../utils/askDraft';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson, type PersonNotice } from '../utils/dayNotices';
@@ -142,6 +143,8 @@ interface GridViewProps {
   onReopenDay?: (date: string) => Promise<void>;
   /** 通知などから「この予定の結果のセルへ」移る依頼（seq が変わるたびに 1 回だけ移る。表のときだけ） */
   focusRequest?: { id: number; seq: number } | null;
+  /** 「AIに頼む」で作りかけの予定。カード・時間軸に「ここに入る」と出す（保存前） */
+  ghost?: Schedule | null;
   /** 表示（カード一覧 / 時間軸 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'timeline' | 'table';
   /** 開いたときに「自分の予定だけ」にする（作業者・FE 画面の「予定の詳細」から開いたとき） */
@@ -180,6 +183,7 @@ export const GridView: React.FC<GridViewProps> = ({
   profiles = [],
   viewMode: viewModeProp,
   focusRequest,
+  ghost,
   dayClose,
   onCloseDay,
   onReopenDay,
@@ -773,6 +777,9 @@ export const GridView: React.FC<GridViewProps> = ({
       : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);
+  // カード・時間軸には、「AIに頼む」で作りかけの予定も混ぜて出す（並べ替えの保存には入れない）
+  const cardSchedules = ghost && ghost.date === selectedDate ? [...sortedSchedules, ghost] : sortedSchedules;
+  const reorderCards = onReorder && ((orders: { id: number | string; sort_order: number }[]) => onReorder(orders.filter(o => !isGhost(o))));
 
   // 期間の予定を日ごとに（表の絞り込みを効かせ、LRT は除く）。Excel の期間の窓と出力で使う
   const schedulesByDateIn = (days: string[]): Map<string, Schedule[]> => {
@@ -792,7 +799,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
-  const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  const planCtx = useDayPlanContext(cardSchedules, staff, selectedDate, feEvents);
   // エリアの区役所・市役所あたりの位置（人の枠の「回るエリア」を拠点から近い順に並べる）
   const areaPos = useAreaPositions(sortedSchedules);
   // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
@@ -2332,12 +2339,12 @@ export const GridView: React.FC<GridViewProps> = ({
           ) : viewMode === 'card' && !showTimeAxis ? (
             <div style={zoomLevel !== 100 ? { zoom: `${zoomLevel}%` } : undefined}>
               <StaffLaneBoard
-                schedules={sortedSchedules}
+                schedules={cardSchedules}
                 staff={staff}
                 canEdit={isAdmin}
                 activeLocks={activeLocks}
                 onOpenEditModal={onOpenEditModal}
-                onReorder={onReorder}
+                onReorder={reorderCards}
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
@@ -2347,14 +2354,14 @@ export const GridView: React.FC<GridViewProps> = ({
           ) : (
             <div style={zoomLevel !== 100 ? { zoom: `${zoomLevel}%` } : undefined}>
               <StaffTimelineBoard
-                schedules={sortedSchedules}
+                schedules={cardSchedules}
                 staff={staff}
                 date={selectedDate}
                 planCtx={planCtx}
                 canEdit={isAdmin}
                 activeLocks={activeLocks}
                 onOpenEditModal={onOpenEditModal}
-                onReorder={onReorder}
+                onReorder={reorderCards}
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
