@@ -61,6 +61,10 @@ import {
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
 } from '../utils/cellEdits';
 import { dayCloseHm, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from '../utils/dayClose';
+import { leaveGroupsOf } from '../utils/leavePeople';
+import { LeaveGroups } from './shared/LeaveGroups';
+import { WorkKindCounts } from './shared/WorkKindCounts';
+import { countWorkKinds } from '../utils/workKindCount';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -532,6 +536,8 @@ export const GridView: React.FC<GridViewProps> = ({
     try { localStorage.setItem('field_app_remaining_include_consignment', countConsignment ? '1' : '0'); } catch { /* noop */ }
   }, [countConsignment]);
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
+  // 障害・工事の件数。委託を数えるかは残件数の切り替えに合わせる
+  const kindCounts = countWorkKinds(countConsignment ? daySchedules : daySchedules.filter(s => !isConsignment(s)));
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
   // FTS の予定で担当が決まらないまま 10 分たったものを目立たせるため、今の時刻を 30 秒ごとに進める（2026-12-21 上田さん）
@@ -619,18 +625,8 @@ export const GridView: React.FC<GridViewProps> = ({
     }
   };
 
-  // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
-  // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
-  const holidayStaff = schedules
-    .filter(s => s.date === selectedDate && isPersonalLeave(s))
-    .map(s => {
-      const st = staff.find(st => st.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
-      // メンバーにいない人（シートの「近藤」など）は、行の拠点のエンジ名簿から 1 人に絞れたときだけ顔と情報を出す
-      const profile = st ? undefined : findProfileInBranch(profiles, s.staff_name, resolveScheduleBranch(s));
-      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || ''), member: st, profile };
-    })
-    .filter(h => h.name)
-    .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
+  // 本日の公休（外勤・内勤に分けて社員番号順。utils/leavePeople.ts）
+  const leaveGroups = leaveGroupsOf(schedules.filter(s => s.date === selectedDate), staff, profiles);
 
   // 全体事項: 行動予定表の 1 行目の社内予定（「吉沼：営業」→「営業対応：吉沼」、「賞与授与式 9:00（本社3F）」）。表には出さず、公休の右に出す
   const dayNotices = dayNoticesOf(
@@ -1891,6 +1887,7 @@ export const GridView: React.FC<GridViewProps> = ({
           </div>
 
           <div className="grid-header-top-right">
+            <WorkKindCounts count={kindCounts} scope={`${Number(selectedDate.slice(5, 7))}/${Number(selectedDate.slice(8, 10))}`} />
             <div className="remaining-counter-badge">
               <span className="counter-title">本日の残件数</span>
               <span className="counter-number">{remainingCount}</span>
@@ -2275,18 +2272,10 @@ export const GridView: React.FC<GridViewProps> = ({
         )}
       </div>
 
-      {!toolbarClosed && (holidayStaff.length > 0 || dayNotices.length > 0) && (
+      {!toolbarClosed && (leaveGroups.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
-          {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
-          {holidayStaff.map(({ name, member, profile }) => (
-            <PersonHover key={name} {...personHoverProps(member, member?.name || name, profile)}>
-              <span className="holiday-badge" style={{ gap: '6px' }}>
-                {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-                <StaffFace name={name} avatarUrl={member?.avatar_url ?? profile?.avatar_url} />
-                {name}
-              </span>
-            </PersonHover>
-          ))}
+          {leaveGroups.length > 0 && <span className="holiday-label">本日の公休：</span>}
+          <LeaveGroups groups={leaveGroups} hoverProps={p => personHoverProps(p.member, p.member?.name || p.name, p.profile)} />
           {dayNotices.length > 0 && (
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>

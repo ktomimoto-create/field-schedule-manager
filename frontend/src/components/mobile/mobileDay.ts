@@ -122,18 +122,6 @@ export const peopleOfDay = (daySchedules: Schedule[], staff: Staff[]): PersonDay
     })
 }
 
-/** その日の公休の人（短い名前・重なりなし） */
-export const holidayNames = (daySchedules: Schedule[], staff: Staff[]): string[] => {
-  const names: string[] = []
-  for (const s of daySchedules) {
-    if ((s.work_type || '').trim() !== '休暇') continue
-    const st = staffOf(s, staff)
-    const n = st ? getShortName(st.name) : getShortName(s.staff_name || '')
-    if (n && !names.includes(n)) names.push(n)
-  }
-  return names
-}
-
 export interface DayStats {
   total: number
   done: number
