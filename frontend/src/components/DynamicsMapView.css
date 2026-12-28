@@ -1184,6 +1184,83 @@
   font-size: 12px;
 }
 
+/* ピンを何番のあとに回すか（番号のピンを押したとき）の順路 */
+.dm-insert {
+  margin-bottom: 8px;
+}
+.dm-insert-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.dm-insert-name {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.dm-insert-add {
+  color: #dc2626;
+  font-weight: 700;
+  white-space: nowrap;
+}
+body.dark-theme .dm-insert-add {
+  color: #f87171;
+}
+.dm-insert-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dm-insert-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dm-insert-steps li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.dm-insert-steps li.is-leg {
+  display: block;
+  margin-left: 9px;
+  padding: 2px 0 2px 17px;
+  border-left: 2px solid #dc2626;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dm-insert-no {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* 完了は地図のピンと同じく、濃い紺に緑の番号 */
+.dm-insert-no.is-done {
+  color: #4ade80;
+  box-shadow: 0 0 0 1px var(--border-glass);
+}
+.dm-insert-no.is-pin {
+  background: #dc2626;
+}
+.dm-insert-place {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* ピンを挟む元の番号 */
+.dm-site-pin.is-selected.is-insert .dm-site-pin-body {
+  box-shadow: 0 0 0 3px #dc2626, 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
 /* 地図の上の拠点のピン（名札＋矢印。矢印の先が地点） */
 .dm-office {
   display: flex;
