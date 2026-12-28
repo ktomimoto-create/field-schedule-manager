@@ -234,6 +234,13 @@ def main():
     except Exception as e:
         log(f'（稼働記録の書き込みに失敗: {e}）')
 
+    # 物件マスタに無い号機（新しく入った物件）を FC から足す。失敗しても同期本体は成功のままにする。
+    try:
+        import fill_properties
+        fill_properties.fill_missing(op, [r['unit_number'] for r in uniq.values()])
+    except Exception as e:
+        log(f'（物件マスタの追加に失敗: {e}）')
+
 
 if __name__ == '__main__':
     main()
