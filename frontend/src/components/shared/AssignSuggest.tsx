@@ -163,7 +163,7 @@ export const AssignSuggest: React.FC<Props> = ({ staff, schedules, target, addre
                   ) : s.sameSite ? (
                     '同じ物件'
                   ) : (
-                    s.prev && prevPlace ? <><PlaceChip place={prevPlace} />のあと</> : `${s.order}件目`
+                    s.prev && prevPlace ? <><PlaceChip place={prevPlace} noFocus />のあと</> : `${s.order}件目`
                   )}
                 </span>
                 <span className="as-r"><span className="as-num">+{Math.round(s.addMove)}</span>分</span>

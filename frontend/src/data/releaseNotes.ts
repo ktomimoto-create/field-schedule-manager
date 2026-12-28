@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28e',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '行動予定・月間予定',
+        items: [
+          'エリアの札を押すと、そのエリアと隣の区・市を目立たせるようにしました。近くを回っている人を探すときに使えます。もう一度押すか Esc で戻ります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28d',
     date: '2026-12-28',
     sections: [

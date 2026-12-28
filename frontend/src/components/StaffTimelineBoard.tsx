@@ -9,6 +9,7 @@ import { isOfficeWork } from '../utils/timeline/workTone';
 import { StaffAvatar } from './ScheduleCards';
 import { UNASSIGNED } from './StaffLaneBoard';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { placeKeyOf } from '../utils/areaNeighbors';
 import { placeToneTitle } from '../utils/placeTone';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import type { Progress } from '../utils/scheduleDisplay';
@@ -54,7 +55,7 @@ const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string
       <span className="lane-unit">{s.unit_number || ''}</span>
       {lock && <Lock size={12} className="lane-lock" />}
       {place && (
-        <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+        <span className="lane-place-chip" data-place={placeKeyOf(place) || undefined} title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
           <span className="lane-place-dot" aria-hidden="true" />
           <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
         </span>

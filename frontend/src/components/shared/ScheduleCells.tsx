@@ -7,6 +7,7 @@ import { fcPropertyUrl, fcRequestUrl } from '../../utils/fcLink';
 import { placeToneTitle, prefShortLabel } from '../../utils/placeTone';
 import { workTypeKey } from '../../utils/scheduleDisplay';
 import type { PlaceLabel } from '../../utils/usePlaceLabel';
+import { placeKeyOf } from '../../utils/areaNeighbors';
 import type { TypeBox } from '../../utils/unitSpec';
 
 // 表の 1 行のセルの中身（行動予定表と月間予定表で同じ見た目にするための共通の部品。2026-12-22 上田さん
@@ -31,10 +32,10 @@ export const WorkTypeChip: React.FC<{ workType: string | null | undefined }> = (
   ) : null;
 };
 
-/** エリアのバッジ（県ごとの色の丸・枠・薄い地。カードと同じ色） */
-export const PlaceChip: React.FC<{ place: PlaceLabel }> = ({ place }) =>
+/** エリアのバッジ（県ごとの色の丸・枠・薄い地。カードと同じ色）。押すと隣の区・市も目立つ（AreaFocus）。noFocus は、ほかの物を押すための行の中に出すとき */
+export const PlaceChip: React.FC<{ place: PlaceLabel; noFocus?: boolean }> = ({ place, noFocus }) =>
   place ? (
-    <span className="grid-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+    <span className="grid-place-chip" data-place={(!noFocus && placeKeyOf(place)) || undefined} title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
       <span className="grid-place-dot" aria-hidden="true" />
       <span className="grid-place-text">{place.areaLabel || place.prefLabel}</span>
     </span>
