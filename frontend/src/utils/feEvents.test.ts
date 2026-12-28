@@ -31,4 +31,20 @@ describe('buildDayState', () => {
     const v = visit(3, { work_type: 'ミーティング' })
     expect(buildDayState([v], [ev('shift_start')]).next?.kind).toBe('arrive')
   })
+
+  it('キャンセル・NG の訪問は、次のボタンの相手にしない', () => {
+    const day = buildDayState([visit(4, { result: 'NG' }), visit(5, { result: 'キャンセル' }), visit(6)], [ev('shift_start')])
+    expect(day.next).toMatchObject({ kind: 'depart', visit: { schedule: { id: 6 } } })
+    expect(day.visits).toHaveLength(3)
+  })
+
+  it('向かっている途中でキャンセルになったら、次の訪問へ進む', () => {
+    const day = buildDayState([visit(7, { result: 'キャンセル' }), visit(8)], [ev('shift_start'), ev('depart', 7)])
+    expect(day.next).toMatchObject({ kind: 'depart', visit: { schedule: { id: 8 } } })
+  })
+
+  it('残りがキャンセルだけなら、勤務終了のボタンになる', () => {
+    const day = buildDayState([visit(9, { result: '完了' }), visit(10, { result: 'キャンセル' })], [ev('shift_start')])
+    expect(day.next).toEqual({ kind: 'shift_end', visit: null })
+  })
 })

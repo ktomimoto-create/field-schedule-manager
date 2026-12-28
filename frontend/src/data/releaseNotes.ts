@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28m',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: 'FE画面',
+        items: [
+          '右上の件数に、キャンセルの予定を数えなくなりました。NG は終わった予定として数えます。',
+          '次に押すボタンが、キャンセルと NG の予定を飛ばして、次に行く予定に進むようになりました。',
+          '予定の一覧で、キャンセルと NG の予定は「未着手」ではなく「キャンセル」「NG」と出ます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28l',
     date: '2026-12-28',
     sections: [
