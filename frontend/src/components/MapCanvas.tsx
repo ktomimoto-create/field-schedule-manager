@@ -89,6 +89,8 @@ interface Props {
   circles?: MapCircle[];
   /** 重ねるタイル（雨雲など。地図の上・線とピンの下） */
   overlay?: MapTileOverlay | null;
+  /** 地図そのものを押したとき（ピンの上は除く）。渡している間はカーソルを十字にする */
+  onMapClick?: (p: LatLngPoint) => void;
 }
 
 const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
@@ -144,6 +146,7 @@ const createOverlayClass = () =>
       super();
       this.pos = { lat: pin.lat, lng: pin.lng };
       this.box = document.createElement('div');
+      this.box.className = 'map-html-pin';
       this.box.style.position = 'absolute';
       this.box.style.zIndex = String(pin.zIndex ?? 0);
       const el = htmlToEl(pin.html);
@@ -224,7 +227,7 @@ const NO_CIRCLES: MapCircle[] = [];
 /** 線の下に敷くふちの、線の左右それぞれの幅（px） */
 const CASING_PX = 3;
 
-const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
+const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map', circles = NO_CIRCLES, overlay = null, onMapClick }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const circleShapes = useRef<google.maps.Circle[]>([]);
@@ -285,6 +288,21 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
       authFailListeners.delete(onAuthFail);
     };
   }, []);
+
+  useEffect(() => {
+    if (!map || !onMapClick) return;
+    map.setOptions({ draggableCursor: 'crosshair' });
+    const listener = map.addListener('click', (e: google.maps.MapMouseEvent) => {
+      // ピン（人・訪問先）を押したときも地図の click が来ることがあるので、除く
+      const target = e.domEvent?.target;
+      if (!e.latLng || (target instanceof Element && target.closest('.map-html-pin'))) return;
+      onMapClick({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+    });
+    return () => {
+      listener.remove();
+      map.setOptions({ draggableCursor: null });
+    };
+  }, [map, onMapClick]);
 
   useEffect(() => {
     map?.setMapTypeId(GOOGLE_MAP_TYPE[kind]);
@@ -386,7 +404,7 @@ class LeafletOverlayLayer extends L.GridLayer {
   }
 }
 
-const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
+const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map', circles = NO_CIRCLES, overlay = null, onMapClick }, ref) => {
   const overlayRef = useRef<L.GridLayer | null>(null);
   const circleLayerRef = useRef<L.LayerGroup | null>(null);
   const elRef = useRef<HTMLDivElement>(null);
@@ -433,6 +451,19 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       overlayRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onMapClick) return;
+    const onClick = (e: L.LeafletMouseEvent) => onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+    const el = map.getContainer();
+    map.on('click', onClick);
+    el.style.cursor = 'crosshair';
+    return () => {
+      map.off('click', onClick);
+      el.style.cursor = '';
+    };
+  }, [onMapClick]);
 
   useEffect(() => {
     kindRef.current = kind;
@@ -501,7 +532,7 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
 
 /* ---------- 入口 ---------- */
 
-export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind, circles, overlay }, ref) => {
+export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind, circles, overlay, onMapClick }, ref) => {
   const [googleFailed, setGoogleFailed] = useState(authFailed);
   if (API_KEY && !googleFailed) {
     return (
@@ -512,6 +543,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
         kind={kind}
         circles={circles}
         overlay={overlay}
+        onMapClick={onMapClick}
         onFail={reason => {
           setGoogleFailed(true);
           onFallback?.(reason);
@@ -519,5 +551,5 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
       />
     );
   }
-  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} circles={circles} overlay={overlay} />;
+  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} circles={circles} overlay={overlay} onMapClick={onMapClick} />;
 });
