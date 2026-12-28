@@ -1089,6 +1089,40 @@
   text-align: right;
 }
 
+/* 地図に立てるピンと、そこから近い人の一覧 */
+.dm-drop-pin {
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -96%);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+}
+.dm-drop-pin svg {
+  display: block;
+}
+.dm-drop-body {
+  padding: 8px;
+  overflow-y: auto;
+}
+.dm-drop-body > :not(.dm-place-fe) {
+  padding: 0 6px;
+}
+.dm-drop-addr {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.dm-drop .dm-place-fe {
+  row-gap: 0;
+  padding: 6px;
+}
+.dm-drop-from {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* 地図の上の拠点のピン（名札＋矢印。矢印の先が地点） */
 .dm-office {
   display: flex;
