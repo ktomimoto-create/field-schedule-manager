@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-28j',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '予定の追加・編集、AIに頼む',
+        items: [
+          '「入れられそうな人」「行けそうな人」の移動時間が、初めて調べる場所の多い日に、全員同じ時間で出ることがあったのを直しました。場所を調べ終わった人から出します。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28i',
     date: '2026-12-28',
     sections: [

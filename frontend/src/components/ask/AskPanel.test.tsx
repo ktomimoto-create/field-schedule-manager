@@ -7,7 +7,7 @@ import type { Schedule, Staff } from '../../types';
 const { readAsk, lookupRefno } = vi.hoisted(() => ({ readAsk: vi.fn(), lookupRefno: vi.fn() }));
 vi.mock('../../utils/askApi', () => ({ readAsk, lookupRefno }));
 vi.mock('../shared/AssignSuggest', () => ({ AssignSuggest: () => <div data-who /> }));
-vi.mock('../../utils/useAssignSuggestions', () => ({ useAssignSuggestions: () => ({ loading: false, noPlace: false, list: [], onLeave: [], dutyIds: null, daySchedules: [] }) }));
+vi.mock('../../utils/useAssignSuggestions', () => ({ useAssignSuggestions: () => ({ loading: false, pending: false, missing: false, noPlace: false, list: [], onLeave: [], dutyIds: null, daySchedules: [] }) }));
 vi.mock('../../utils/refnoCandidates', () => ({ listRefnoCandidates: vi.fn() }));
 
 import { AskPanel, type AskPanelProps } from './AskPanel';

@@ -82,6 +82,13 @@ export const assignCandidates = (
   return { candidates, onLeave };
 };
 
+/** その人の予定の場所を全部調べ終わっているか。途中のまま計算すると、どの移動も同じ見込み（25 分）になって比べられない */
+export const sitesKnown = (items: Schedule[], sitePos: DayPlanContext['sitePos']): boolean =>
+  items.every(s => {
+    const unit = (s.unit_number || '').trim();
+    return isInOffice(s) || !unit || unit in sitePos;
+  });
+
 const endOf = (placed: PlannedVisit[], fallback: number) => placed.reduce((m, p) => Math.max(m, p.end), fallback);
 const moveOf = (plan: DayPlan) => plan.placed.reduce((n, p) => n + p.move, 0);
 const byStart = (a: PlannedVisit, b: PlannedVisit) => a.start - b.start || a.no - b.no;

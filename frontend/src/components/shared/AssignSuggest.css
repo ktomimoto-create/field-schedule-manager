@@ -102,6 +102,16 @@
   color: var(--danger, #ef4444);
   font-weight: 700;
 }
+.as-pending {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+.as-missing {
+  padding: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
 .as-foot {
   display: flex;
   align-items: center;
