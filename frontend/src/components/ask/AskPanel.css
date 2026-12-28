@@ -1,0 +1,442 @@
+/* 「AIに頼む」の窓。PC は右に並べて予定表を狭め、スマホは下から出るシート */
+.btn-ask {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.btn-ask:hover,
+.btn-ask[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* 開いている間: 見出しは全幅のまま、その下を予定表と窓の 2 列にする（1 行目 = お試しの帯・見出し） */
+.app-container.is-ask-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.app-container.is-ask-open > * {
+  grid-column: 1 / -1;
+}
+.app-container.is-ask-open > main {
+  grid-area: 3 / 1;
+}
+.app-container.is-ask-open > .ask-panel {
+  grid-area: 3 / 2;
+}
+
+.ask-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border-glass);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.ask-panel button {
+  font-family: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ask-panel button:active {
+  position: relative;
+  top: 1px;
+}
+.ask-panel button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.ask-panel svg {
+  flex: none;
+}
+.ask-num {
+  font-family: var(--font-time);
+  font-variant-numeric: tabular-nums;
+}
+.ask-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--border-glass);
+  color: var(--primary);
+}
+.ask-title {
+  flex: 1;
+  color: var(--text-primary);
+  font-weight: 700;
+}
+.ask-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.ask-icon:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.ask-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+.ask-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ask-lines > .spinner {
+  flex: none;
+}
+.ask-me {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.ask-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.ask-good {
+  color: #047857;
+}
+.dark-theme .ask-good,
+body.is-m-shell .ask-good {
+  color: #34d399;
+}
+.ask-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ask-picks > button,
+.ask-pick-date {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--border-glass);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-align: left;
+}
+.ask-pick-date {
+  display: inline-grid;
+  place-items: center;
+}
+.ask-picks > button:hover,
+.ask-pick-date:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--primary);
+}
+
+/* 確認カード */
+.ask-card {
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ask-card.is-live {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+.ask-card .dp-wrap {
+  display: block;
+  width: 100%;
+}
+.ask-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--border-glass);
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+}
+.ask-card > :last-child:is(.ask-row) {
+  border-bottom: 0;
+}
+button.ask-row:hover {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.ask-row b {
+  overflow-wrap: anywhere;
+}
+.ask-row b.is-none {
+  color: var(--text-muted);
+  font-family: inherit;
+  font-weight: 400;
+}
+.ask-row svg {
+  color: var(--text-muted);
+}
+.ask-k {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.ask-warn {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-glass);
+  background: color-mix(in srgb, #d97706 10%, transparent);
+  color: #b45309;
+  font-size: 0.8rem;
+}
+.ask-warn svg {
+  margin-top: 2px;
+}
+.dark-theme .ask-warn,
+body.is-m-shell .ask-warn {
+  color: #fbbf24;
+}
+.ask-checking {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+.ask-acts {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.ask-acts button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 0.875rem;
+}
+.ask-main {
+  flex: 1;
+  border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+  font-weight: 700;
+}
+.ask-main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.ask-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ask-sub {
+  border: 1px solid var(--border-glass);
+  color: var(--text-secondary);
+}
+.ask-sub:hover {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+
+/* その人の予定の一覧 */
+.ask-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+}
+.ask-list li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+.ask-list li + li {
+  border-top: 1px solid var(--border-glass);
+}
+
+/* 入力欄 */
+.ask-form {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-glass);
+}
+.ask-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: end;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  background: var(--bg-input);
+}
+.ask-box:focus-within {
+  border-color: var(--primary);
+}
+.ask-box textarea {
+  width: 100%;
+  min-height: 36px;
+  max-height: 140px;
+  padding: 7px 8px;
+  box-sizing: border-box;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+.ask-box textarea::placeholder {
+  color: var(--text-muted);
+}
+.ask-send {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+}
+.ask-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* 予定表に出す「ここに入る」。まだ保存していないので押せない */
+[data-sid='ask-ghost'] {
+  border: 2px dashed var(--primary) !important;
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-secondary)) !important;
+  pointer-events: none;
+}
+[data-sid='ask-ghost'] .lane-place::after {
+  content: 'ここに入る';
+  margin-left: auto;
+  color: var(--primary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 暗い画面では、濃い紫の文字が沈むので明るくする */
+.dark-theme .ask-panel,
+.dark-theme .btn-ask,
+.dark-theme [data-sid='ask-ghost'] {
+  --primary: #a5b4fc;
+}
+
+/* 窓の分だけ予定表が狭くなるので、書き出しの 2 つのボタンはアイコンだけにする（文字は title で出る） */
+@media (max-width: 1500px) {
+  .app-container.is-ask-open .btn-action-excel span,
+  .app-container.is-ask-open .btn-action-print span {
+    display: none;
+  }
+}
+@media (max-width: 1100px) {
+  .app-container.is-ask-open {
+    grid-template-columns: minmax(0, 1fr) 370px;
+  }
+}
+
+/* スマホ: ガラスのシート（MobileShell の予定の画面と同じ見た目） */
+body.is-m-shell .ask-panel {
+  --text-primary: #fff;
+  --text-secondary: rgba(235, 235, 245, 0.8);
+  --text-muted: rgba(235, 235, 245, 0.62);
+  --border-glass: rgba(255, 255, 255, 0.14);
+  --bg-secondary: #1c1c1e;
+  --bg-input: rgba(118, 118, 128, 0.24);
+  --primary: #a5b0ff;
+  color-scheme: dark;
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1000;
+  height: 86dvh;
+  border: 0.5px solid rgba(255, 255, 255, 0.2);
+  border-radius: 34px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(46, 46, 52, 0.9), rgba(26, 26, 30, 0.95));
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 -10px 40px rgba(0, 0, 0, 0.5);
+}
+body.is-m-shell .ask-head {
+  padding: 12px 14px 8px 20px;
+}
+body.is-m-shell .ask-icon {
+  width: 44px;
+  height: 44px;
+}
+body.is-m-shell .ask-box {
+  grid-template-columns: minmax(0, 1fr) 44px;
+  border-radius: 22px;
+}
+body.is-m-shell .ask-box textarea {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 16px;
+}
+body.is-m-shell .ask-send {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+body.is-m-shell .ask-picks > button,
+body.is-m-shell .ask-pick-date {
+  min-height: 44px;
+  border-radius: 22px;
+}
+body.is-m-shell .ask-pick-date {
+  min-width: 44px;
+}
+body.is-m-shell .ask-row,
+body.is-m-shell .ask-panel .as-item {
+  min-height: 44px;
+}
+body.is-m-shell .ask-acts button {
+  height: 44px;
+  border-radius: 22px;
+}

@@ -16,6 +16,7 @@ import type { Progress } from '../utils/scheduleDisplay';
 import { MOVE_BUFFER_MIN, planRoute, totalTravel, WORK_MIN, type LegKind, type TravelMode } from '../utils/route';
 import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/dayPlan';
 import './StaffLaneBoard.css';
+import { isGhost } from '../utils/askDraft';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
 import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
@@ -217,7 +218,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
         mode,
         lunch,
         done: g.items.filter(x => x.result === '完了').length,
-        live: g.items.filter(x => x.status !== 'cancelled').length,
+        live: g.items.filter(x => x.status !== 'cancelled' && !isGhost(x)).length,
       });
     }
     // カード表示と同じ行・同じ順（社員を写真あり→なしの社員番号順 → 委託 → 協力会社など → 担当未定）。切り替えても行が動かないようにする

@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   SquarePen,
   Users,
   X,
@@ -84,6 +85,8 @@ interface Props {
   ) => Promise<void>
   onAdminCheck?: (id: number | string, checked: boolean) => Promise<void>
   onOpenAdd?: () => void
+  /** 「AIに頼む」の窓を開く（予定管理者だけ） */
+  onOpenAsk?: () => void
   onOpenSchedule: (s: Schedule) => void
   closedFor: (s: Schedule) => boolean
   onRefresh: () => void
@@ -355,7 +358,7 @@ const passes = (p: PersonDay, f: FilterKey): boolean =>
 export function MobileShell(props: Props) {
   const {
     role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, profiles, currentStaffId,
-    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenSchedule, closedFor,
+    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenAsk, onOpenSchedule, closedFor,
     onRefresh, onLogout, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
   } = props
   // 予定管理者・開発者でも、自分のスタッフの行があれば現地対応者の画面（FE画面）で使える（この端末に残す）
@@ -465,6 +468,7 @@ export function MobileShell(props: Props) {
       style={{ top: 'calc(var(--m-top) + 52px)', right: 14 }}
       items={[
         { key: 'name', label: userName || 'ログイン中', icon: <span /> },
+        ...(onOpenAsk ? [{ key: 'ask', label: 'AIに頼む', icon: <Sparkles size={16} />, onPick: onOpenAsk }] : []),
         { key: 'refresh', label: 'データを更新', icon: <RefreshCw size={16} />, onPick: onRefresh },
         ...(canActAsField
           ? [{ key: 'asField', label: asField ? '予定管理の画面に戻る' : '現地対応者の画面にする', icon: <HardHat size={16} />, onPick: toggleAsField }]
