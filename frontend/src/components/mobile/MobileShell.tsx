@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Branch, Schedule, Staff, UserRole } from '../../types'
-import { BRANCH_SHORT, canManageSchedules, getShortName, isLrtSchedule } from '../../types'
+import { canManageSchedules, getShortName, isLrtSchedule } from '../../types'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import { dayNoticesOf } from '../../utils/dayNotices'
 import { leaveGroupsOf } from '../../utils/leavePeople'
@@ -54,6 +54,7 @@ import {
 import LiquidTabBar from './liquid/LiquidTabBar'
 import { initScreenBottom } from './liquid/screen-bottom'
 import { TAB_ICONS } from './tabIcons'
+import BranchIcon from './BranchIcon'
 import './MobileShell.css'
 
 // スマホ専用の画面（iOS 26 のリキッドグラス風）。2026-12-21 上田さん「スマホはスマホの画面で作りたい」「iOS 純正のリキッドグラスで作り直したい」
@@ -249,7 +250,7 @@ function Page({
   const [scrolled, setScrolled] = useState(false)
   return (
     <div className={`m-page${scrolled ? ' is-scrolled' : ''} ${className}`}>
-      {/* 上端のぼかしの帯は、流している間だけ置く（visibility で隠しても iPhone では上がぼやけて見えたので、要素ごと出さない。2026-12-22 上田さん「上がぼやけているの直っていない」） */}
+      {/* 流した中身を隠す上端の帯は、流している間だけ置く（visibility で隠しても iPhone では上がぼやけて見えたので、要素ごと出さない。2026-12-22 上田さん「上がぼやけているの直っていない」） */}
       {scrolled && <div className="m-edge" />}
       <div className="m-top">
         <div className="m-top-side">{topLeft}</div>
@@ -441,7 +442,7 @@ export function MobileShell(props: Props) {
       title={`拠点を切り替える（今は${branch === 'tokyo' ? '東京' : '大阪'}）`}
       onClick={() => onSwitchBranch(branch === 'tokyo' ? 'osaka' : 'tokyo')}
     >
-      {BRANCH_SHORT[branch]}
+      <BranchIcon branch={branch} />
     </button>
   ) : null
 
