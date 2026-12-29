@@ -74,6 +74,7 @@ import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
 import './styles/timeline.css';
 import './styles/icon-text-align.css';
+import './styles/ios-top.css';
 
 
 
@@ -2216,7 +2217,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     <div className={`app-container${showAsk && !isMobile ? ' is-ask-open' : ''}`}>
       {/* 未ログイン時のログインゲートウェイ */}
       {!user ? (
-        <div className="login-gateway-container">
+        <div className="login-gateway-container app-top-clear">
           <div className="login-card">
             <div className="login-brand">
               <WaypointLogo size={44} />
