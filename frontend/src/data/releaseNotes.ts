@@ -16,7 +16,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    id: '2026-12-29b',
+    id: '2026-12-29c',
     date: '2026-12-29',
     sections: [
       {
@@ -24,6 +24,18 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         items: [
           '表の行にマウスを乗せると、号機と物件名の右にコピーのボタンが出ます。号機のボタンは号機だけ、物件名のボタンは「号機 物件名」をコピーします。',
           'FTS の札の周りの光をなくし、境目をはっきりさせました。',
+        ],
+      },
+    ],
+  },
+  {
+    id: '2026-12-29b',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '左の一覧で選んだ人の名前をもう一度押すと、選択が外れて、地図が全員の広さに戻るようになりました。',
         ],
       },
     ],
