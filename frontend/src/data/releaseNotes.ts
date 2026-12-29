@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29r',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '予定の追加・編集',
+        items: [
+          '種別が必須になりました。選ばずに保存しようとすると、お知らせが出ます（キャンセルの予定は空でも保存できます）。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29p',
     date: '2026-12-29',
     sections: [
