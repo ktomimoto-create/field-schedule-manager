@@ -16,6 +16,25 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '行動予定',
+        items: [
+          '「人ごとにまとめる」表示で、車両の番号・バイク・電車が FTS の横に並ぶようになりました。',
+          '名前と FTS の札の上下の位置をそろえました。',
+        ],
+      },
+      {
+        heading: '全体',
+        items: [
+          '種別・エリア・件数などの札から枠線をなくしました。枠があるのは、押せるものと「未定」「要入力」のように気づいてほしいものだけです。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28n',
     date: '2026-12-28',
     sections: [

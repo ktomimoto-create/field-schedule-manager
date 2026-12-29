@@ -1098,11 +1098,10 @@ body.is-m-shell .cd-result-note {
 body.is-m-shell .cd-result-tag {
   border-radius: 10px;
   color: rgba(235, 235, 245, 0.85);
-  border-color: rgba(255, 255, 255, 0.25);
 }
-body.is-m-shell .cd-result-tag.is-done { color: #30d158; border-color: rgba(48, 209, 88, 0.5); }
-body.is-m-shell .cd-result-tag.is-ng { color: #ff453a; border-color: rgba(255, 69, 58, 0.5); }
-body.is-m-shell .cd-result-tag.is-cancel { color: #8e8e93; border-color: rgba(142, 142, 147, 0.5); }
+body.is-m-shell .cd-result-tag.is-done { color: #30d158; }
+body.is-m-shell .cd-result-tag.is-ng { color: #ff453a; }
+body.is-m-shell .cd-result-tag.is-cancel { color: #8e8e93; }
 body.is-m-shell .cd-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
