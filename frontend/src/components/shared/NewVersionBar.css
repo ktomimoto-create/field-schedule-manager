@@ -14,7 +14,7 @@
 .nvb-bar.is-floating {
   position: fixed;
   z-index: 900; /* 予定の入力画面（1000）より下 */
-  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  top: calc(max(8px, var(--top-clear)) + 52px);
   left: 12px;
   right: 12px;
   padding: 10px 14px;
