@@ -37,6 +37,7 @@
     // 委託の 1 社: 「追加」の札と、同じエリアの予定が離れて登録されている場合（予定のエリアは空で、物件の住所から出す）
     const consign = { division: '委託', staff_name: 'ALSOK見本', course: null, area: null, prefecture: null };
     add(d, null, '9002', { ...consign, result: '完了', completed_at: '12:26' });
+    add(d, null, '9004', { ...consign, result: '完了', completed_at: '12:40' });
     add(d, null, '9001', { ...consign, box: '追加' });
     add(d, null, '9002', { ...consign, box: '追加' });
     add(d, null, '9003', { ...consign, box: '追加' });
