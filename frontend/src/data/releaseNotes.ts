@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29i',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: 'スマホの画面',
+        items: [
+          '下のタブが新しくなりました。押すだけでなく、指でなぞっても切り替えられます。',
+          'ホーム画面から開いた iPhone で、上のボタンや日付を、時計の下のぼやける所より下に出すようにしました。',
+          '下から出るお知らせが、下のタブに重ならなくなりました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29h',
     date: '2026-12-29',
     sections: [
