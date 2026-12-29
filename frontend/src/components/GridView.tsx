@@ -60,6 +60,7 @@ import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isRe
 import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
+import { tidyConsignName } from '../utils/consignNames';
 import { blockRenameTargets, personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
@@ -964,6 +965,8 @@ export const GridView: React.FC<GridViewProps> = ({
         val = matchedStaff.name;
       } else if (!val.trim()) {
         payload.staff_id = null as unknown as number;
+      } else {
+        val = tidyConsignName(val); // 「sok大阪」→「ALSOK大阪」
       }
     }
     (payload as Record<string, unknown>)[field] = val;
@@ -1152,7 +1155,9 @@ export const GridView: React.FC<GridViewProps> = ({
     const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
     inlineDoneRef.current = false;
     setInlineEdit({
-      id: targets[0].id, ids: targets.map(s => s.id), col: -1, field: 'staff_name', value: b.name, original: b.name,
+      id: targets[0].id, ids: targets.map(s => s.id), col: -1, field: 'staff_name',
+      // 「SOK大阪」「ALSOk大阪」は、はじめから「ALSOK大阪」に直した形で出す（そのまま Enter で直せる）
+      value: tidyConsignName(b.name), original: b.name,
       left: (r.left - cr.left) / scale, top: (a.top - cr.top) / scale - 6, width: r.width / scale, height: 34,
     });
   };

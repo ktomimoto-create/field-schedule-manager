@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29g',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '委託先の名前',
+        items: [
+          '予定の画面の対応者の候補に、最近の予定で使った委託先（ALSOK大阪など）が出るようになりました。選ぶと、区分も「委託」になります。',
+          'ALSOK の書き方がそろうようになりました。「sok大阪」「SOK大阪」と入れても「ALSOK大阪」になります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29f',
     date: '2026-12-29',
     sections: [

@@ -9,6 +9,7 @@ import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { isCancelledSchedule, isPendingTransfer } from '../utils/result';
 import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { cancelFieldsOf, hasCancelReason, readAssigneeInput } from '../utils/assigneeInput';
+import { isAlsokName, tidyConsignName } from '../utils/consignNames';
 
 /** 対応者のプルダウンの「キャンセル」 */
 const CANCEL_OPTION = '__cancel__';
@@ -1598,7 +1599,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
         work_type: 'フリー',
         property_name: finalPropertyName,
         is_transferred: 0,
-        [field]: field === 'target_time' ? normalizeTargetTime(value) : (field === 'time_limit' ? toHalfWidth(value) : value)
+        [field]: field === 'target_time' ? normalizeTargetTime(value) : (field === 'time_limit' ? toHalfWidth(value) : field === 'staff_name' ? tidyConsignName(value) : value)
       };
 
       // 依頼番号セルへの入力は FC 同期データから未入力項目を補完する
@@ -1647,9 +1648,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             }
           } else {
             extraFields.staff_id = null;
-            finalValue = trimmedName;
+            finalValue = tidyConsignName(trimmedName);
             extraFields.course = '';
-            extraFields.division = '未定';
+            extraFields.division = isAlsokName(trimmedName) ? '委託' : '未定';
           }
         } else {
           extraFields.staff_id = null;
@@ -2440,9 +2441,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                     }
                   } else {
                     rowData.nextStaffId = null;
-                    rowData.nextStaffName = trimmedName;
+                    rowData.nextStaffName = tidyConsignName(trimmedName);
                     rowData.nextCourse = '';
-                    rowData.nextDivision = '未定';
+                    rowData.nextDivision = isAlsokName(trimmedName) ? '委託' : '未定';
                   }
                 } else {
                   rowData.nextStaffId = null;

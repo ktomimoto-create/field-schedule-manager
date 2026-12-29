@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
 import type { Staff } from '../../types';
 import { getShortName } from '../../types';
-import { filterPeople } from '../../utils/peoplePicker';
+import { filterPeople, normalizeForSearch } from '../../utils/peoplePicker';
+import { tidyConsignName } from '../../utils/consignNames';
 import './PeoplePicker.css';
 
 // 人を打って選ぶ入力欄（予定の対応者・同行者）。
@@ -23,8 +24,12 @@ interface Props {
   id?: string;
   /** 候補に出さない人（同行者の候補から対応者を外すなど） */
   exclude?: string[];
+  /** 名簿の人のあとに出す委託先の名前（最近の予定で使った「ALSOK大阪」など。単数のときだけ） */
+  consignNames?: string[];
   'aria-label'?: string;
 }
+
+const NO_NAMES: string[] = [];
 
 export const PeoplePicker: React.FC<Props> = ({
   staff,
@@ -35,6 +40,7 @@ export const PeoplePicker: React.FC<Props> = ({
   disabled,
   id,
   exclude = [],
+  consignNames = NO_NAMES,
   'aria-label': ariaLabel,
 }) => {
   const selected = useMemo(() => (Array.isArray(value) ? value : value ? [value] : []), [value]);
@@ -52,10 +58,21 @@ export const PeoplePicker: React.FC<Props> = ({
     () => filterPeople(staff, query, [...(multiple ? selected : []), ...exclude]),
     [staff, query, selected, exclude, multiple]
   );
-  const typed = query.trim();
+  const consigns = useMemo(() => {
+    if (multiple) return NO_NAMES;
+    const q = normalizeForSearch(query);
+    // 「sok大阪」と打っても「ALSOK大阪」に当てる
+    const tidy = normalizeForSearch(tidyConsignName(query));
+    return consignNames.filter(n => {
+      const k = normalizeForSearch(n);
+      return !q || k.includes(q) || k.includes(tidy);
+    });
+  }, [consignNames, query, multiple]);
+  const typed = multiple ? query.trim() : tidyConsignName(query);
   // 候補に無い名前（マスタに無い人）を入れる行
-  const canAddFree = !!typed && !candidates.some(c => c.name === typed || getShortName(c.name) === typed);
-  const rows = candidates.length + (canAddFree ? 1 : 0);
+  const canAddFree = !!typed && !consigns.some(n => normalizeForSearch(n) === normalizeForSearch(typed)) && !candidates.some(c => c.name === typed || getShortName(c.name) === typed);
+  const known = candidates.length + consigns.length;
+  const rows = known + (canAddFree ? 1 : 0);
 
   useLayoutEffect(() => {
     if (!open || !boxRef.current) return;
@@ -106,6 +123,7 @@ export const PeoplePicker: React.FC<Props> = ({
       if (!open && !typed) return; // 何も打っていないときの Enter は画面の保存などに任せる
       e.preventDefault();
       if (active < candidates.length) commit(getShortName(candidates[active].name));
+      else if (active < known) commit(consigns[active - candidates.length]);
       else if (canAddFree) commit(typed);
     } else if (e.key === 'Escape' && open) {
       // 予定の画面を閉じずに、候補だけ閉じる
@@ -171,8 +189,10 @@ export const PeoplePicker: React.FC<Props> = ({
           // それ以外は前の値のまま（打ちかけの文字で上書きしない。マスタに無い人は Enter で入れる）
           if (!multiple && typed) {
             const exact = candidates.find(c => c.name === typed || getShortName(c.name) === typed);
-            const pick = exact ?? (candidates.length === 1 ? candidates[0] : undefined);
-            if (pick) onChange(pick.name);
+            const exactConsign = consigns.find(n => normalizeForSearch(n) === normalizeForSearch(typed));
+            const only = known === 1 ? candidates[0]?.name ?? consigns[0] : undefined;
+            const pick = exact?.name ?? exactConsign ?? only;
+            if (pick) onChange(pick);
           }
           setOpen(false);
           setQuery('');
@@ -230,10 +250,28 @@ export const PeoplePicker: React.FC<Props> = ({
                 </li>
               );
             })}
+            {consigns.map((n, i) => {
+              const at = candidates.length + i;
+              const isSel = selected[0] === n;
+              return (
+                <li
+                  key={`consign:${n}`}
+                  role="option"
+                  aria-selected={at === active}
+                  className={`pp-option${at === active ? ' is-active' : ''}${isSel ? ' is-selected' : ''}`}
+                  onMouseEnter={() => setActive(at)}
+                  onClick={() => commit(n)}
+                >
+                  <span className="pp-option-name">{n}</span>
+                  <span className="pp-option-kind">委託</span>
+                  {isSel && <Check size={12} />}
+                </li>
+              );
+            })}
             {canAddFree && (
               <li
-                className={`pp-option is-free${active === candidates.length ? ' is-active' : ''}`}
-                onMouseEnter={() => setActive(candidates.length)}
+                className={`pp-option is-free${active === known ? ' is-active' : ''}`}
+                onMouseEnter={() => setActive(known)}
                 onClick={() => commit(typed)}
               >
                 「{typed}」を入れる（マスタに無い人）
