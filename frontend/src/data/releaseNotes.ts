@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29e',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '人を押したとき、地図が上からその人の訪問先へまっすぐ寄るようになりました。前は、地面の近くまで寄ってから広がって見えていました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29d',
     date: '2026-12-29',
     sections: [
