@@ -213,3 +213,8 @@
 .nt-check-btn:hover {
   filter: brightness(0.92);
 }
+
+/* スマホの画面では、ボトムタブに重ならないよう、その上に出す */
+body.is-m-shell .nt-toast {
+  bottom: calc(var(--lgt-height) + var(--lgt-inset) + 10px - var(--screen-drop, 0px));
+}
