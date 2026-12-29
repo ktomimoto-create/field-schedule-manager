@@ -824,7 +824,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (pts.length === 0) return;
     let tries = 0;
     const tryFit = () => {
-      const ok = mapRef.current?.fit(pts, 14);
+      const ok = mapRef.current?.fit(pts, 14, undefined, true);
       if (ok) {
         fittedRef.current = true;
       } else if (tries++ < 20) {
