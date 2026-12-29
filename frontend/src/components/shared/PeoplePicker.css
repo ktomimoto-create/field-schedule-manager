@@ -100,6 +100,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.pp-option-kind {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
 .pp-option.is-active {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
