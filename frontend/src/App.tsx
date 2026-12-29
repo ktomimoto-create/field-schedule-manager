@@ -27,7 +27,7 @@ import { ViewTabs, type ViewTabItem } from './components/shared/ViewTabs';
 import { useViewport } from './hooks/useViewport';
 import { supabase } from './supabaseClient';
 import { resolveAddress } from './utils/addressResolver';
-import { findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
+import { getShortName, findStaffByName, canManageSchedules, canViewSchedules, roleLabel, normalizeRole, BRANCH_NAMES, resolveScheduleBranch, resolveStaffBranch, isLrtSchedule } from './types';
 import { makeProfileMatcher, opensInOsaka, staffBranchFromProfiles, type ProfileCard } from './utils/staffBranch';
 import { todayJst } from './utils/timeline/dates';
 import { fieldWorkTypeNames } from './utils/workTypeOptions';
@@ -47,6 +47,10 @@ import { AskPanel } from './components/ask/AskPanel';
 import { DayScreen } from './components/day/DayScreen';
 import { MonthView } from './components/month/MonthView';
 import { NotificationToast } from './components/shared/NotificationToast';
+import { useConfirm } from './components/shared/useConfirm';
+import { PushCard } from './components/mobile/PushCard';
+import { usePush } from './hooks/usePush';
+import { pushSendBack, stopPush } from './utils/push';
 import { WaypointLogo } from './components/shared/WaypointLogo';
 import { withTimeout } from './utils/withTimeout';
 import { DayCloseMonth } from './components/month/DayCloseMonth';
@@ -467,6 +471,10 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
 
   // 行動予定タブの日付と、ヒートマップから飛んできたときの担当
   const { isMobile } = useViewport();
+  const [confirmApp, confirmAppElement] = useConfirm();
+  // 差し戻しのスマホの通知。デモログインとお試しモードでは使わない（本番の宛先に登録・送信しない）
+  const isDemoUser = typeof user?.id === 'string' && user.id.startsWith('demo-');
+  const push = usePush(isMobile && user && !isDemoUser && !isSandboxMode ? (user.email || '').toLowerCase().trim() : '');
   // スマホの画面（MobileShell）は黒が基本なので、予定の追加・日付の選択などの PC と共通の画面もダーク表示にする
   useEffect(() => {
     if (isMobile) document.body.classList.add('dark-theme');
@@ -722,13 +730,16 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     localStorage.setItem('field_app_current_branch', 'osaka');
   };
 
-  const handleLogout = async () => {
+  // keepPush: 2 時間操作が無くて出たときは、通知は止めない（現地では画面を見ていない時間が長く、止めると差し戻しに気づけない）
+  const logout = async (keepPush: boolean) => {
     try {
       if (user && (user.id === 'demo-user-id' || user.id === 'demo-admin-id' || user.id === 'demo-manager-id' || user.id === 'demo-osaka-id')) {
         setUser(null);
         setShowUserMenu(false);
         return;
       }
+      // 自分で押したログアウトは、この端末への通知も止める（次に使う人に届かないように）。3 秒で切り上げる
+      if (!keepPush) await withTimeout(stopPush(), 3_000, '通知の停止').catch(() => undefined);
       // この端末だけログアウトする。既定（global）だと、ほかの端末（スマホ・別の PC）のログインも
       // サーバー側で消え、そちらでは LRT の読み込みが 401 になる（2026-12-22）
       const { error } = await supabase.auth.signOut({ scope: 'local' });
@@ -739,11 +750,12 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       alert('ログアウトに失敗しました: ' + err.message);
     }
   };
+  const handleLogout = () => logout(false);
 
   // 操作が無いまま 2 時間たったらログアウトする（PC・スマホとも）
   useIdleLogout(!!user, () => {
     setIdleLoggedOut(true);
-    void handleLogout();
+    void logout(true);
   });
 
   // 監査ログ保存ヘルパー
@@ -899,18 +911,18 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   };
 
   // 差し戻し（utils/sendBack.ts・sql/send_back.sql）。管理者がコメントを付けて対応者へ返し、対応者が「直しました」で管理者の未確認に戻す
-  const saveSendBack = async (scheduleId: number | string, patch: Partial<Schedule>, label: string, auditText: string) => {
-    if (String(scheduleId).startsWith('lrt:')) return; // LRT の予定は予定表の DB に無い
+  const saveSendBack = async (scheduleId: number | string, patch: Partial<Schedule>, label: string, auditText: string): Promise<boolean> => {
+    if (String(scheduleId).startsWith('lrt:')) return false; // LRT の予定は予定表の DB に無い
     const idVal = typeof scheduleId === 'string' ? Number(scheduleId) : scheduleId;
     const target = schedules.find(s => s.id === idVal);
-    if (blockedByDayClose(target)) return;
+    if (blockedByDayClose(target)) return false;
     if (isSandboxMode) {
       setSchedules(prev => {
         const updated = prev.map(s => (s.id === idVal ? { ...s, ...patch } : s));
         localStorage.setItem('field_app_sandbox_schedules', JSON.stringify(updated));
         return updated;
       });
-      return;
+      return true;
     }
     try {
       const { error: patchError } = await withTimeout(
@@ -921,14 +933,31 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       if (patchError) throw new Error(`${label}を保存できませんでした。`);
       void saveAuditLog(idVal, 'update_result', target ? target.property_name : '', auditText);
       void scheduleSync.syncNow([idVal]);
+      return true;
     } catch (err) {
       alert(err instanceof Error ? err.message : 'エラーが発生しました。');
+      return false;
     }
   };
-  const handleSendBack = (scheduleId: number | string, comment: string) =>
-    saveSendBack(scheduleId, sendBackPatch(selfEditorName, comment, new Date().toISOString()), '差し戻し', `差し戻しました（${selfEditorName}）: ${comment.trim()}`);
-  const handleSendBackFixed = (scheduleId: number | string, reply: string) =>
-    saveSendBack(scheduleId, sendBackFixedPatch(selfEditorName, reply, new Date().toISOString()), '「直しました」', `差し戻しを直しました（${selfEditorName}）${reply.trim() ? `: ${reply.trim()}` : ''}`);
+  // 差し戻したら、対応者のスマホに通知する。届かなかったときだけ、声をかけてもらうように出す
+  const notifySendBack = async (scheduleId: number) => {
+    const sent = await pushSendBack(scheduleId);
+    if (sent === 'delivered' || sent === 'not-ready') return;
+    const who = getShortName(schedules.find(s => s.id === scheduleId)?.staff_name || '') || '対応者';
+    void confirmApp({
+      title: `${who}さんに通知できていません`,
+      body: sent === 'none' ? 'スマホの通知を入れていない人です。電話などで伝えてください。' : '通知を送れませんでした。電話などで伝えてください。',
+      confirmLabel: '閉じる',
+      noticeOnly: true,
+    });
+  };
+  const handleSendBack = async (scheduleId: number | string, comment: string) => {
+    const saved = await saveSendBack(scheduleId, sendBackPatch(selfEditorName, comment, new Date().toISOString()), '差し戻し', `差し戻しました（${selfEditorName}）: ${comment.trim()}`);
+    if (saved && !isSandboxMode && !isDemoUser) void notifySendBack(Number(scheduleId));
+  };
+  const handleSendBackFixed = async (scheduleId: number | string, reply: string) => {
+    await saveSendBack(scheduleId, sendBackFixedPatch(selfEditorName, reply, new Date().toISOString()), '「直しました」', `差し戻しを直しました（${selfEditorName}）${reply.trim() ? `: ${reply.trim()}` : ''}`);
+  };
   // DB に列が無いあいだ（sql/send_back.sql を流す前）は「差し戻す」を出さない
   const sendBackReady = useMemo(() => isSandboxMode || hasSendBackColumns(schedules), [isSandboxMode, schedules]);
 
@@ -2167,6 +2196,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
       onRecorded={() => void refreshFeEvents()}
       onUpdateResult={(id, result, startedAt, completedAt) => ro.handleUpdateScheduleResult(id, result, startedAt, completedAt)}
       onSendBackFixed={ro.handleSendBackFixed}
+      pushCard={isMobile ? <PushCard push={push} /> : undefined}
       onReorder={ro.handleReorderSchedules}
       closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
       onOpenSchedules={() => {
@@ -2257,6 +2287,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               closedFor={(s: Schedule) => !!scheduleDayClose(dayCloses, s)}
               onRefresh={() => fetchData(false)}
               onLogout={handleLogout}
+              push={push}
               userName={selfEditorName}
               userAvatar={selfAvatarUrl}
               sandbox={isSandboxMode}
@@ -2859,6 +2890,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             currentBranch={currentBranch}
           />
 
+          {confirmAppElement}
           <NotificationToast
             key={notifications.latest?.id ?? 'none'}
             notice={isModalOpen || isImportOpen || isHelpGuideOpen ? null : notifications.latest}

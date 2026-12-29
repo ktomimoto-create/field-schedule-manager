@@ -77,6 +77,8 @@ interface Props {
   onUpdateResult: (scheduleId: number | string, result: string, startedAt?: string | null, completedAt?: string | null) => Promise<void>;
   /** 差し戻しに「直しました」を返す（管理者の未確認に戻る）。ひとことは空でもよい */
   onSendBackFixed?: (scheduleId: number | string, reply: string) => Promise<void>;
+  /** 通知の案内（スマホだけ）。差し戻しの下に出す */
+  pushCard?: React.ReactNode;
   /** 訪問の順番を入れ替える（まだ手を付けていない訪問どうしだけ） */
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 「予定の詳細」: 今日の予定を表で開く（最初は自分の予定だけ） */
@@ -85,7 +87,7 @@ interface Props {
   closedFor?: (s: Schedule) => boolean;
 }
 
-export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onSendBackFixed, onReorder, onOpenSchedules, closedFor }) => {
+export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onSendBackFixed, onReorder, onOpenSchedules, closedFor, pushCard }) => {
   const [pickedStaffId, setPickedStaffId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -361,6 +363,8 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
           </section>
         );
       })}
+
+      {pushCard}
 
       <div className="fe-head">
         <StaffAvatar member={member} name={member?.name || ''} size={36} />
