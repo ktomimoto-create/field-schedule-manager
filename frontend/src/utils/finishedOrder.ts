@@ -49,7 +49,7 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
 
 /**
  * まだの予定を、同じエリアどうしが隣り合うように寄せる（終わった予定は上のまま動かさない）。
- * - 最後に終わった予定と同じエリアを先頭に、そのほかのエリアは先に出てくる順。同じエリアの中は渡された順
+ * - もう終わった予定があるエリアの残りを先頭に（あとに終わったエリアから）、そのほかのエリアは先に出てくる順。同じエリアの中は渡された順
  * - エリアが分からない予定は最後
  * - 2026-12-29 上田さん「西宮市とかが離れてるのが嫌だね、同じ対応者内なのに」
  *   （予定のエリアの欄が空で、札は物件の住所から出している予定が、号機の順に並んでいた）
@@ -58,8 +58,11 @@ export function gatherUnfinishedByArea<T extends Pick<Schedule, 'result'>>(list:
   const finished = list.filter(isFinishedSchedule);
   const groups = new Map<string, T[]>();
   const unknown: T[] = [];
-  const last = finished.length ? areaOf(finished[finished.length - 1]) : '';
-  if (last) groups.set(last, []);
+  // 最後に終わったエリアだけを先頭にすると、その前に終わったエリアの残りが一番下に回る（2026-12-29 ALSOK阪神の西宮市）
+  for (const s of [...finished].reverse()) {
+    const k = areaOf(s);
+    if (k && !groups.has(k)) groups.set(k, []);
+  }
   for (const s of list) {
     if (isFinishedSchedule(s)) continue;
     const k = areaOf(s);
