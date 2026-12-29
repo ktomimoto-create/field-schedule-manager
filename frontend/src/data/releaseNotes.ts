@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29l',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: 'スマホの画面',
+        items: [
+          '左上の拠点の切り替えが、文字からアイコンになりました。東京タワーが東京、お城が大阪です。押すと切り替わります。',
+          '一番上のボタンの枠をなくしました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29k',
     date: '2026-12-29',
     sections: [
