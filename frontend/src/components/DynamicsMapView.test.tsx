@@ -31,7 +31,7 @@ vi.mock('../utils/vehicleDay', async orig => ({ ...(await orig<typeof import('..
 import { DynamicsMapView } from './DynamicsMapView';
 
 const DATE = todayJst();
-const staff = [makeStaff({ id: 1, name: '見本 一郎' }), makeStaff({ id: 2, name: '例田 二郎', default_course: '2' })];
+const staff = [makeStaff({ id: 1, name: '見本 一郎', employee_code: '000001' }), makeStaff({ id: 2, name: '例田 二郎', default_course: '2', employee_code: '000002' })];
 const schedules = [
   makeSchedule({ id: 1, date: DATE, staff_id: 1, unit_number: 'U1', property_name: '見本マンション' }),
   makeSchedule({ id: 2, date: DATE, staff_id: 2, unit_number: 'U2', property_name: '例レジデンス' }),
@@ -83,7 +83,7 @@ it('LRT から来た予定も、一覧と地図に出す。物件マスタに無
     id: 'lrt:p1:x:3', source: 'lrt', date: DATE, staff_id: 3, unit_number: 'U3', property_name: '草津の現場', work_type: '工事',
     lrt_detail: { projectId: 'p1', email: 'c@example.com', role: 'assignee', address: '滋賀 〒525-0000 滋賀県草津市3', prefecture: '滋賀県', tasks: [], coWorkers: [] },
   });
-  await show([...schedules, lrt], [...staff, makeStaff({ id: 3, name: '仮谷 三郎', default_course: '3' })]);
+  await show([...schedules, lrt], [...staff, makeStaff({ id: 3, name: '仮谷 三郎', default_course: '3', employee_code: '000003' })]);
   const row = screen.getAllByRole('button').find(b => b.className === 'board-column-header' && b.textContent?.includes('仮谷'))!;
   const col = row.closest('.staff-board-column')!;
   expect(col.textContent).toContain('草津の現場');
@@ -152,4 +152,32 @@ it('社員を選んで見ている間に「委託」を押しても、地図は�
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: '委託の予定も出す' })));
   expect(document.body.textContent).toContain('見本警備大阪');
   expect(fit.mock.calls.length).toBe(n);
+});
+
+it('名簿の委託の人も、「委託」を押したときだけ、勤務の状態の付いた行で出す', async () => {
+  const roster = [staff[0], makeStaff({ id: 90, name: 'FE見本田', default_course: '90', employee_code: '' })];
+  const extra = {
+    feEvents: [{ id: 1, staff_id: 90, schedule_id: null, kind: 'shift_start', occurred_at: new Date().toISOString(), work_date: DATE, lat: null, lng: null, accuracy_m: null }],
+  } as unknown as Partial<React.ComponentProps<typeof DynamicsMapView>>;
+  await show([schedules[0], makeSchedule({ id: 9, date: DATE, staff_id: 90, staff_name: 'FE見本田', unit_number: 'U2', property_name: '委託の現場' })], roster, extra);
+  const row = () => screen.queryAllByRole('button').find(b => b.className === 'board-column-header' && b.textContent?.includes('見本田'));
+  const toggle = () => screen.getByRole('button', { name: '委託の予定も出す' });
+  // 出勤などの記録だけがあっても、はじめは出さない。最初の広さにも入れない
+  expect(row()).toBeUndefined();
+  expect(document.body.textContent).not.toContain('委託の現場');
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1']]);
+  expect(toggle().title).toContain('1件');
+
+  await act(async () => void fireEvent.click(toggle()));
+  expect(row()!.textContent).toContain('委託');
+  expect(row()!.querySelector('.dm-head-dot')).not.toBeNull();
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1'], POS['例田市2']]);
+  await act(async () => void fireEvent.click(row()!));
+  expect(document.querySelector('.dm-card')).not.toBeNull();
+
+  // 選んだまま隠すと、選択も外れて社員の広さに戻る
+  await act(async () => void fireEvent.click(toggle()));
+  expect(row()).toBeUndefined();
+  expect(document.querySelector('.dm-card')).toBeNull();
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1']]);
 });

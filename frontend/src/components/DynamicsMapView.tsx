@@ -26,7 +26,8 @@ import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
 import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
-import { consignIdOf, consignNameOf, mapStaffOf } from '../utils/dmPeople';
+import { consignIdOf, consignNameOf, isConsignVisit, mapStaffOf } from '../utils/dmPeople';
+import { isOutsourceStaff } from '../utils/laneOrder';
 import { companyLabel } from '../utils/halfKana';
 import { normalizeLrtAddress } from '../utils/lrtSchedules';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
@@ -86,6 +87,8 @@ interface Person {
   member?: Staff;
   /** 名簿にいない委託（会社・人）。勤務・位置・移動の記録は無く、回る順番も分からない。member は一覧の行を作るための仮のもの */
   consign?: boolean;
+  /** 名簿の委託の人（FE武田など）。勤務・位置の記録はあるので、社員と同じ行で出す */
+  outsource?: boolean;
   name: string;
   visits: Schedule[];
   events: FeEvent[];
@@ -159,6 +162,8 @@ const readSettings = (): MapSettings => {
   }
 };
 
+/** 「委託」を押したときだけ出す人・会社（地図の最初の広さには入れない） */
+const isExtra = (p: Person) => !!p.consign || !!p.outsource;
 /** 地図・一覧に出す名前（人は苗字、委託は会社名のまま） */
 const labelOf = (p: Person) => (p.consign ? p.name : getShortName(p.name));
 
@@ -207,6 +212,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     for (const s of todays) {
       const member = mapStaffOf(s, staff);
       if (member) {
+        // 名簿の委託の人も、「委託」を押している間だけ出す
+        if (isOutsourceStaff(member) && !consignOn) continue;
         ensure(member, member.name).visits.push(s);
         continue;
       }
@@ -219,9 +226,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     }
     for (const e of evToday) {
       const member = staff.find(st => st.id === e.staff_id);
-      if (member) ensure(member, member.name).events.push(e);
+      if (member && (consignOn || !isOutsourceStaff(member))) ensure(member, member.name).events.push(e);
     }
     for (const p of map.values()) {
+      p.outsource = !p.consign && !!p.member && isOutsourceStaff(p.member);
       p.visits.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b));
       // 一覧のカードと同じく、終わった予定を上にまとめて終わった順に（ピンの番号・ルートもこの順）
       p.visits = orderFinishedFirst(p.visits);
@@ -242,9 +250,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     };
     return [...map.values()].sort((a, b) => courseOf(a) - courseOf(b) || a.name.localeCompare(b.name, 'ja'));
   }, [schedules, staff, feEvents, fePositions, today, consignOn]);
-  /** この日の、名簿にいない委託の件数（切り替えのボタンに出す） */
+  /** この日の委託の件数（切り替えのボタンに出す） */
   const consignCount = useMemo(
-    () => schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled' && !isOfficeNotice(s) && consignNameOf(s, staff) != null).length,
+    () => schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled' && !isOfficeNotice(s) && isConsignVisit(s, staff)).length,
     [schedules, staff, today],
   );
 
@@ -693,7 +701,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const day = buildDayState(p.visits, p.events);
       const isSel = p.key === selectedKey;
       // 委託のピンは白抜き（段階の色は同じ）。社員のピンの下に出す
-      const consignCls = p.consign ? ' is-consign' : '';
+      const consignCls = isExtra(p) ? ' is-consign' : '';
       if (isSel) {
         // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
         const visits = day.visits.flatMap((v, i) => {
@@ -733,7 +741,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             lat: ll.lat,
             lng: ll.lng,
             // 重なったら、これから行く所を上に出す
-            zIndex: (v.stage === 'done' ? 0 : 10) - (p.consign ? 5 : 0),
+            zIndex: (v.stage === 'done' ? 0 : 10) - (isExtra(p) ? 5 : 0),
             html: `<div class="dm-site-pin is-${v.stage}${consignCls}" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body">${v.stage === 'done' ? DONE_CHECK : ''}</div></div>`,
             tooltip: `${labelOf(p)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             onClick: () => setSelectedKey(p.key),
@@ -875,7 +883,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (fittedRef.current) return;
     if (geoProgress && geoProgress.done < geoProgress.total) return;
     // 委託は全国に散らばるので、最初の広さは社員の予定だけで決める（委託しか無い日は委託で決める）
-    const own = people.filter(p => !p.consign);
+    const own = people.filter(p => !isExtra(p));
     const pts = dayFitPoints((own.length ? own : people).map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
     if (pts.length === 0) return;
     let tries = 0;
@@ -904,7 +912,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
 
   const fitOwn = () => {
-    const own = shown.filter(p => !p.consign);
+    const own = shown.filter(p => !isExtra(p));
     fitAll(own.length ? own : shown);
   };
 
@@ -952,9 +960,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
   const toggleConsign = () => {
     // 隠すときに委託を選んでいたら、選択も外す（あとで出したときに、選んだままにしない）
-    if (consignOn && selected?.consign) setSelectedKey(null);
+    if (consignOn && selected && isExtra(selected)) setSelectedKey(null);
     // 社員を選んで見ている間は、地図を動かさない（その人の近くの委託を見られるように）
-    const watching = !!selected && !selected.consign;
+    const watching = !!selected && !isExtra(selected);
     if (consignOn && !watching) fitOwn();
     consignFitRef.current = !consignOn && !watching;
     setConsignOn(o => !o);
@@ -1199,7 +1207,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   </span>
                   {/* 乗り物の枠は幅を固定し、無い人も空の枠を取って全員のバーの始まりをそろえる */}
                   <span className="dm-head-mode">
-                    {tr && <TransportBadge transport={tr.label === '自家用車' ? { ...tr, label: '自家用' } : tr} />}
+                    {tr ? <TransportBadge transport={tr.label === '自家用車' ? { ...tr, label: '自家用' } : tr} /> : p.outsource && <span className="dm-consign-chip">委託</span>}
                   </span>
                   {progress}
                   {leftCount}
