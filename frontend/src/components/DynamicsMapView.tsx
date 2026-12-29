@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Handshake, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, canRecordVisit, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
@@ -26,7 +26,8 @@ import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
 import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
-import { mapStaffOf } from '../utils/dmPeople';
+import { consignIdOf, consignNameOf, mapStaffOf } from '../utils/dmPeople';
+import { companyLabel } from '../utils/halfKana';
 import { normalizeLrtAddress } from '../utils/lrtSchedules';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
@@ -83,6 +84,8 @@ const groupStage = (stages: VisitStage[]): VisitStage =>
 interface Person {
   key: string;
   member?: Staff;
+  /** 名簿にいない委託（会社・人）。勤務・位置・移動の記録は無く、回る順番も分からない。member は一覧の行を作るための仮のもの */
+  consign?: boolean;
   name: string;
   visits: Schedule[];
   events: FeEvent[];
@@ -156,6 +159,9 @@ const readSettings = (): MapSettings => {
   }
 };
 
+/** 地図・一覧に出す名前（人は苗字、委託は会社名のまま） */
+const labelOf = (p: Person) => (p.consign ? p.name : getShortName(p.name));
+
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, fePositions = [], isSandbox, date, onDateChange, currentUserRole, currentStaffId, onOpenEditModal, onUpdateResult, onReorder, compact = false }) => {
@@ -169,6 +175,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [filter, setFilter] = useState<Status | 'all'>('all');
   /** 地図に出す訪問先のピン（すべて・未完了だけ・完了だけ）。開き直すと「すべて」に戻る */
   const [pinFilter, setPinFilter] = useState<PinFilter>('all');
+  /** 名簿にいない委託の予定も出すか。開くたびに「出さない」から始める（2026-12-29 上田さん「デフォルトではなく」） */
+  const [consignOn, setConsignOn] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
@@ -193,10 +201,17 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       return map.get(key)!;
     };
     for (const s of todays) {
-      // 名簿にいない担当名だけの予定（委託など）は、左の一覧に行が無いので地図にも出さない
       const member = mapStaffOf(s, staff);
-      if (!member) continue;
-      ensure(member, member.name).visits.push(s);
+      if (member) {
+        ensure(member, member.name).visits.push(s);
+        continue;
+      }
+      // 名簿にいない担当名だけの予定は出さない。委託は「委託」を押している間だけ、会社ごとに出す
+      const name = consignOn ? consignNameOf(s, staff) : null;
+      if (!name) continue;
+      const p = ensure({ id: consignIdOf(name), name }, name);
+      p.consign = true;
+      p.visits.push(s);
     }
     for (const e of evToday) {
       const member = staff.find(st => st.id === e.staff_id);
@@ -222,12 +237,17 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       return Number.isFinite(n) && String(p.member?.default_course ?? '').trim() !== '' ? n : Infinity;
     };
     return [...map.values()].sort((a, b) => courseOf(a) - courseOf(b) || a.name.localeCompare(b.name, 'ja'));
-  }, [schedules, staff, feEvents, fePositions, today]);
+  }, [schedules, staff, feEvents, fePositions, today, consignOn]);
+  /** この日の、名簿にいない委託の件数（切り替えのボタンに出す） */
+  const consignCount = useMemo(
+    () => schedules.filter(s => s.is_transferred === 1 && s.date === today && s.work_type !== '休暇' && s.status !== 'cancelled' && !isOfficeNotice(s) && consignNameOf(s, staff) != null).length,
+    [schedules, staff, today],
+  );
 
   // その日の移動（Fun-navi の車・バイク・電車。表の「移動」と同じ決まり）。一覧の見出しの下・右上のカード・地図の人のピンに出す（2026-12-22 上田さん）
   const vehicleUses = useVehicleDay(today, staff);
   const transportByKey = useMemo(
-    () => new Map(people.map(p => [p.key, personTransportOf(p.member, p.visits, vehicleUses, today, realToday)] as const)),
+    () => new Map(people.filter(p => !p.consign).map(p => [p.key, personTransportOf(p.member, p.visits, vehicleUses, today, realToday)] as const)),
     [people, vehicleUses, today, realToday],
   );
 
@@ -273,6 +293,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const m = new Map<string, string>();
     if (!isToday) return m;
     for (const p of people) {
+      if (p.consign) continue; // 委託は勤務・到着の記録が無い
       const onShift = p.status !== 'off' && p.status !== 'done';
       const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
@@ -288,6 +309,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const m = new Map<string, number>();
     if (!isToday) return m;
     for (const p of people) {
+      if (p.consign) continue;
       const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const d = currentDelayMin({ visits, ended: p.status === 'done', date: today, nowMs });
       if (d != null) m.set(p.key, d);
@@ -297,7 +319,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
   const counts = useMemo(() => {
     const c: Record<Status, number> = { off: 0, ready: 0, moving: 0, working: 0, waiting: 0, done: 0 };
-    for (const p of people) c[p.status]++;
+    for (const p of people) if (!p.consign) c[p.status]++;
     return c;
   }, [people]);
 
@@ -308,7 +330,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const tokens = useMemo(() => searchTokens(query), [query]);
   /** 一覧に出す人（状態の札と検索で絞る） */
   const listed = useMemo(
-    () => people.filter(p => (filter === 'all' || p.status === filter) && matchesPerson(p.name, p.visits, tokens)),
+    () => people.filter(p => (filter === 'all' || (!p.consign && p.status === filter)) && matchesPerson(p.name, p.visits, tokens)),
     [people, filter, tokens]
   );
   // 地図に出さない人（一覧の目のアイコンで切り替える。この端末に残す）
@@ -349,11 +371,12 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   // スマホでは、はじめは全員たたんでおき、押した人だけ開く（地図を一覧で覆わない）
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const collapsedIds = useMemo(
-    () => (compact ? new Set([...shownIds].filter(id => !opened.has(id))) : collapsed),
+    // 委託は 1 社で何十件もあるので、PC でもはじめはたたんでおく
+    () => new Set([...(compact ? [] : collapsed), ...[...shownIds].filter(id => (compact || id < 0) && !opened.has(id))]),
     [compact, shownIds, opened, collapsed],
   );
   const toggleFold = (id: number) => {
-    if (!compact) return toggleCollapsed(id);
+    if (!compact && id > 0) return toggleCollapsed(id);
     setOpened(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -363,8 +386,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   };
   const allCollapsed = shownIds.size > 0 && [...shownIds].every(id => collapsedIds.has(id));
   const setAllFolded = (fold: boolean) => {
-    if (compact) setOpened(fold ? new Set() : new Set(shownIds));
-    else setCollapsed(fold ? new Set(shownIds) : new Set());
+    setOpened(fold ? new Set() : new Set(shownIds));
+    if (!compact) setCollapsed(fold ? new Set(shownIds) : new Set());
   };
   // スマホの一覧には、終わった便（完了・NG・キャンセル）を出さない（進み具合のバーと残りの数には入る）
   // 社内用務（全体事項）は予定のカードにせず、人の見出しの下と一覧の上に出す（2026-12-21 上田さん「社内用務（備考）はここじゃなくて、別で表現したい」）
@@ -372,6 +395,20 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     () => schedules.filter(s => !isOfficeNotice(s) && (!compact || (!isResultClosed(s.result) && s.status !== 'cancelled'))),
     [compact, schedules],
   );
+  // 一覧の行は担当の id で予定を集めるので、委託の予定には仮の番号を付けて渡す（押したときは元の予定に戻して開く）
+  const consignStaff = useMemo(() => people.filter(p => p.consign).map(p => p.member!), [people]);
+  const boardStaff = useMemo(() => (consignStaff.length ? [...staff, ...consignStaff] : staff), [staff, consignStaff]);
+  const boardSchedules = useMemo(
+    () =>
+      !consignStaff.length
+        ? listSchedules
+        : listSchedules.map(s => {
+            const name = consignNameOf(s, staff);
+            return name ? { ...s, staff_id: consignIdOf(name) } : s;
+          }),
+    [listSchedules, consignStaff, staff],
+  );
+  const openFromBoard = (s: Schedule) => onOpenEditModal(s.staff_id != null && s.staff_id < 0 ? schedules.find(x => x.id === s.id) ?? s : s);
   const dayNotices = useMemo(
     () =>
       dayNoticesOf(
@@ -589,7 +626,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const pinPeople = useMemo(
     () =>
       dropOn
-        ? shown.map(p => ({
+        ? shown.filter(p => !p.consign).map(p => ({
             ...p,
             todo: buildDayState(p.visits, p.events).visits.flatMap(v => {
               const ll = sitePos[(v.schedule.unit_number || '').trim()];
@@ -626,7 +663,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
   // 選んだ人の訪問（番号・位置）と、そこへピンを挟んだときの順路
   const insertBase = useMemo(() => {
-    const p = dropPin ? shown.find(x => x.key === selectedKey) : undefined;
+    const p = dropPin ? shown.find(x => x.key === selectedKey && !x.consign) : undefined;
     if (!p) return null;
     const stops: PinStop<{ schedule: Schedule; stage: VisitStage }>[] = buildDayState(p.visits, p.events).visits.map((v, i) => ({
       no: i + 1,
@@ -650,12 +687,16 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     for (const p of shown) {
       const day = buildDayState(p.visits, p.events);
       const isSel = p.key === selectedKey;
+      // 委託のピンは白抜き（段階の色は同じ）。社員のピンの下に出す
+      const consignCls = p.consign ? ' is-consign' : '';
       if (isSel) {
         // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
         const visits = day.visits.flatMap((v, i) => {
           const ll = sitePos[(v.schedule.unit_number || '').trim()];
           return ll && isPinShown(pinFilter, v.stage, v.schedule.result) ? [{ no: i + 1, ll, item: v }] : [];
         });
+        // 委託は 1 社で 20 件を超えることがあり、物件名の札がほかのピンを隠すので、多いときは番号だけにする（名前は乗せると出る）
+        const showLabel = !p.consign || visits.length <= 8;
         for (const g of groupBySite(visits)) {
           const stage = groupStage(g.items.map(v => v.stage));
           const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
@@ -666,14 +707,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             lat: g.ll.lat,
             lng: g.ll.lng,
             zIndex: 500,
-            html: `<div class="dm-site-pin is-selected is-${stage}${g.nos.length > 1 ? ' is-group' : ''}${insertNo != null && g.nos.includes(insertNo) ? ' is-insert' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            html: `<div class="dm-site-pin is-selected is-${stage}${consignCls}${g.nos.length > 1 ? ' is-group' : ''}${insertNo != null && g.nos.includes(insertNo) ? ' is-insert' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div>${showLabel ? `<div class="dm-site-label">${label}</div>` : ''}</div>`,
             tooltip: g.items
-              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
+              .map((v, k) => `${labelOf(p)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
               .join('\n'),
             // ピンを立てている間は、押した番号のあとに寄る順路を出す（もう一度押すと戻す）
             onClick: () => {
               setSelectedKey(p.key);
-              if (dropPin) setInsertAfter(prev => (prev?.key === p.key && prev.id === lastId ? null : { key: p.key, id: lastId }));
+              if (dropPin && !p.consign) setInsertAfter(prev => (prev?.key === p.key && prev.id === lastId ? null : { key: p.key, id: lastId }));
             },
           });
         }
@@ -687,9 +728,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             lat: ll.lat,
             lng: ll.lng,
             // 重なったら、これから行く所を上に出す
-            zIndex: v.stage === 'done' ? 0 : 10,
-            html: `<div class="dm-site-pin is-${v.stage}" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body">${v.stage === 'done' ? DONE_CHECK : ''}</div></div>`,
-            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
+            zIndex: (v.stage === 'done' ? 0 : 10) - (p.consign ? 5 : 0),
+            html: `<div class="dm-site-pin is-${v.stage}${consignCls}" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body">${v.stage === 'done' ? DONE_CHECK : ''}</div></div>`,
+            tooltip: `${labelOf(p)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             onClick: () => setSelectedKey(p.key),
           });
         });
@@ -761,7 +802,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   // 新しい位置が届くたび（位置の時刻が変わったとき）に読み直す
   const [trailPositions, setTrailPositions] = useState<{ key: string; rows: FePosition[] }>({ key: '', rows: [] });
   const trailPerson = shown.find(x => x.key === selectedKey) || null;
-  const trailStaffId = trailPerson?.member?.id ?? null;
+  const trailStaffId = trailPerson && !trailPerson.consign ? trailPerson.member?.id ?? null : null;
   const trailReloadKey = `${trailStaffId ?? ''}|${today}|${trailPerson?.pos?.at ?? ''}|${isSandbox ? 's' : ''}`;
   useEffect(() => {
     if (trailStaffId == null) return;
@@ -776,7 +817,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
   const lines = useMemo<MapLine[]>(() => {
     const p = shown.find(x => x.key === selectedKey);
-    if (!p) return [];
+    // 委託は 1 社を何人かで回り、順番も分からないので、訪問先を線でつながない
+    if (!p || p.consign) return [];
     // 通った道: ボタンを押した地点と位置の履歴を時刻の順に（予定の順路の青と重ならないマゼンタ＋白いふち。FE動態と同じ色）
     const histRows = p.member && trailPositions.key === `${p.member.id}|${today}` ? trailPositions.rows : [];
     const trail = buildTrail(p.events, [...histRows, ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng, recorded_at: p.pos.at }] : [])]);
@@ -827,7 +869,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   useEffect(() => {
     if (fittedRef.current) return;
     if (geoProgress && geoProgress.done < geoProgress.total) return;
-    const pts = dayFitPoints(people.map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
+    // 委託は全国に散らばるので、最初の広さは社員の予定だけで決める（委託しか無い日は委託で決める）
+    const own = people.filter(p => !p.consign);
+    const pts = dayFitPoints((own.length ? own : people).map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
     if (pts.length === 0) return;
     let tries = 0;
     const tryFit = () => {
@@ -842,10 +886,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   }, [people, sitePos, geoProgress, mapGen]);
 
   /** 一覧に出ている人の位置と訪問先が全部入るように合わせる */
-  const fitAll = () => {
+  const fitAll = (targets: Person[] = shown) => {
     const pts = [
-      ...shown.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
-      ...shown.flatMap(p =>
+      ...targets.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
+      ...targets.flatMap(p =>
         buildDayState(p.visits, p.events)
           .visits.filter(v => isPinShown(pinFilter, v.stage, v.schedule.result))
           .map(v => sitePos[(v.schedule.unit_number || '').trim()]),
@@ -893,7 +937,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const unselect = () => {
     setSelectedKey(null);
     setInsertAfter(null);
-    fitAll();
+    // 委託は全国に散らばるので、選択を外したときは社員の広さに戻す（全国は「全員を表示」で見る）
+    const own = shown.filter(p => !p.consign);
+    fitAll(own.length ? own : shown);
+  };
+  const toggleConsign = () => {
+    // 隠すときに委託を選んでいたら、選択も外す（あとで出したときに、選んだままにしない）
+    if (consignOn && selected?.consign) setSelectedKey(null);
+    setConsignOn(o => !o);
   };
   const focus = (p: Person) => {
     setSelectedKey(p.key);
@@ -1024,9 +1075,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             embedded
             finishedFirst
             collapsible
-            schedules={listSchedules}
+            schedules={boardSchedules}
             emptyText={compact ? '残りの便はありません（終わった便は「今日」のタブで見られます）' : undefined}
-            staff={staff}
+            staff={boardStaff}
+            nameOf={m => (m.id < 0 ? companyLabel(m.name) : getShortName(m.name))}
             staffFilter={m => shownIds.has(m.id)}
             collapsedIds={collapsedIds}
             onToggleCollapse={toggleFold}
@@ -1062,6 +1114,59 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               if (!p) return null;
               const st = STATUS[p.status];
               const left = Math.max(0, p.totalCount - p.doneCount);
+              const eye = (
+                <button
+                  type="button"
+                  className={`dm-eye${isHidden(p) ? ' is-off' : ''}`}
+                  aria-pressed={!isHidden(p)}
+                  title={isHidden(p) ? '地図に出す' : '地図から隠す'}
+                  aria-label={`${p.name}を地図に出す`}
+                  onClick={e => {
+                    e.stopPropagation();
+                    const next = new Set(hidden);
+                    if (next.has(p.key)) next.delete(p.key);
+                    else next.add(p.key);
+                    updateHidden(next);
+                  }}
+                  onKeyDown={e => e.stopPropagation()}
+                >
+                  {isHidden(p) ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              );
+              const progress = (
+                <span
+                  className="dm-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={p.totalCount}
+                  aria-valuenow={p.doneCount}
+                  title={`終わった（完了・NG） ${p.doneCount} / ${p.totalCount}件`}
+                >
+                  {p.segments.map((sg, i) => (
+                    <span
+                      key={i}
+                      className={`dm-seg is-${sg.stage}`}
+                      style={sg.tone != null ? ({ '--tone': `${Math.round(sg.tone * 100)}%` } as React.CSSProperties) : undefined}
+                      title={`${sg.label}：${STAGE_LABEL[sg.stage]}`}
+                    />
+                  ))}
+                </span>
+              );
+              const leftCount = (
+                <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
+                  残り<b className="dm-num">{left}</b>
+                </span>
+              );
+              // 委託は、勤務の状態・位置・移動の記録が無いので、進みと残りだけを出す
+              if (p.consign)
+                return (
+                  <span className="dm-head-extra is-consign">
+                    {progress}
+                    {leftCount}
+                    <span className="dm-consign-slot"><span className="dm-consign-chip">委託</span></span>
+                    {eye}
+                  </span>
+                );
               const tr = transportByKey.get(p.key) ?? null;
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
@@ -1073,26 +1178,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   <span className="dm-head-mode">
                     {tr && <TransportBadge transport={tr.label === '自家用車' ? { ...tr, label: '自家用' } : tr} />}
                   </span>
-                  <span
-                    className="dm-progress"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={p.totalCount}
-                    aria-valuenow={p.doneCount}
-                    title={`終わった（完了・NG） ${p.doneCount} / ${p.totalCount}件`}
-                  >
-                    {p.segments.map((sg, i) => (
-                      <span
-                        key={i}
-                        className={`dm-seg is-${sg.stage}`}
-                        style={sg.tone != null ? ({ '--tone': `${Math.round(sg.tone * 100)}%` } as React.CSSProperties) : undefined}
-                        title={`${sg.label}：${STAGE_LABEL[sg.stage]}`}
-                      />
-                    ))}
-                  </span>
-                  <span className={`dm-left${left === 0 ? ' is-zero' : ''}`} title={`残り ${left}件`}>
-                    残り<b className="dm-num">{left}</b>
-                  </span>
+                  {progress}
+                  {leftCount}
                   {/* 位置の最終更新（今日は「◯分」前まで出す。勤務中で 15 分より古ければ黄色） */}
                   <span
                     className={`dm-pos${isToday && p.pos && isPositionStale(p.status !== 'off' && p.status !== 'done', p.pos, nowMs) ? ' is-stale' : ''}`}
@@ -1122,27 +1209,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     {alerts.has(p.key) && <TriangleAlert size={14} aria-label={alerts.get(p.key)} />}
                   </span>
                   {/* 地図に出す・出さない（見出しを押したときの「選ぶ」は動かさない） */}
-                  <button
-                    type="button"
-                    className={`dm-eye${isHidden(p) ? ' is-off' : ''}`}
-                    aria-pressed={!isHidden(p)}
-                    title={isHidden(p) ? '地図に出す' : '地図から隠す'}
-                    aria-label={`${p.name}を地図に出す`}
-                    onClick={e => {
-                      e.stopPropagation();
-                      const next = new Set(hidden);
-                      if (next.has(p.key)) next.delete(p.key);
-                      else next.add(p.key);
-                      updateHidden(next);
-                    }}
-                    onKeyDown={e => e.stopPropagation()}
-                  >
-                    {isHidden(p) ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
+                  {eye}
                 </span>
               );
             }}
-            onOpenEditModal={onOpenEditModal}
+            onOpenEditModal={openFromBoard}
             currentUserRole={currentUserRole}
             currentStaffId={currentStaffId}
             onUpdateResult={onUpdateResult}
@@ -1225,6 +1296,19 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   >
                     <span className="dm-tool-menu-label"><CloudRain size={16} aria-hidden />雨雲・台風</span>
                     {settings.weather ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={consignOn}
+                    className="dm-tool-menu-item"
+                    onClick={() => {
+                      toggleConsign();
+                      setKindMenuOpen(false);
+                    }}
+                  >
+                    <span className="dm-tool-menu-label"><Handshake size={16} aria-hidden />委託の予定<b className="dm-num">{consignCount}</b></span>
+                    {consignOn ? <Check size={16} aria-hidden /> : <span aria-hidden />}
                   </button>
                   <button
                     type="button"
@@ -1387,7 +1471,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             >
               <Crosshair size={16} />
             </button>
-            <button type="button" className="dm-tool" onClick={fitAll} title="一覧に出ている全員（位置と訪問先）が入るように表示" aria-label="全員を表示">
+            <button type="button" className="dm-tool" onClick={() => fitAll()} title="一覧に出ている全員（位置と訪問先）が入るように表示" aria-label="全員を表示">
               <Expand size={16} />
             </button>
           </span>
@@ -1407,6 +1491,21 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                   <span className="dm-tool-text">{PIN_FILTER_LABEL[k]}</span>
                 </button>
               ))}
+            </span>
+          )}
+          {!compact && (
+            <span className="dm-tool-group">
+              <button
+                type="button"
+                className="dm-tool dm-tool-pins"
+                aria-pressed={consignOn}
+                aria-label="委託の予定も出す"
+                onClick={toggleConsign}
+                title={consignOn ? '委託の予定を隠す' : `委託の予定も一覧と地図に出す（この日 ${consignCount}件）`}
+              >
+                <Handshake size={16} aria-hidden />
+                <span className="dm-tool-text">委託</span>
+              </button>
             </span>
           )}
           {!compact && (
@@ -1578,7 +1677,27 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             </ul>
           </section>
         )}
-        {cardPerson && cardDay && (() => {
+        {cardPerson?.consign && (
+          <div className="dm-card">
+            <div className="dm-card-head">
+              <StaffAvatar name={cardPerson.name} size={36} />
+              <span className="dm-card-name">{cardPerson.name}</span>
+              <span className="dm-consign-chip">委託</span>
+            </div>
+            <dl className="dm-card-rows">
+              <div>
+                <dt>予定</dt>
+                <dd>
+                  <span className="dm-card-progress">
+                    <span className="dm-card-bar"><i style={{ width: `${cardPerson.totalCount ? (cardPerson.doneCount / cardPerson.totalCount) * 100 : 0}%` }} /></span>
+                    <span><b className="dm-num">{cardPerson.doneCount}/{cardPerson.totalCount}</b> 完了</span>
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
+        {cardPerson && !cardPerson.consign && cardDay && (() => {
           const st = STATUS[cardPerson.status];
           const last = cardDay.lastEvent;
           const active = activeVisitsOf(cardDay.visits);

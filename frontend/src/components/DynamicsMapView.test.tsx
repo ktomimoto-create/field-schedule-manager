@@ -112,3 +112,34 @@ it('近くにいるのに到着が押されていない、の案内は、到着�
   expect(document.body.innerHTML).toContain('見本マンション');
   expect(document.body.innerHTML).not.toContain('到着が押されていない');
 });
+
+it('委託は、はじめは出さない。「委託」を押すと会社ごとに一覧へ出し、もう一度押すと消す', async () => {
+  const consign = makeSchedule({ id: 9, date: DATE, staff_id: null, staff_name: '見本警備大阪', division: '委託', unit_number: 'U2', property_name: '委託の現場' });
+  const onOpenEditModal = vi.fn();
+  await show([schedules[0], consign], staff, { onOpenEditModal });
+  const row = () => screen.queryAllByRole('button').find(b => b.className === 'board-column-header' && b.textContent?.includes('見本警備大阪'));
+  const toggle = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: '委託の予定も出す' })));
+  expect(row()).toBeUndefined();
+  // 最初の広さは社員の予定だけで決まる
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1']]);
+  const fits = fit.mock.calls.length;
+
+  await toggle();
+  const col = row()!.closest('.staff-board-column')!;
+  expect(col.className).toContain('is-collapsed');
+  expect(col.textContent).toContain('委託');
+  expect(fit.mock.calls.length).toBe(fits); // 出しただけでは地図を動かさない
+
+  // 押すとその会社の訪問先へ寄り、予定が開く
+  await act(async () => void fireEvent.click(row()!));
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['例田市2']]);
+  expect(col.textContent).toContain('委託の現場');
+  expect(document.querySelector('.dm-card')?.textContent).toContain('見本警備大阪');
+  // 予定を押すと、担当の番号を付け替える前の、元の予定で開く
+  await act(async () => void fireEvent.click(col.querySelector('.card-main-info')!));
+  expect(onOpenEditModal).toHaveBeenCalledWith(consign);
+
+  await toggle();
+  expect(row()).toBeUndefined();
+  expect(document.querySelector('.dm-card')).toBeNull();
+});

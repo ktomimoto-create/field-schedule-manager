@@ -1,5 +1,5 @@
 import type { Schedule, Staff } from '../../types'
-import { findStaffByName, getShortName } from '../../types'
+import { findScheduleStaff, getShortName } from '../../types'
 import { isOfficeNotice } from '../../utils/dayNotices'
 import { isCancelledSchedule, isResultClosed } from '../../utils/result'
 import { orderFinishedFirst } from '../../utils/finishedOrder'
@@ -50,7 +50,7 @@ export interface PersonDay {
 }
 
 const staffOf = (s: Schedule, staff: Staff[]): Staff | undefined =>
-  staff.find(x => x.id === s.staff_id) ?? findStaffByName(staff, s.staff_name)
+  findScheduleStaff(staff, s)
 
 /** 時刻の早い順（並び順が入っていればそれを先に見る）。時刻の無い予定は後ろ */
 const byPlan = (a: Schedule, b: Schedule): number => {
