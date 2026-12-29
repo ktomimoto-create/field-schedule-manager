@@ -48,6 +48,8 @@ interface TimelineViewProps {
   /** たたんでいる担当（親が持つとき。持たなければ中で持つ） */
   collapsedIds?: Set<number>;
   onToggleCollapse?: (staffId: number) => void;
+  /** 見出しに出す名前（既定は苗字。会社名をそのまま出すときに渡す） */
+  nameOf?: (member: Staff) => string;
   /** 見出しの右に足す表示（動態管理の状態など） */
   renderHeaderExtra?: (member: Staff) => React.ReactNode;
   /** 見出しのすぐ下に足す表示（動態管理の、その人の全体事項など）。たたんでいても出す */
@@ -77,6 +79,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   collapsible = false,
   collapsedIds,
   onToggleCollapse,
+  nameOf = m => getShortName(m.name),
   renderHeaderExtra,
   renderBelowHeader,
   onSelectStaff,
@@ -495,10 +498,10 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                   />
                 ) : (
                   <div className="staff-avatar" style={{ backgroundColor: 'var(--primary)', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontSize: '0.85rem', fontWeight: 'bold' }}>
-                    {getShortName(member.name).charAt(0)}
+                    {nameOf(member).charAt(0).normalize('NFKC')}
                   </div>
                 )}
-                <span className="board-staff-name">{getShortName(member.name)}</span>
+                <span className="board-staff-name">{nameOf(member)}</span>
                 {renderHeaderExtra ? renderHeaderExtra(member) : <span className="board-schedule-count">{memberSchedules.length}件の対応</span>}
                 {collapsible && (onSelectStaff ? (
                   // 人を選べる画面（動態マップ）では、たたむ・開くはこの印だけで行う
