@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 import datetime as dt
+import gzip
+import io
 import unittest
 from unittest import mock
 
@@ -80,6 +82,15 @@ def li(unit, kind, name, pref='東京都', addr='港区1-1'):
     return (f'<TR><TD align=center>{kind}   -{unit}<br></TD><TD>東京<br></TD><TD>{name}<br></TD><TD>{pref}<br></TD>'
             f'<TD>{addr}<br></TD><TD>通常オフラインロッカー<br></TD><TD><INPUT TYPE="button" '
             f"onClick=\"changeAction(document.bukken, '{unit:0>8}');\"></TD></TR>")
+
+
+class TestReadBody(unittest.TestCase):
+    def test_gzip_and_plain(self):
+        for headers, raw in (({'Content-Encoding': 'gzip'}, gzip.compress('["東京"]'.encode())),
+                             ({}, '["東京"]'.encode())):
+            r = io.BytesIO(raw)
+            r.headers = headers
+            self.assertEqual(fp.read_body(r).decode(), '["東京"]')
 
 
 class TestRefresh(unittest.TestCase):
