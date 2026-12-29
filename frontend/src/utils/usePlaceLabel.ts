@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Schedule } from '../types';
 import { fetchAddressesByUnit } from './geocode';
 import { resolvePlace } from './addressResolver';
@@ -48,7 +48,8 @@ export const usePlaceLabel = (schedules: Schedule[]) => {
     };
   }, [missing]);
 
-  return (s: Schedule): PlaceLabel => {
+  // 並べ替え（月間予定の計算の使い回し）にも使うので、読めた住所が変わったときだけ新しくする
+  return useCallback((s: Schedule): PlaceLabel => {
     // LRT の予定は県別だけでエリアが無いので、LRT の住所から市まで出す
     const lrtAddress = (s.lrt_detail?.address || '').trim();
     if (!(s.area || '').trim() && lrtAddress) {
@@ -57,5 +58,5 @@ export const usePlaceLabel = (schedules: Schedule[]) => {
     }
     const m = master[(s.unit_number || '').trim()];
     return placeTone((s.prefecture || '').trim() || m?.prefecture || '', (s.area || '').trim() || m?.area || '');
-  };
+  }, [master]);
 };

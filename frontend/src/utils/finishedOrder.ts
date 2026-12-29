@@ -48,12 +48,40 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
 }
 
 /**
+ * まだの予定を、同じエリアどうしが隣り合うように寄せる（終わった予定は上のまま動かさない）。
+ * - 最後に終わった予定と同じエリアを先頭に、そのほかのエリアは先に出てくる順。同じエリアの中は渡された順
+ * - エリアが分からない予定は最後
+ * - 2026-12-29 上田さん「西宮市とかが離れてるのが嫌だね、同じ対応者内なのに」
+ *   （予定のエリアの欄が空で、札は物件の住所から出している予定が、号機の順に並んでいた）
+ */
+export function gatherUnfinishedByArea<T extends Pick<Schedule, 'result'>>(list: T[], areaOf: (s: T) => string): T[] {
+  const finished = list.filter(isFinishedSchedule);
+  const groups = new Map<string, T[]>();
+  const unknown: T[] = [];
+  const last = finished.length ? areaOf(finished[finished.length - 1]) : '';
+  if (last) groups.set(last, []);
+  for (const s of list) {
+    if (isFinishedSchedule(s)) continue;
+    const k = areaOf(s);
+    if (!k) unknown.push(s);
+    else if (groups.has(k)) groups.get(k)!.push(s);
+    else groups.set(k, [s]);
+  }
+  return [...finished, ...[...groups.values()].flat(), ...unknown];
+}
+
+/** 表で同じエリアとみなす鍵（画面の札の「県＋エリア」）。エリアが分からなければ空 */
+export const placeKeyOf = (place: { prefLabel: string; areaLabel: string } | null): string =>
+  place?.areaLabel ? `${place.prefLabel}|${place.areaLabel}` : '';
+
+/**
  * 表（行動予定の表）用: 同じ担当者の予定が続いているまとまりごとに、終わった予定を上に・終わった時刻の早い順に並べる。
+ * - areaOf を渡すと、まだの予定を同じエリアどうしに寄せる（gatherUnfinishedByArea）
  * - 担当者どうしの順、まだの予定どうしの順は渡された順（compareSchedules の順）のまま
  * - 名簿に無い名前（委託の「ALSOK大阪」など）は名前ごとに同じように並べる。担当者のいない予定とキャンセルは並べ替えない
  * - 2026-12-18 上田さん「表で上から順に終わった順に並んでない」（カード表示・動態マップと同じ並びにする）
  */
-export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'> & { staff_name?: string | null }>(list: T[]): T[] {
+export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'> & { staff_name?: string | null }>(list: T[], areaOf?: (s: T) => string): T[] {
   const out: T[] = [];
   let i = 0;
   while (i < list.length) {
@@ -66,7 +94,8 @@ export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'c
     }
     let j = i;
     while (j < list.length && staffKeyOf(list[j]) === key) j++;
-    out.push(...orderFinishedFirst(list.slice(i, j)));
+    const ordered = orderFinishedFirst(list.slice(i, j));
+    out.push(...(areaOf ? gatherUnfinishedByArea(ordered, areaOf) : ordered));
     i = j;
   }
   return out;
