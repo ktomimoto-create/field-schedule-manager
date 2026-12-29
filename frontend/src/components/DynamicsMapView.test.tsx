@@ -122,13 +122,13 @@ it('委託は、はじめは出さない。「委託」を押すと会社ごと�
   expect(row()).toBeUndefined();
   // 最初の広さは社員の予定だけで決まる
   expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1']]);
-  const fits = fit.mock.calls.length;
 
   await toggle();
   const col = row()!.closest('.staff-board-column')!;
   expect(col.className).toContain('is-collapsed');
   expect(col.textContent).toContain('委託');
-  expect(fit.mock.calls.length).toBe(fits); // 出しただけでは地図を動かさない
+  // 押したら、委託も入る広さにする（画面の外にあって、何も出ないように見えないように）
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1'], POS['例田市2']]);
 
   // 押すとその会社の訪問先へ寄り、予定が開く
   await act(async () => void fireEvent.click(row()!));
@@ -140,6 +140,34 @@ it('委託は、はじめは出さない。「委託」を押すと会社ごと�
   expect(onOpenEditModal).toHaveBeenCalledWith(consign);
 
   await toggle();
+  expect(fit.mock.lastCall?.[0]).toEqual([POS['見本市1']]);
   expect(row()).toBeUndefined();
   expect(document.querySelector('.dm-card')).toBeNull();
+});
+
+it('社員を選んで見ている間に「委託」を押しても、地図は動かさない', async () => {
+  await show([schedules[0], makeSchedule({ id: 9, date: DATE, staff_id: null, staff_name: '見本警備大阪', division: '委託', unit_number: 'U2' })], staff);
+  await press();
+  const n = fit.mock.calls.length;
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: '委託の予定も出す' })));
+  expect(document.body.textContent).toContain('見本警備大阪');
+  expect(fit.mock.calls.length).toBe(n);
+});
+
+it('スマホの「…」は地図の枠の外に出し、訪問先のピンをその場で切り替えられる', async () => {
+  await show(schedules, staff, { compact: true });
+  const open = () => act(async () => void fireEvent.click(screen.getByLabelText('地図の設定')));
+  await open();
+  // 枠（.dm-map-wrap）の中に置くと、iPhone では枠で切れて下の項目に届かない
+  const sheet = document.querySelector('.dm-more')!;
+  expect(sheet).not.toBeNull();
+  expect(sheet.closest('.dm-map-wrap')).toBeNull();
+  const pins = () => [...document.querySelectorAll<HTMLButtonElement>('.dm-more [aria-label="訪問先のピン"] button')];
+  expect(pins().map(b => b.textContent)).toEqual(['すべて', '未完了', '完了']);
+  await act(async () => void fireEvent.click(pins()[1]));
+  expect(document.querySelector('.dm-more')).toBeNull();
+  await open();
+  expect(pins().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  await act(async () => void fireEvent.click(document.querySelector('.m-scrim')!));
+  expect(document.querySelector('.dm-more')).toBeNull();
 });

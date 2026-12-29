@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Handshake, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
@@ -24,7 +25,7 @@ import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
-import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
+import { isPinShown, PIN_FILTER_LABEL, PIN_FILTERS, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { consignIdOf, consignNameOf, mapStaffOf } from '../utils/dmPeople';
 import { companyLabel } from '../utils/halfKana';
@@ -177,10 +178,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [pinFilter, setPinFilter] = useState<PinFilter>('all');
   /** 名簿にいない委託の予定も出すか。開くたびに「出さない」から始める（2026-12-29 上田さん「デフォルトではなく」） */
   const [consignOn, setConsignOn] = useState(false);
+  /** 委託の場所が分かったら、委託も入る広さに合わせるか */
+  const consignFitRef = useRef(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
   const [sitePos, setSitePos] = useState<Record<string, LatLng | null>>({});
+  /** 場所を調べ終わった訪問先の組（unitsKey） */
+  const [geoDoneKey, setGeoDoneKey] = useState('');
   const [geoProgress, setGeoProgress] = useState<{ done: number; total: number } | null>(null);
   // 位置の古さ・注意の判定に使う「いま」（30 秒ごとに進める）
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -495,6 +500,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         setSitePos(prev => ({ ...prev, [u]: ll }));
         setGeoProgress({ done, total: targets.length });
       }
+      if (!cancelled) setGeoDoneKey(unitsKey);
     })();
     return () => {
       cancelled = true;
@@ -554,13 +560,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const kindMenuRef = useRef<HTMLDivElement>(null);
   // 地図の種類のメニューは、外を押したら閉じる
   useEffect(() => {
-    if (!kindMenuOpen) return;
+    // スマホは枠の外のシートなので、後ろの幕を押して閉じる
+    if (!kindMenuOpen || compact) return;
     const onDown = (e: PointerEvent) => {
       if (!kindMenuRef.current?.contains(e.target as Node)) setKindMenuOpen(false);
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
-  }, [kindMenuOpen]);
+  }, [kindMenuOpen, compact]);
   // 追従（今日だけ）: 位置が届くたびに、選んだ人（選んでいなければ一覧に出ている全員）が入るよう地図を動かす
   const [follow, setFollow] = useState(false);
   // 拠点から近い FE（FE動態のピン留め一覧）。ピン留めの場所は会社の拠点（branchArea の 9 か所。DB は使わない）
@@ -898,6 +905,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (pts.length) mapRef.current?.fit(pts, 14);
   };
 
+  const fitOwn = () => {
+    const own = shown.filter(p => !p.consign);
+    fitAll(own.length ? own : shown);
+  };
+
   // 追従: 追う人の位置が変わったときだけ合わせ直す（20 秒ごとの取り直しで位置が同じなら動かさない）
   const followTargets = useMemo(() => {
     if (!follow || today !== realToday) return [];
@@ -938,16 +950,29 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     setSelectedKey(null);
     setInsertAfter(null);
     // 委託は全国に散らばるので、選択を外したときは社員の広さに戻す（全国は「全員を表示」で見る）
-    const own = shown.filter(p => !p.consign);
-    fitAll(own.length ? own : shown);
+    fitOwn();
   };
   const toggleConsign = () => {
     // 隠すときに委託を選んでいたら、選択も外す（あとで出したときに、選んだままにしない）
     if (consignOn && selected?.consign) setSelectedKey(null);
+    // 社員を選んで見ている間は、地図を動かさない（その人の近くの委託を見られるように）
+    const watching = !!selected && !selected.consign;
+    if (consignOn && !watching) fitOwn();
+    consignFitRef.current = !consignOn && !watching;
     setConsignOn(o => !o);
   };
+  // 「委託」を押したら、委託の場所が分かってから、委託も入る広さに 1 回だけ合わせる。
+  // 今の広さのままだと、委託が画面の外（九州など）で、押しても何も出ないように見える
+  useEffect(() => {
+    if (!consignFitRef.current || !consignOn || geoDoneKey !== unitsKey) return;
+    consignFitRef.current = false;
+    fitAll();
+    // 場所を調べ終わったときだけ動かす
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consignOn, geoDoneKey, unitsKey]);
   const focus = (p: Person) => {
     setSelectedKey(p.key);
+    consignFitRef.current = false;
     const pts = [
       ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng }] : []),
       ...p.visits.map(v => sitePos[(v.unit_number || '').trim()]).filter((v): v is LatLng => !!v),
@@ -1250,140 +1275,152 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               >
                 <MoreHorizontal size={18} />
               </button>
-              {kindMenuOpen && (
-                <div className="dm-tool-menu is-more" role="menu" aria-label="地図の設定">
-                  <div className="dm-tool-menu-h">地図の種類</div>
-                  {MAP_KINDS.map(k => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={settings.kind === k}
-                      className="dm-tool-menu-item"
-                      onClick={() => {
-                        updateSettings({ kind: k });
-                        setKindMenuOpen(false);
-                      }}
-                    >
-                      <span>{mapKindLabel(k, usingGoogle)}</span>
-                      {settings.kind === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                    </button>
-                  ))}
-                  <div className="dm-tool-menu-h">表示</div>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={placesOpen}
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      togglePlaces();
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label"><Pin size={16} aria-hidden />拠点から近い FE</span>
-                    {placesOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={settings.weather}
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      setRainAt(null);
-                      updateSettings({ weather: !settings.weather });
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label"><CloudRain size={16} aria-hidden />雨雲・台風</span>
-                    {settings.weather ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={consignOn}
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      toggleConsign();
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label"><Handshake size={16} aria-hidden />委託の予定<b className="dm-num">{consignCount}</b></span>
-                    {consignOn ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      setSearchOpen(true);
-                      if (!settings.listOpen) updateSettings({ listOpen: true });
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label"><Search size={16} aria-hidden />名前・物件で探す</span>
-                    <span aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={!settings.listOpen}
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      updateSettings({ listOpen: !settings.listOpen });
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label"><PanelLeftClose size={16} aria-hidden />地図だけにする</span>
-                    {!settings.listOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                  </button>
-                  <div className="dm-tool-menu-h">訪問先のピン</div>
-                  {(['all', 'open', 'done'] as const).map(k => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={pinFilter === k}
-                      className="dm-tool-menu-item"
-                      onClick={() => {
-                        setPinFilter(k);
-                        setKindMenuOpen(false);
-                      }}
-                    >
-                      <span className="dm-tool-menu-label">{k !== 'all' && <MiniPin done={k === 'done'} />}{PIN_FILTER_LABEL[k]}</span>
-                      {pinFilter === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                    </button>
-                  ))}
-                  <div className="dm-tool-menu-h">出す人</div>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={filter === 'all'}
-                    className="dm-tool-menu-item"
-                    onClick={() => {
-                      setFilter('all');
-                      setKindMenuOpen(false);
-                    }}
-                  >
-                    <span className="dm-tool-menu-label">すべて<b className="dm-num">{people.length}</b></span>
-                    {filter === 'all' ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                  </button>
-                  {STATUS_ORDER.filter(st => counts[st] > 0 || filter === st).map(st => (
-                    <button
-                      key={st}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={filter === st}
-                      className="dm-tool-menu-item"
-                      onClick={() => {
-                        setFilter(filter === st ? 'all' : st);
-                        setKindMenuOpen(false);
-                      }}
-                    >
-                      <span className="dm-tool-menu-label"><StatusDot status={st} size={10} />{STATUS[st].label}<b className="dm-num">{counts[st]}</b></span>
-                      {filter === st ? <Check size={16} aria-hidden /> : <span aria-hidden />}
-                    </button>
-                  ))}
-                </div>
+              {/* 地図の枠（overflow と container）の中に置くと、iPhone の Safari では枠を基準に置かれて切れるので、
+                  枠の外（.m-shell の直下）に、ほかの画面と同じ下から出るシートとして出す。
+                  訪問先のピンと地図の種類は 1 行ずつにして、流さずに全部見えるようにする（2026-12-29 上田さん「MAPのピンのところとかいけない」） */}
+              {kindMenuOpen && createPortal(
+                <>
+                  <div className="m-scrim" onClick={() => setKindMenuOpen(false)} />
+                  <div className="m-sheet dm-more" role="dialog" aria-label="地図の設定">
+                    <div className="m-grabber" />
+                    <div className="m-sheet-body">
+                      <div className="dm-tool-menu-h">訪問先のピン</div>
+                      <div className="m-seg" role="group" aria-label="訪問先のピン" style={{ ['--n' as string]: PIN_FILTERS.length, ['--i' as string]: PIN_FILTERS.indexOf(pinFilter) }}>
+                        <span className="m-seg-knob m-glass" aria-hidden />
+                        {PIN_FILTERS.map(k => (
+                          <button
+                            key={k}
+                            type="button"
+                            className={pinFilter === k ? 'is-on' : ''}
+                            aria-pressed={pinFilter === k}
+                            onClick={() => {
+                              setPinFilter(k);
+                              setKindMenuOpen(false);
+                            }}
+                          >
+                            {k !== 'all' && <MiniPin done={k === 'done'} />}{PIN_FILTER_LABEL[k]}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="dm-tool-menu-h">地図の種類</div>
+                      <div className="m-seg" role="group" aria-label="地図の種類" style={{ ['--n' as string]: MAP_KINDS.length, ['--i' as string]: MAP_KINDS.indexOf(settings.kind) }}>
+                        <span className="m-seg-knob m-glass" aria-hidden />
+                        {MAP_KINDS.map(k => (
+                          <button
+                            key={k}
+                            type="button"
+                            className={settings.kind === k ? 'is-on' : ''}
+                            aria-pressed={settings.kind === k}
+                            onClick={() => {
+                              updateSettings({ kind: k });
+                              setKindMenuOpen(false);
+                            }}
+                          >
+                            {mapKindLabel(k, usingGoogle)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="dm-tool-menu-h">表示</div>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={placesOpen}
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          togglePlaces();
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label"><Pin size={16} aria-hidden />拠点から近い FE</span>
+                        {placesOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={settings.weather}
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          setRainAt(null);
+                          updateSettings({ weather: !settings.weather });
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label"><CloudRain size={16} aria-hidden />雨雲・台風</span>
+                        {settings.weather ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={consignOn}
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          toggleConsign();
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label"><Handshake size={16} aria-hidden />委託の予定<b className="dm-num">{consignCount}</b></span>
+                        {consignOn ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          setSearchOpen(true);
+                          if (!settings.listOpen) updateSettings({ listOpen: true });
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label"><Search size={16} aria-hidden />名前・物件で探す</span>
+                        <span aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={!settings.listOpen}
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          updateSettings({ listOpen: !settings.listOpen });
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label"><PanelLeftClose size={16} aria-hidden />地図だけにする</span>
+                        {!settings.listOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                      </button>
+                      <div className="dm-tool-menu-h">出す人</div>
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={filter === 'all'}
+                        className="dm-tool-menu-item"
+                        onClick={() => {
+                          setFilter('all');
+                          setKindMenuOpen(false);
+                        }}
+                      >
+                        <span className="dm-tool-menu-label">すべて<b className="dm-num">{people.length}</b></span>
+                        {filter === 'all' ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                      </button>
+                      {STATUS_ORDER.filter(st => counts[st] > 0 || filter === st).map(st => (
+                        <button
+                          key={st}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={filter === st}
+                          className="dm-tool-menu-item"
+                          onClick={() => {
+                            setFilter(filter === st ? 'all' : st);
+                            setKindMenuOpen(false);
+                          }}
+                        >
+                          <span className="dm-tool-menu-label"><StatusDot status={st} size={10} />{STATUS[st].label}<b className="dm-num">{counts[st]}</b></span>
+                          {filter === st ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>,
+                document.querySelector('.m-shell') ?? document.body,
               )}
             </span>
           ) : (
