@@ -2175,7 +2175,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const renderMapView = () => (
     <DynamicsMapView
       compact={isMobile}
-      schedules={branchSchedules}
+      schedules={branchSchedulesWithLrt}
       staff={branchStaff}
       feEvents={feEvents}
       fePositions={fePositions}

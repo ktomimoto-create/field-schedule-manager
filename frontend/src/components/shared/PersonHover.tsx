@@ -30,6 +30,8 @@ interface Props {
   dateLabel?: string;
   /** オンラインの状態（オンラインの人の一覧で出す。detail は「最後の操作 今日 09:15」） */
   presence?: { state: PresenceState; detail?: string };
+  /** 名前を押したらカードを閉じる（押すと名前を直す欄が出るとき。欄に重ならないように） */
+  closeOnPress?: boolean;
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
@@ -37,7 +39,7 @@ interface Props {
 
 interface Pos { left: number; top: number; place: 'below' | 'above' }
 
-export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, dateLabel, presence, children, className, style }) => {
+export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, dateLabel, presence, closeOnPress, children, className, style }) => {
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const openTimer = useRef<number | null>(null);
@@ -114,6 +116,7 @@ export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, 
       data-person-hover=""
       onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
+      onMouseDown={closeOnPress ? closeNow : undefined}
     >
       {children}
       {open && createPortal(
