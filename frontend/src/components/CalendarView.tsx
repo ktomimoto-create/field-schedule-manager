@@ -9,6 +9,7 @@ import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { isCancelledSchedule, isPendingTransfer } from '../utils/result';
 import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
 import { cancelFieldsOf, hasCancelReason, readAssigneeInput } from '../utils/assigneeInput';
+import { isAlsokName, tidyConsignName } from '../utils/consignNames';
 
 /** 対応者のプルダウンの「キャンセル」 */
 const CANCEL_OPTION = '__cancel__';
@@ -566,6 +567,13 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     }
     setEditingCell(null);
   }, [onUnlockSchedule]);
+
+  // セルの編集中にほかの画面へ移ったときも、編集中の印を外す
+  const releaseCellRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    releaseCellRef.current = editingCell && onUnlockSchedule ? onUnlockSchedule : null;
+  }, [editingCell, onUnlockSchedule]);
+  useEffect(() => () => releaseCellRef.current?.(), []);
 
   // 押したセル。見た目は選択の枠（calendarSelectionOverlay）が出すので、キー操作の処理が読むだけ。
   // 状態で持つと、セルを 1 つ押す・矢印キーで動くたびに表を描き直して重くなる（2026-12-23）
@@ -1566,7 +1574,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
 
   // インライン直接編集保存処理
   const handleInlineSave = async (scheduleId: number | string, field: keyof Schedule, value: string) => {
-    setEditingCell(null);
+    // 保存したときも、ほかの人に出している編集中の印を外す（外し忘れると、その人が帰ったあとも残る）
+    stopEditingCell();
     const isTemp = typeof scheduleId === 'string' && scheduleId.startsWith('temp-');
     
     if (isTemp) {
@@ -1598,7 +1607,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
         work_type: 'フリー',
         property_name: finalPropertyName,
         is_transferred: 0,
-        [field]: field === 'target_time' ? normalizeTargetTime(value) : (field === 'time_limit' ? toHalfWidth(value) : value)
+        [field]: field === 'target_time' ? normalizeTargetTime(value) : (field === 'time_limit' ? toHalfWidth(value) : field === 'staff_name' ? tidyConsignName(value) : value)
       };
 
       // 依頼番号セルへの入力は FC 同期データから未入力項目を補完する
@@ -1647,9 +1656,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             }
           } else {
             extraFields.staff_id = null;
-            finalValue = trimmedName;
+            finalValue = tidyConsignName(trimmedName);
             extraFields.course = '';
-            extraFields.division = '未定';
+            extraFields.division = isAlsokName(trimmedName) ? '委託' : '未定';
           }
         } else {
           extraFields.staff_id = null;
@@ -2146,7 +2155,12 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           const sched = daySchedules[calendarSelectionRangeRef.current.startRow];
           if (sched && !isTempSchedule(sched) && !isLrtSchedule(sched)) {
             e.preventDefault();
-            setEditingCell({ id: selectedCellRef.current.id, field: selectedCellRef.current.field });
+            const lock = typeof sched.id === 'number' ? activeLocks[sched.id] : undefined;
+            if (lock) {
+              alert(`現在、${lock.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+              return;
+            }
+            startEditingCell(selectedCellRef.current.id, selectedCellRef.current.field);
           }
         }
         return;
@@ -2440,9 +2454,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
                     }
                   } else {
                     rowData.nextStaffId = null;
-                    rowData.nextStaffName = trimmedName;
+                    rowData.nextStaffName = tidyConsignName(trimmedName);
                     rowData.nextCourse = '';
-                    rowData.nextDivision = '未定';
+                    rowData.nextDivision = isAlsokName(trimmedName) ? '委託' : '未定';
                   }
                 } else {
                   rowData.nextStaffId = null;

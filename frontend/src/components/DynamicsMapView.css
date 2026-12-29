@@ -281,6 +281,15 @@
 .dm-site-pin.is-done .dm-site-pin-no {
   color: #4ade80;
 }
+/* 委託のピンは白抜き（段階の色はふち・番号・チェックに出す） */
+.dm-site-pin.is-consign .dm-site-pin-body {
+  background: #fff;
+  border-color: var(--c);
+  box-shadow: 0 0 0 1px #fff, 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.dm-site-pin.is-consign .dm-site-pin-no { color: var(--c); }
+.dm-site-pin.is-consign .dm-site-pin-check,
+.dm-site-pin.is-consign.is-done .dm-site-pin-no { color: #15803d; }
 /* 同じ敷地の訪問をまとめたピン（番号が「1・2」と長いので一回り大きく） */
 .dm-site-pin.is-group .dm-site-pin-body {
   left: -18px;
@@ -630,6 +639,31 @@
   flex: 0 0 3.5em;
   overflow-wrap: anywhere;
 }
+/* 委託の行: 会社名が長いので、状態の丸と乗り物の枠（委託には無い）の分まで名前に使う。
+   バー・残り・目の位置は社員の行とそろえ、位置・遅れ・注意の所（これも無い）に「委託」の札を置く */
+.dm-board .board-column-header:has(.dm-head-extra.is-consign) .board-staff-name { flex-basis: calc(3.5em + 91px); }
+.dm-consign-slot { flex: 0 0 120px; box-sizing: border-box; padding-left: 8px; display: inline-flex; align-items: center; }
+/* スマホは位置・遅れ・目の列が無く「残り」の右に入らないので、札は名前とバーの間（乗り物の枠の所）に出す */
+.dm-view.is-compact .board-column-header:has(.dm-head-extra.is-consign) .board-staff-name { flex-basis: calc(3.5em + 57px); }
+.dm-view.is-compact .dm-consign-slot { order: -1; flex: 0 0 34px; padding-left: 0; }
+.dm-consign-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-muted) 18%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* 1 社で 20 件を超えることがある。枠の最小の幅とすき間をやめて、バーが「残り」に重ならないようにする */
+.dm-head-extra.is-consign .dm-seg { min-width: 0; }
+.dm-head-extra.is-consign .dm-progress:has(.dm-seg:nth-child(8)) { gap: 0; }
 /* 進み具合（今日の予定 1 件 = 1 枠）。設置カレンダーの進みの帯と同じく、済んだ分を左から埋める。
    済んだ枠はバー全体で 1 本のグラデーション（進むほど濃い）。移動中・作業中は地図のピンと同じ色の淡い枠 */
 .dm-progress {

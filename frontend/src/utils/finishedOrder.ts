@@ -109,14 +109,17 @@ type DivisionTiered = Pick<Schedule, 'staff_id' | 'status'> & { result?: string 
 /**
  * 表（行動予定の表）の大きな並び: FTS（担当者のいる予定 → いない予定）→ 未定 → 委託 → キャンセル。
  * - 区分が空で、担当者も名前も無い予定は未定として扱う（表でも「未定」と出す）
+ * - 委託でも名前がまだ無い予定は、委託の先頭（未定のすぐ下）に集める。登録順のままだと「担当なし」の枠があちこちに出る
+ *   （2026-12-29 上田さん「担当なしがなんで違うところにあるの？」）
  * - 2026-12-22 上田さん「並びは、FTS→未定→委託→キャンセルとして」（それまでは未定の行が FTS の担当者のいない予定と混ざっていた）
  */
 export const divisionTier = (s: DivisionTiered): number => {
   if (isCancelledRow(s)) return 4;
   const div = (s.division || '').trim();
-  if (div === '委託') return 3;
   const hasStaff = s.staff_id !== null && s.staff_id !== undefined;
-  if (div === '未定' || (!div && !hasStaff && !(s.staff_name || '').trim())) return 2;
+  const nobody = !hasStaff && !(s.staff_name || '').trim();
+  if (div === '委託') return nobody ? 2.5 : 3;
+  if (div === '未定' || (!div && nobody)) return 2;
   return hasStaff ? 0 : 1;
 };
 

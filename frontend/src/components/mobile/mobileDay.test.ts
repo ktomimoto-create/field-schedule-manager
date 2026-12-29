@@ -83,3 +83,16 @@ describe('monthDayCounts / personMonth', () => {
     expect(m.get('2026-12-22')).toEqual({ off: true, runs: 0, areas: [] })
   })
 })
+
+describe('委託の行（スマホの「今日」）', () => {
+  it('苗字が同じ社員には混ぜない。名前が完全に同じ人だけ結び付ける', () => {
+    const list = [
+      sc({ id: 1, staff_id: 1, staff_name: '藤井 太郎' }),
+      sc({ id: 2, staff_name: '藤井', division: '委託' }),
+      sc({ id: 3, staff_name: '原 次郎', division: '委託' }),
+    ]
+    const people = peopleOfDay(list, staff)
+    expect(people.map(p => p.runs.map(r => r.id))).toEqual(expect.arrayContaining([[1], [2], [3]]))
+    expect(people).toHaveLength(3)
+  })
+})

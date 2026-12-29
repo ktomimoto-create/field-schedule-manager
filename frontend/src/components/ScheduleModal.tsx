@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { isAlsokName, tidyConsignName, usedConsignNames } from '../utils/consignNames';
 import { fieldWorkTypeNames } from '../utils/workTypeOptions';
 import type { Branch, Schedule, Staff, ScheduleStatus, WorkType, UserRole } from '../types';
 import { X, Mail, Lock, ChevronRight, UserSearch } from 'lucide-react';
@@ -73,6 +74,8 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   feEvents = NO_EVENTS,
 }) => {
   // 現場作業用の種別リスト（月間予定表のセルの選択肢と同じもと）
+  // 最近の予定で使った委託先の名前（大阪の「ALSOK大阪」など）。対応者の候補に出す（2026-12-29 上田さん）
+  const consignNames = useMemo(() => usedConsignNames(schedules), [schedules]);
   const fieldWorkTypeList = useMemo(() => fieldWorkTypeNames(workTypes), [workTypes]);
 
   // 状態管理
@@ -529,11 +532,17 @@ ${description || ''}
     }),
     [selectedSchedule?.id, unitNumber, propertyName, workType, targetTime, date, area, prefecture, timeLimit],
   );
-  const pickStaffName = (name: string) => {
+  const isConsignName = (name: string) => isAlsokName(name) || consignNames.includes(tidyConsignName(name));
+  const pickStaffName = (raw: string) => {
+    const member = findStaffByName(staff, raw);
+    const name = member ? raw : tidyConsignName(raw);
+    // 委託先を選んだら区分を「委託」に。委託先から名簿の人に替えたら「FTS」に戻す（コース番号のある人は、番号に合わせて決まる）
+    if (!member && isConsignName(name)) setDivision('委託');
+    else if (member && !findStaffByName(staff, staffName) && isConsignName(staffName)) setDivision('FTS');
     setStaffName(name);
     // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
     // （空のまま保存すると、保存時に自動で番号が振られる）
-    setCourse(findStaffByName(staff, name)?.default_course || '');
+    setCourse(member?.default_course || '');
   };
 
   if (!isOpen) return null;
@@ -880,6 +889,7 @@ ${description || ''}
                 value={staffName}
                 placeholder="名前を打って選ぶ（空＝フリー）"
                 aria-label="対応者"
+                consignNames={consignNames}
                 disabled={isInputDisabled}
                 onChange={(val) => pickStaffName(String(val))}
               />
