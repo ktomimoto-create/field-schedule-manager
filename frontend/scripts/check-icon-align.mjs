@@ -41,11 +41,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const press = label => `[...document.querySelectorAll('button')].find(b => (b.title || b.getAttribute('aria-label') || b.innerText || '').trim().startsWith(${JSON.stringify(label)}))?.click()`;
 const PC = { width: 2560, height: 1300, mobile: false };
 const SP = { width: 390, height: 844, mobile: true };
-// mark: その画面が開いたと分かる部品（出るまで押し直す）。tap: 指で押す部品（click では動かないタブ用）
+// store: 開く前に覚えさせておく表示の設定。mark: その画面が開いたと分かる部品（出るまで押し直す）。tap: 指で押す部品（click では動かないタブ用）
 const VIEWS = [
   { name: '行動予定・表', size: PC, run: [press('行動予定'), press('表: ')], mark: 'td.person-block-cell, .grid-view table, table' },
+  { name: '行動予定・人ごと', size: PC, store: { field_app_grid_person_block: '1' }, run: [press('行動予定'), press('表: ')], mark: 'td.person-block-cell' },
   { name: '行動予定・カード', size: PC, run: [press('行動予定'), press('カード: ')], mark: '.lane-property-row' },
   { name: '月間予定', size: PC, run: [press('月間予定')], mark: '.month-head-nav' },
+  { name: '月間予定・人ごと', size: PC, store: { field_app_month_person_block: '1' }, run: [press('月間予定')], mark: 'td.person-block-cell' },
   { name: '動態マップ', size: PC, run: [press('動態マップ')], mark: '.dm-board .dm-delay' },
   { name: 'アルコールチェック', size: PC, run: [press('アルコールチェック')], mark: '[class*="alc-"]' },
   { name: 'スマホ・開いた画面', size: SP, run: [], mark: '.m-tabbar' },
@@ -56,14 +58,18 @@ const SAMPLE = `document.querySelectorAll('.dm-delay:empty').forEach(e => { e.te
 
 // ページの中で動かす: アイコンと隣の文字の組を集める
 const collect = () => {
+  // 人の顔（写真・頭文字の丸）と、名前の横に並ぶ区分の札。枠の中心で隣の字と比べる
+  const FACE = '.sc-avatar, .name-badge-face';
+  const BOX = `${FACE}, .division-chip`;
+  // 中の字が札の真ん中にあるかも見る札
+  const CHIPS = '.grid-chip, .grid-place-chip, .lane-wt, .lane-badge, .sc-badge, .added-badge, .leave-group-label';
   const seen = el => {
     const cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.2;
   };
   const iconOf = n => {
     if (n.nodeType !== 1 || !seen(n)) return null;
-    // 人の顔（写真・頭文字の丸）も、丸の枠の中心で隣の字と比べる
-    if (n.matches('.sc-avatar')) return n;
+    if (n.matches(BOX)) return n;
     if (n.tagName.toLowerCase() === 'svg') return n;
     if ((n.textContent || '').trim()) return null;
     const s = n.querySelectorAll('svg');
@@ -75,6 +81,7 @@ const collect = () => {
     const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
     let t = n.nodeType === 3 ? n : w.nextNode();
     for (; t; t = n.nodeType === 3 ? null : w.nextNode()) {
+      if (t.parentElement.closest(FACE) && t.parentElement.closest(FACE) !== n) continue; // 頭文字の丸の中の字は、隣の字ではない
       const m = GOOD.exec(t.data);
       if (!m || !seen(t.parentElement)) continue;
       const all = document.createRange();
@@ -97,28 +104,37 @@ const collect = () => {
     return vb?.height && g.height ? s.top + ((g.y + g.height / 2 - vb.y) / vb.height) * s.height : null;
   };
   const out = [];
+  const add = (key, icon, text, kind) => {
+    const s = icon.getBoundingClientRect();
+    if (s.width < 6 || s.top < 0 || s.bottom > innerHeight || s.left < 0 || s.right > innerWidth || text.b.left < 0 || text.b.right > innerWidth) return;
+    const cy = s.top + s.height / 2;
+    if (cy < text.b.top || cy > text.b.bottom) return; // 横に並んでいない
+    const top = document.elementFromPoint(text.b.left + text.b.width / 2, text.b.top + text.b.height / 2);
+    if (!top || !(top.contains(text.el) || text.el.contains(top))) return; // 上に別のものが重なっている
+    out.push({ key, text: text.text, size: text.size, icon: cy, ix: s.left, iy: s.top, iw: s.width, ih: s.height, box: kind === 'box', glyph: kind === 'box' ? null : glyphCenter(icon, s), x: text.b.left, y: text.b.top, w: text.b.width, h: text.b.height });
+  };
   const name = el => `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''}`;
   for (const p of document.querySelectorAll('body *')) {
-    if (p.closest('svg') || p.closest('.gm-style') || !p.querySelector('svg, .sc-avatar')) continue;
-    const kids = [...p.childNodes].filter(n => (n.nodeType === 3 ? n.data.trim() : n.nodeType === 1 && seen(n) && n.getBoundingClientRect().width > 0 && (n.textContent.trim() || n.matches('svg, .sc-avatar') || n.querySelector('svg, .sc-avatar'))));
+    if (p.closest('svg') || p.closest('.gm-style') || !p.querySelector(`svg, ${BOX}`)) continue;
+    const kids = [...p.childNodes].filter(n => (n.nodeType === 3 ? n.data.trim() : n.nodeType === 1 && seen(n) && n.getBoundingClientRect().width > 0 && (n.textContent.trim() || n.matches(`svg, ${BOX}`) || n.querySelector(`svg, ${BOX}`))));
     for (let i = 0; i + 1 < kids.length; i++) {
       const [a, b] = [kids[i], kids[i + 1]];
       // 見出し＋「顔と名前」の並び（公休の「外勤」など）は、見出しと最初の顔で比べる
-      const face = b.nodeType === 1 && a.nodeType === 1 && !a.querySelector('.sc-avatar') && b.firstElementChild?.matches('.sc-avatar') ? b.firstElementChild : null;
+      const face = b.nodeType === 1 && a.nodeType === 1 && !a.querySelector(FACE) && b.firstElementChild?.matches(FACE) ? b.firstElementChild : null;
       const icon = iconOf(a) || iconOf(b) || face;
       const other = iconOf(a) ? b : a;
       // 中に別のアイコンがある部品はその中で測る。顔の丸は右下の印が字に重なるので測らない
       if (icon && other.nodeType === 1 && (other.querySelector('svg'))) continue;
       const text = icon && textOf(other);
       if (!icon || !text || text.el.closest('.user-avatar-fallback, .m-avatar')) continue;
-      const s = icon.getBoundingClientRect();
-      if (s.width < 6 || s.width > 28 || s.top < 0 || s.bottom > innerHeight || s.left < 0 || s.right > innerWidth || text.b.left < 0 || text.b.right > innerWidth) continue;
-      const cy = s.top + s.height / 2;
-      if (cy < text.b.top || cy > text.b.bottom) continue; // 横に並んでいない
-      const top = document.elementFromPoint(text.b.left + text.b.width / 2, text.b.top + text.b.height / 2);
-      if (!top || !(top.contains(text.el) || text.el.contains(top))) continue; // 上に別のものが重なっている
-      out.push({ key: `${name(p)} > ${name(text.el)}`, text: text.text, size: text.size, icon: cy, ix: s.left, iy: s.top, iw: s.width, ih: s.height, glyph: glyphCenter(icon, s), x: text.b.left, y: text.b.top, w: text.b.width, h: text.b.height });
+      const box = icon.matches(BOX);
+      if (!box && icon.getBoundingClientRect().width > 28) continue;
+      add(`${name(p)} > ${name(text.el)}`, icon, text, box ? 'box' : 'icon');
     }
+  }
+  for (const c of document.querySelectorAll(CHIPS)) {
+    const text = seen(c) && textOf(c);
+    if (text) add(`札の中 ${name(c)}`, c, text, 'box');
   }
   return out;
 };
@@ -156,7 +172,9 @@ const measure = async (png, items, scale) => {
     // アイコンも画素に合わせて描かれるので、描かれた位置で見る。絵が読めない（薄い・下地と混ざる）ときは計算の位置を使う
     const i = it.glyph == null ? null : ink(it.ix, it.iy - 1, it.iw, it.ih + 1);
     const moved = i ? i.mid - it.glyph : 0;
-    return { ...it, diff: t.mid - (it.icon + (Math.abs(moved) <= 1 ? moved : 0)) };
+    // 札・顔の枠は、上下の端がそれぞれ画素に丸めて描かれる。計算の位置ではなく、描かれた枠の中心と比べる
+    const center = it.box ? (Math.round(it.iy * scale) + Math.round((it.iy + it.ih) * scale)) / 2 / scale : it.icon;
+    return { ...it, diff: t.mid - (center + (Math.abs(moved) <= 1 ? moved : 0)) };
   }).filter(Boolean);
 };
 
@@ -217,12 +235,14 @@ const measureView = async (v, dir) => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: v.size.mobile });
   const scales = scalesOf(v);
   await sizeOf(scales[0]);
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('field_app_sandbox_mode', 'true');${SAMPLE_DATA}` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries(${JSON.stringify({ field_app_sandbox_mode: 'true', ...v.store })})) localStorage.setItem(k, v);${SAMPLE_DATA}` });
   // 地図は測らない。読み込むと描画が続いて画面を撮れないことがあり、地図の利用回数も増える
   await send('Network.enable');
   await send('Network.setBlockedURLs', { urls: ['*maps.googleapis.com*', '*maps.gstatic.com*'] });
   await send('Page.navigate', { url: URL_ });
   if (!(await until(`document.querySelector('.m-tabbar, .header-actions') || ${loginButton}`, 40000))) throw new Error('画面が開きません（npm run dev は動いていますか）');
+  // 車両の番号も出して測る。デモログインにはログインの札（トークン）が無く、車の使い方を読みに行かないので、仮の札を持たせる（返事は align-sample.js の仮の車両）
+  await ev(`import('/src/supabaseClient.ts').then(m => { m.supabase.auth.getSession = async () => ({ data: { session: { access_token: 'sample' } }, error: null }); }, () => {})`);
   if (!(await until(`document.querySelector('.m-tabbar, .header-actions') || (${loginButton}?.click(), false)`, 30000))) throw new Error('ログインできません');
   log('ログイン');
   await settle();
@@ -248,6 +268,8 @@ const measureView = async (v, dir) => {
   for (const scale of scales) {
     await sizeOf(scale);
     await sleep(300);
+    // 倍率で変わる CSS（@media の resolution）は、次に画面を描くまで位置に効かない。1 枚撮り捨てて、前の倍率の位置で比べないようにする
+    await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, 8000);
     const got = [];
     for (const shift of SHIFTS) {
       await ev(`(document.querySelector('.m-page') || document.getElementById('root')).style.marginTop = '${shift}px'`);
@@ -286,4 +308,5 @@ const bad = results.reduce((n, r) => n + r.ngCount, 0);
 const failed = results.filter(r => r.failed).length;
 if (failed) console.log(`\n${failed} 画面は測れていません（--only で 1 画面ずつやり直してください）`);
 if (bad || !failed) console.log(bad ? `\nアイコンと字がずれている部品が ${bad} 種類あります（平均 ${AVG}px 以上、または最大 ${MAX}px 以上）` : '\nアイコンと字のずれはありません');
-process.exitCode = bad || failed ? 1 : 0;
+// 閉じた Chrome とのつながりが残ると終わらず、制限時間まで待ってしまうので、ここで終える
+process.exit(bad || failed ? 1 : 0);

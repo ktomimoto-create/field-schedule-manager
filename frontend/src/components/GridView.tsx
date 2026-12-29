@@ -115,7 +115,7 @@ const timeRestOf = new WeakMap<object, string>();
 // 横幅 1,280px ほどの画面（表の枠 1,224px）でも横スクロールが出ない（2026-12-22）
 type GridColKey = 'person' | 'division' | 'refno' | 'type' | 'box' | 'unit' | 'property' | 'kind' | 'work' | 'time' | 'staff' | 'area' | 'move' | 'co' | 'result' | 'memo';
 const GRID_COLS: Record<GridColKey, FitColumn> = {
-  person: { base: 148, min: 146 }, // 長い会社名（半角 10px）と＋が 1 段に並ぶ幅
+  person: { base: 188, min: 156 }, // base は広い画面で「姓名・FTS・車両・＋」が 1 段に並ぶ幅、min は長い会社名（半角 10px）と＋が 1 段に並ぶ幅
   division: { base: 42, min: 40 },
   refno: { base: 100, min: 84 },
   type: { base: 80, min: 78 }, // 「WMKOP」など 5 文字が札に入る幅
@@ -1213,6 +1213,8 @@ export const GridView: React.FC<GridViewProps> = ({
         if (chip) placeItems.set(pk, { key: pk, node: chip, prefLabel: tone.prefLabel, areaLabel: tone.areaLabel, dist });
       }
     }
+    // 移動は区分の札の横に出す。委託の枠は 2 段に詰めているので、今までどおり下に出す
+    const transportNodes = [...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>);
     // 担当なしの枠に、FTS で 10 分以上決まっていない予定の件数といちばん長い時間を出す
     const overdue = b.kind === 'none'
       ? viewSchedules.slice(b.start, b.start + b.size).map(s => unassignedMinutes(s, nowMs, today)).filter((m): m is number => m !== null)
@@ -1227,6 +1229,7 @@ export const GridView: React.FC<GridViewProps> = ({
             name={name}
             kind={b.kind}
             divisions={isCompact ? [] : divisions}
+            transports={isCompact ? [] : transportNodes}
             // 名前は姓名で出す（2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」→「全員姓名で出す」）。頭文字の丸は名字の 1 文字目
             full
             onAdd={canAdd ? () => addForStaff(name) : undefined}
@@ -1242,9 +1245,9 @@ export const GridView: React.FC<GridViewProps> = ({
             </div>
           )}
           {b.kind === 'cancel' && <span className="person-block-sub"><span className="person-block-num">{b.size}</span>件</span>}
-          {transports.size > 0 && (
+          {isCompact && transportNodes.length > 0 && (
             <div className="person-block-transport" aria-label="移動">
-              {[...transports.entries()].map(([k, node]) => <React.Fragment key={k}>{node}</React.Fragment>)}
+              {transportNodes}
             </div>
           )}
           {placeItems.size > 0 && !(isCompact && b.size === 1) && (

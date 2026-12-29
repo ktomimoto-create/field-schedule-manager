@@ -23,7 +23,8 @@
   box-sizing: border-box;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--border-glass, rgba(148, 163, 184, 0.4));
+  border: 1px solid transparent;
+  background: rgba(148, 163, 184, 0.14);
   font-size: 12px;
   font-weight: 700;
   line-height: 1;

@@ -126,12 +126,14 @@ export const PersonBlockHead: React.FC<{
   name: string;
   kind: 'staff' | 'name' | 'none' | 'cancel';
   divisions: string[];
+  /** 区分の札の右に並べる移動（車両の番号・電車など。枠なし） */
+  transports?: React.ReactNode[];
   /** 姓名で出す（NameBadge の full と同じ。2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」） */
   full?: boolean;
   /** 渡したときだけ、名前の右に「この人の予定を追加」の＋を出す */
   onAdd?: () => void;
   wrapName?: (node: React.ReactNode, member: Staff | undefined, name: string) => React.ReactNode;
-}> = ({ member, name, kind, divisions, full, onAdd, wrapName }) => {
+}> = ({ member, name, kind, divisions, transports = [], full, onAdd, wrapName }) => {
   const short = name ? getShortName(name) : '';
   const shown = name ? (full ? getFullName(name) : short) : '';
   const label = kind === 'cancel' ? 'キャンセル' : kind === 'none' ? '担当なし' : shown;
@@ -166,7 +168,12 @@ export const PersonBlockHead: React.FC<{
       ) : (
         <span className="person-block-name is-muted"><span className="person-block-name-text">{label}</span></span>
       )}
-      {divisions.map(d => <DivisionChip key={d} division={d} />)}
+      {divisions.length + transports.length > 0 && (
+        <span className="person-block-meta">
+          {divisions.map(d => <DivisionChip key={d} division={d} />)}
+          {transports}
+        </span>
+      )}
       {onAdd && (
         <button
           type="button"
