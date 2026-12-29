@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { consignIdOf, consignNameOf, mapStaffOf } from './dmPeople'
+import { consignIdOf, consignNameOf, isConsignVisit, mapStaffOf } from './dmPeople'
 
 const staff = [{ id: 1, name: '上田晃平' }, { id: 2, name: '富本' }] as never[]
 
@@ -26,6 +26,13 @@ describe('名簿にいない委託（「委託」を押したときだけ出す�
   it('名簿にいる人・委託でない予定は対象外', () => {
     expect(consignNameOf(s({ staff_id: 2 }), staff)).toBeNull()
     expect(consignNameOf(s({ division: 'FTS' }), staff)).toBeNull()
+  })
+  it('切り替えの対象は、名簿の委託の人の予定と、名簿にいない委託の予定（社員の予定は区分が委託でも対象外）', () => {
+    const roster = [{ id: 1, name: '見本 一郎', default_course: '1', employee_code: '000001' }, { id: 90, name: 'FE見本田', default_course: '90', employee_code: '' }] as never[]
+    expect(isConsignVisit(s({ staff_id: 90, division: 'FTS' }), roster)).toBe(true)
+    expect(isConsignVisit(s({}), roster)).toBe(true)
+    expect(isConsignVisit(s({ staff_id: 1 }), roster)).toBe(false)
+    expect(isConsignVisit(s({ division: 'FTS' }), roster)).toBe(false)
   })
   it('番号は負で、同じ名前なら同じ', () => {
     const a = consignIdOf('見本警備')

@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29p',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          'FE武田さん・FR岡崎さんなど、名簿にいる委託の人も、「委託」を押したときだけ出るようになりました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29o',
     date: '2026-12-29',
     sections: [
