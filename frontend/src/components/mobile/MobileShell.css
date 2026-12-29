@@ -1585,27 +1585,14 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   background: transparent;
   box-shadow: none;
 }
-.m-shell .dm-tool-menu.is-more {
-  min-width: 230px;
-  max-height: min(60vh, 460px);
-  overflow-y: auto;
-  padding: 8px;
-  border-radius: 22px;
-  border: 0.5px solid rgba(255, 255, 255, 0.22);
-  background: linear-gradient(180deg, rgba(60, 60, 68, 0.78), rgba(36, 36, 42, 0.9));
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px rgba(0, 0, 0, 0.5);
-  color: #fff;
-  z-index: 60;
-}
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-h {
+.m-shell .dm-more .dm-tool-menu-h {
   padding: 8px 10px 2px;
   color: rgba(235, 235, 245, 0.5);
   font-size: 11px;
   font-weight: 700;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item {
+.m-shell .dm-more .dm-tool-menu-item {
+  width: 100%;
   min-height: 40px;
   padding: 0 10px;
   border-radius: 12px;
@@ -1613,11 +1600,11 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   color: #fff;
   font-size: 14px;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item[aria-checked="true"] {
+.m-shell .dm-more .dm-tool-menu-item[aria-checked="true"] {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item svg.lucide-check {
+.m-shell .dm-more .dm-tool-menu-item svg.lucide-check {
   color: rgb(140, 155, 255);
 }
 .m-shell .dm-tool-menu-label {
@@ -1640,20 +1627,22 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   justify-self: center;
   max-width: 100%;
 }
-/* 「…」のメニューは地図の枠で切れるので、画面の下から出るシートにする（下のタブの上） */
-.m-shell .dm-tool-menu.is-more {
-  position: fixed;
-  top: auto;
-  left: 12px;
-  right: 12px;
-  bottom: calc(var(--lgt-height) + var(--lgt-inset) + 10px);
-  min-width: 0;
-  max-height: min(62vh, 520px);
-  border-radius: 28px;
-  animation: m-sheet-in 0.35s cubic-bezier(0.2, 0.95, 0.25, 1.05);
+/* 地図の「…」は、ほかの画面と同じ下から出るシート（.m-sheet）。タブと同じく、開いている間は下から出るお知らせも隠す
+   （お知らせがピンの項目に重なって押せなかった） */
+body.is-m-shell:has(.dm-more) .nt-toast {
+  opacity: 0;
+  pointer-events: none;
 }
-.m-shell .dm-tool-menu.is-more {
-  z-index: 1200; /* 地図の出典（Leaflet）より上 */
+.m-shell .dm-more .m-seg {
+  margin: 4px 0 6px;
+}
+.m-shell .dm-more .m-seg button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 1.4;
 }
 /* 探す欄の横の目（全員を地図に出す・隠す）はスマホでは出さない */
 .m-shell .dm-view.is-compact .dm-eye-all {

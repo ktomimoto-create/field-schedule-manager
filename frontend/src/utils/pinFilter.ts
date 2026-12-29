@@ -5,6 +5,9 @@ import { isResultClosed } from './result';
 
 export type PinFilter = 'all' | 'open' | 'done';
 
+/** 選ぶ順 */
+export const PIN_FILTERS: readonly PinFilter[] = ['all', 'open', 'done'];
+
 export const PIN_FILTER_LABEL: Record<PinFilter, string> = { all: 'すべて', open: '未完了', done: '完了' };
 
 /**
