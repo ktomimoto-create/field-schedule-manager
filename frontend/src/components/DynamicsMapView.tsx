@@ -177,10 +177,14 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [pinFilter, setPinFilter] = useState<PinFilter>('all');
   /** 名簿にいない委託の予定も出すか。開くたびに「出さない」から始める（2026-12-29 上田さん「デフォルトではなく」） */
   const [consignOn, setConsignOn] = useState(false);
+  /** 委託の場所が分かったら、委託も入る広さに合わせるか */
+  const consignFitRef = useRef(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
   const [sitePos, setSitePos] = useState<Record<string, LatLng | null>>({});
+  /** 場所を調べ終わった訪問先の組（unitsKey） */
+  const [geoDoneKey, setGeoDoneKey] = useState('');
   const [geoProgress, setGeoProgress] = useState<{ done: number; total: number } | null>(null);
   // 位置の古さ・注意の判定に使う「いま」（30 秒ごとに進める）
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -495,6 +499,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         setSitePos(prev => ({ ...prev, [u]: ll }));
         setGeoProgress({ done, total: targets.length });
       }
+      if (!cancelled) setGeoDoneKey(unitsKey);
     })();
     return () => {
       cancelled = true;
@@ -898,6 +903,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (pts.length) mapRef.current?.fit(pts, 14);
   };
 
+  const fitOwn = () => {
+    const own = shown.filter(p => !p.consign);
+    fitAll(own.length ? own : shown);
+  };
+
   // 追従: 追う人の位置が変わったときだけ合わせ直す（20 秒ごとの取り直しで位置が同じなら動かさない）
   const followTargets = useMemo(() => {
     if (!follow || today !== realToday) return [];
@@ -938,16 +948,29 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     setSelectedKey(null);
     setInsertAfter(null);
     // 委託は全国に散らばるので、選択を外したときは社員の広さに戻す（全国は「全員を表示」で見る）
-    const own = shown.filter(p => !p.consign);
-    fitAll(own.length ? own : shown);
+    fitOwn();
   };
   const toggleConsign = () => {
     // 隠すときに委託を選んでいたら、選択も外す（あとで出したときに、選んだままにしない）
     if (consignOn && selected?.consign) setSelectedKey(null);
+    // 社員を選んで見ている間は、地図を動かさない（その人の近くの委託を見られるように）
+    const watching = !!selected && !selected.consign;
+    if (consignOn && !watching) fitOwn();
+    consignFitRef.current = !consignOn && !watching;
     setConsignOn(o => !o);
   };
+  // 「委託」を押したら、委託の場所が分かってから、委託も入る広さに 1 回だけ合わせる。
+  // 今の広さのままだと、委託が画面の外（九州など）で、押しても何も出ないように見える
+  useEffect(() => {
+    if (!consignFitRef.current || !consignOn || geoDoneKey !== unitsKey) return;
+    consignFitRef.current = false;
+    fitAll();
+    // 場所を調べ終わったときだけ動かす
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consignOn, geoDoneKey, unitsKey]);
   const focus = (p: Person) => {
     setSelectedKey(p.key);
+    consignFitRef.current = false;
     const pts = [
       ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng }] : []),
       ...p.visits.map(v => sitePos[(v.unit_number || '').trim()]).filter((v): v is LatLng => !!v),
