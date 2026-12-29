@@ -1,5 +1,5 @@
 import { supabase } from '../supabaseClient';
-import type { Schedule } from '../types';
+import { isLrtSchedule, type Schedule } from '../types';
 import { activeVisitsOf, nextVisitOf } from './activeVisits';
 import type { FeEventsApi } from './feEventsReader';
 import { isInOffice } from './timeline/workTone';
@@ -238,7 +238,10 @@ export interface DayState {
   lastEvent: FeEvent | null;
 }
 
-/** 1 人分の今日の予定と記録から、各訪問の段階と「次に押すボタン」を決める */
+/** 出発・到着・完了を記録できる訪問か。LRT の予定は予定表の DB に無いので記録できない */
+export const canRecordVisit = (s: Schedule): boolean => !isLrtSchedule(s);
+
+/** 1 人分の今日の予定と記録から、各訪問の段階と「次に押すボタン」を決める。ボタンは、記録できない訪問（LRT）を飛ばす */
 export const buildDayState = (visitsInOrder: Schedule[], events: FeEvent[]): DayState => {
   const sorted = [...events].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
   const shiftStart = sorted.find(e => e.kind === 'shift_start') || null;
@@ -259,7 +262,7 @@ export const buildDayState = (visitsInOrder: Schedule[], events: FeEvent[]): Day
     next = { kind: 'shift_start', visit: null };
   } else if (!shiftEnd) {
     // 結果がキャンセル・NG の訪問は、もう行かないので飛ばす（向かっている途中でキャンセルになったときも）
-    const target = nextVisitOf(activeVisitsOf(visits));
+    const target = nextVisitOf(activeVisitsOf(visits.filter(v => canRecordVisit(v.schedule))));
     if (target) {
       // 社内の予定は出発を飛ばし、いきなり開始（到着の記録）にする
       const first: FeEventKind = target.inOffice ? 'arrive' : 'depart';
