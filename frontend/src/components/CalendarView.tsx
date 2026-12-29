@@ -7,7 +7,7 @@ import type { Schedule, Staff, WorkType, UserRole, Branch } from '../types';
 import { getShortName, findStaffByName, toHalfWidth, normalizeTargetTime, splitCoWorkers, compareSchedules, cleanMetadata, isLrtSchedule, resolveScheduleBranch } from '../types';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { isCancelledSchedule, isPendingTransfer } from '../utils/result';
-import { orderFinishedFirstByStaff } from '../utils/finishedOrder';
+import { orderFinishedFirstByStaff, placeKeyOf } from '../utils/finishedOrder';
 import { cancelFieldsOf, hasCancelReason, readAssigneeInput } from '../utils/assigneeInput';
 import { isAlsokName, tidyConsignName } from '../utils/consignNames';
 
@@ -923,7 +923,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
       blended.sort(compareSchedules);
       // 担当者ごとに、終わった予定（完了・NG）を上へ・終わった時刻の早い順に（行動予定表の表と同じ。
       // 2026-12-22 上田さん「月間でもその人の予定では、上から終わった順にしてほしい」）
-      const ordered = orderFinishedFirstByStaff(blended);
+      // まだの予定は、同じエリアを隣り合わせにする（2026-12-29）
+      const ordered = orderFinishedFirstByStaff(blended, s => placeKeyOf(placeOf(s)));
 
       // 区分の絞り込み（フリーの行を作ったあとで絞る。フリーかどうかは全部の予定で決める）
       map[targetDate] = filterDivision === 'all'
@@ -932,7 +933,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     });
 
     return map;
-  }, [schedulesByDate, staff, workTypes, calendarDates, showAllStaffRows, holidayDuty, filterDivision]);
+  }, [schedulesByDate, staff, workTypes, calendarDates, showAllStaffRows, holidayDuty, filterDivision, placeOf]);
 
   // 薄いラッパー関数へ変更してキャッシュを参照
   const getSortedDaySchedules = (targetDate: string): Schedule[] => {
