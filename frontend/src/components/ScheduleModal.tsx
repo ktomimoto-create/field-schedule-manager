@@ -547,6 +547,7 @@ ${description || ''}
 
   if (!isOpen) return null;
 
+  const workTypeMissing = status !== 'cancelled' && !workType.trim();
   const cancelReasonMissing = status === 'cancelled' && selectedSchedule?.status !== 'cancelled' && !notes.trim();
 
   const detailsSummary = detailsSummaryText({ box, type, area, prefecture, division, transport });
@@ -585,6 +586,12 @@ ${description || ''}
     }
     if (!propertyName.trim() || !date) {
       alert('物件名と対応日は必須です。');
+      return;
+    }
+    // 種別も必須（2026-12-29 上田さん「種別が空で登録されていた」）。キャンセルの予定は、シートから種別なしで入った行もあるので問わない
+    if (workTypeMissing) {
+      alert('種別を選んでください。');
+      document.getElementById('work_type')?.focus();
       return;
     }
     if (!isDurationComplete(timeLimit)) {
@@ -896,7 +903,7 @@ ${description || ''}
             </div>
             <div className="form-group sm-field">
               <div className="sm-label-row is-tall">
-                <label htmlFor="work_type">種別</label>
+                <label htmlFor="work_type">種別 *</label>
               </div>
               <Select
                 id="work_type"
