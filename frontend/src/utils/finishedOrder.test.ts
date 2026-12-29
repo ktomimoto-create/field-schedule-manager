@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gatherByStaff, orderByDivisionTier, orderFinishedFirst, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from './finishedOrder'
+import { gatherByStaff, orderByDivisionTier, orderFinishedFirst, orderFinishedFirstByStaff, orderStaffByEmployeeCode, placeKeyOf } from './finishedOrder'
 import type { ScheduleStatus } from '../types'
 
 const s = (id: string, result: string | null, completed_at: string | null = null) => ({ id, result, completed_at })
@@ -139,5 +139,29 @@ describe('orderStaffByEmployeeCode', () => {
     expect(orderByDivisionTier([
       r('取消', 2, 'FTS', 'cancelled'), r('委託', null, '委託'), r('未定', null, '未定'), r('平本', 1), r('築地', 2),
     ]).map(x => x.id)).toEqual(['平本', '築地', '未定', '委託', '取消'])
+  })
+})
+
+describe('orderFinishedFirstByStaff（同じエリアを隣り合わせに）', () => {
+  const r = (id: string, name: string, area: string, result: string | null = null, completed_at: string | null = null) =>
+    ({ id, staff_id: null, staff_name: name, area, result, completed_at, status: 'confirmed' as ScheduleStatus })
+  const ids = (list: ReturnType<typeof r>[]) => orderFinishedFirstByStaff(list, x => x.area).map(x => x.id)
+
+  it('最後に終わった予定と同じエリアが先頭、そのほかは先に出てくる順', () => {
+    expect(ids([
+      r('1', 'ALSOK阪神', '西宮市', '完了', '12:26'), r('2', 'ALSOK阪神', '東灘区'), r('3', 'ALSOK阪神', '伊丹市'), r('4', 'ALSOK阪神', '尼崎市'),
+      r('5', 'ALSOK阪神', '芦屋市'), r('6', 'ALSOK阪神', '西宮市'), r('7', 'ALSOK阪神', '尼崎市'),
+    ])).toEqual(['1', '6', '2', '3', '4', '7', '5'])
+  })
+  it('終わった予定は、エリアが違っても終わった順のまま上に置く', () => {
+    expect(ids([r('1', 'A', '北区'), r('2', 'A', '西区', '完了', '11:00'), r('3', 'A', '北区', 'NG', '10:00'), r('4', 'A', '西区')])).toEqual(['3', '2', '4', '1'])
+  })
+  it('エリアが分からない予定は最後。隣の対応者の予定とは混ぜない', () => {
+    expect(ids([r('1', 'A', ''), r('2', 'A', '北区'), r('3', 'B', '北区'), r('4', 'B', '西区'), r('5', 'B', '北区')])).toEqual(['2', '1', '3', '5', '4'])
+  })
+  it('別の県の同じ名前の区は、別のエリア', () => {
+    expect(placeKeyOf({ prefLabel: '大阪府', areaLabel: '北区' })).not.toBe(placeKeyOf({ prefLabel: '23区', areaLabel: '北区' }))
+    expect(placeKeyOf({ prefLabel: '大阪府', areaLabel: '' })).toBe('')
+    expect(placeKeyOf(null)).toBe('')
   })
 })

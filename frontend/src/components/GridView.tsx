@@ -57,7 +57,7 @@ import { SendBackNote } from './shared/SendBackNote';
 import { sendBackOptions } from './shared/sendBackConfirm';
 import { canSendBack, sendBackState, sendBackTime, splitSendBacks } from '../utils/sendBack';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
+import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode, placeKeyOf } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 import { tidyConsignName } from '../utils/consignNames';
@@ -784,11 +784,12 @@ export const GridView: React.FC<GridViewProps> = ({
     });
     // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
     // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
+    // まだの予定は、画面のエリアの札が同じものを隣り合わせにする（2026-12-29 上田さん「西宮市とかが離れてるのが嫌」）
     // 担当者どうしの順は、既定は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）。
     // 切替ボタンでコース順（compareSchedules の順）にもできる。
     // 大きな並びはどちらも FTS → 未定 → 委託 → キャンセル（2026-12-22 上田さん。utils/finishedOrder.ts の divisionTier）
     return sortColumn === 'default'
-      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : orderByDivisionTier(sortedRaw)))
+      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : orderByDivisionTier(sortedRaw)), s => placeKeyOf(placeOf(s)))
       : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);
