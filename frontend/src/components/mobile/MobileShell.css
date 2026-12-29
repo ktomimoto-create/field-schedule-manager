@@ -1876,3 +1876,66 @@ body.is-m-shell {
   gap: 0;
   padding: 0 2px;
 }
+
+/* 通知の案内（「今日」）。差し戻しの下に出す、色の無いガラス */
+.m-push {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 28px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+.m-push-head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.4;
+}
+.m-push-title { font-weight: 700; }
+.m-push-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -12px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+.m-push-btn {
+  min-height: 48px;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+.m-push-btn:active:not(:disabled) { filter: brightness(1.15); }
+.m-push-btn:disabled { opacity: 0.5; cursor: default; }
+.m-push-steps {
+  margin: 0;
+  padding-left: 1.5em;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  text-align: left;
+}
+.m-push-error {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* 知らせるだけのポップは、ボタン 1 つを横いっぱいに */
+body.is-m-shell .cd-actions.is-notice { grid-template-columns: minmax(0, 1fr); }

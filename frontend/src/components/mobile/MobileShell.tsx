@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Ban,
   Bell,
+  BellOff,
   CalendarDays,
   HardHat,
   FlaskConical,
@@ -38,6 +39,8 @@ import { useConfirm } from '../shared/useConfirm'
 import DatePicker from '../shared/DatePicker'
 import { resultConfirmOptions } from '../shared/resultConfirm'
 import { SendBackNote } from '../shared/SendBackNote'
+import { PushHomeSteps } from './PushCard'
+import type { PushControl } from '../../hooks/usePush'
 import { sendBackOptions } from '../shared/sendBackConfirm'
 import { needsAdminCheck } from '../../utils/adminCheck'
 import { canSendBack, sendBackState } from '../../utils/sendBack'
@@ -99,6 +102,8 @@ interface Props {
   closedFor: (s: Schedule) => boolean
   onRefresh: () => void
   onLogout: () => void
+  /** 差し戻しのスマホの通知 */
+  push?: PushControl
   userName: string
   /** ログインした人の写真（ヘッダーのアカウントと同じ） */
   userAvatar?: string
@@ -377,7 +382,7 @@ export function MobileShell(props: Props) {
   const {
     role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, profiles, currentStaffId,
     notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onSendBack, onOpenAdd, onOpenAsk, onOpenSchedule, closedFor,
-    onRefresh, onLogout, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
+    onRefresh, onLogout, push, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
   } = props
   // 予定管理者・開発者でも、自分のスタッフの行があれば現地対応者の画面（FE画面）で使える（この端末に残す）
   const canActAsField = role !== 'staff' && role !== 'viewer' && currentStaffId != null
@@ -429,6 +434,40 @@ export function MobileShell(props: Props) {
   const [personKey, setPersonKey] = useState<string | null>(null)
   const [sheetId, setSheetId] = useState<string | null>(null)
   const [confirm, confirmElement, ask] = useConfirm()
+
+  // 差し戻しのスマホの通知を入れる・止める（メニュー）
+  const switchPush = async (p: PushControl) => {
+    const notice = (title: string, body?: ReactNode) => confirm({ title, body, confirmLabel: '閉じる', noticeOnly: true })
+    if (p.busy) return
+    if (p.state === 'needs-home') return void notice('ホーム画面に置くと届きます', <PushHomeSteps />)
+    try {
+      if (p.state === 'on') {
+        await p.stop()
+        return
+      }
+      const next = p.state === 'denied' ? 'denied' : await p.start()
+      if (next === 'denied') void notice('通知が止められています', 'スマホの設定で Waypoint の通知を許可してから、もう一度押してください。')
+    } catch (e) {
+      void notice('通知を変えられませんでした', e instanceof Error ? e.message : undefined)
+    }
+  }
+  // 通知を押して戻ってきたら、「今日」を開いて読み直す
+  const openToday = useRef(() => {})
+  useEffect(() => {
+    openToday.current = () => {
+      switchFe('mine')
+      onRefresh()
+    }
+  })
+  useEffect(() => {
+    const sw = navigator.serviceWorker
+    if (!sw) return
+    const onMessage = (e: MessageEvent) => {
+      if ((e.data as { type?: string } | null)?.type === 'fsm-open-today') openToday.current()
+    }
+    sw.addEventListener('message', onMessage)
+    return () => sw.removeEventListener('message', onMessage)
+  }, [])
 
   // ---- その日 ----
   const today = todayJst()
@@ -490,6 +529,9 @@ export function MobileShell(props: Props) {
         { key: 'refresh', label: 'データを更新', icon: <RefreshCw size={16} />, onPick: onRefresh },
         ...(canActAsField
           ? [{ key: 'asField', label: asField ? '予定管理の画面に戻る' : '現地対応者の画面にする', icon: <HardHat size={16} />, onPick: toggleAsField }]
+          : []),
+        ...(push?.available
+          ? [{ key: 'push', label: push.state === 'on' ? '通知を止める' : '通知を受け取る', icon: push.state === 'on' ? <BellOff size={16} /> : <Bell size={16} />, onPick: () => void switchPush(push) }]
           : []),
         { key: 'sandbox', label: sandbox ? 'お試しモードを終える' : 'お試しモードを始める', icon: <FlaskConical size={16} />, onPick: onToggleSandbox },
         { key: 'logout', label: 'ログアウト', icon: <LogOut size={16} />, onPick: onLogout },
