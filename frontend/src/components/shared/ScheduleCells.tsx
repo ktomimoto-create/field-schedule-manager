@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import type { Staff } from '../../types';
 import { getFullName, getShortName } from '../../types';
 import { companyLabel, textEm } from '../../utils/halfKana';
@@ -132,8 +132,10 @@ export const PersonBlockHead: React.FC<{
   full?: boolean;
   /** 渡したときだけ、名前の右に「この人の予定を追加」の＋を出す */
   onAdd?: () => void;
+  /** 渡したときだけ、名簿に無い人の名前を押して、枠の予定の対応者をまとめて直せる */
+  onRename?: (anchor: HTMLElement) => void;
   wrapName?: (node: React.ReactNode, member: Staff | undefined, name: string) => React.ReactNode;
-}> = ({ member, name, kind, divisions, transports = [], full, onAdd, wrapName }) => {
+}> = ({ member, name, kind, divisions, transports = [], full, onAdd, onRename, wrapName }) => {
   const short = name ? getShortName(name) : '';
   const shown = name ? (full ? getFullName(name) : short) : '';
   const label = kind === 'cancel' ? 'キャンセル' : kind === 'none' ? '担当なし' : shown;
@@ -157,11 +159,24 @@ export const PersonBlockHead: React.FC<{
         // 長い会社名のカタカナは半角にし、それでも枠に入らなければ 10px まで小さくして 1 段に収める（2026-12-23 上田さん「委託に行を広く使わせたくない」）
         wrap(
           <span
-            className="person-block-name"
-            title={companyLabel(shown) !== shown ? shown : undefined}
+            className={`person-block-name${onRename ? ' is-editable' : ''}`}
+            title={[companyLabel(shown) !== shown ? shown : '', onRename ? '押すと、この枠の対応者をまとめて直せます' : ''].filter(Boolean).join('\n') || undefined}
+            {...(onRename ? {
+              role: 'button',
+              tabIndex: 0,
+              'aria-label': `${shown} の対応者の名前をまとめて直す`,
+              onClick: (e: React.MouseEvent<HTMLElement>) => { e.stopPropagation(); onRename(e.currentTarget); },
+              onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+              onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onRename(e.currentTarget); }
+              },
+            } : {})}
             style={{ fontSize: `max(10px, min(13px, calc((100cqw - ${onAdd ? 53 : 27}px) / ${textEm(companyLabel(shown))})))` }}
           >
-            <span className="name-badge-face is-initial" aria-hidden>{short.substring(0, 1)}</span>
+            <span className="name-badge-face is-initial" aria-hidden>
+              <span className="person-block-initial">{short.substring(0, 1)}</span>
+              {onRename && <Pencil size={12} className="person-block-pencil" />}
+            </span>
             <span className="person-block-name-text">{companyLabel(shown)}</span>
           </span>
         )

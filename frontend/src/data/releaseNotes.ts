@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29f',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '行動予定の表',
+        items: [
+          '「ALSOK大阪」など名簿に無い対応者の名前を、まとめて直せるようになりました。左端の名前を押して書き換えると、その枠の予定の対応者が全部変わります。Ctrl+Z で戻せます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29e',
     date: '2026-12-29',
     sections: [
