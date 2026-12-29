@@ -42,8 +42,9 @@ export const CopyTextButton: React.FC<{
 /** 号機のマスの中身（番号と、右端に号機だけをコピーするボタン） */
 export const UnitNumberCell: React.FC<{ unitNumber: string | null | undefined; onCopied: (text: string, ok: boolean) => void }> = ({ unitNumber, onCopied }) =>
   unitNumber ? (
-    <div className="unit-cell">
-      <span className="unit-cell-text">{unitNumber}</span>
+    // 「751275～751277」や、号機の欄に入った物件名は、ボタンに重ねず 3 行まで折り返す（全文はマウスを合わせると出る）
+    <div className={`unit-cell${unitNumber.trim().length > 7 ? ' is-long' : ''}`}>
+      <span className="unit-cell-text" title={unitNumber.trim().length > 7 ? unitNumber : undefined}>{unitNumber}</span>
       <CopyTextButton text={unitNumber.trim()} what="号機" onDone={onCopied} />
     </div>
   ) : null;

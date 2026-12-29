@@ -2223,10 +2223,9 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               <h2>Waypoint</h2>
             </div>
             <p className="login-brand-sub">現地対応予定・行動管理システム</p>
-            {idleLoggedOut && (
-              <p className="login-idle-note" role="status">2 時間操作が無かったため、ログアウトしました</p>
-            )}
-            <p className="login-subtitle">続行するにはサインインしてください</p>
+            {idleLoggedOut
+              ? <p className="login-idle-note" role="status">2 時間操作が無かったため、ログアウトしました</p>
+              : <p className="login-subtitle">続行するにはサインインしてください</p>}
             
             <button className="btn btn-primary btn-login-main" onClick={handleLogin}>
               {/* Microsoft のロゴ（4色の四角） */}

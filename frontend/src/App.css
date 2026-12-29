@@ -336,24 +336,43 @@
   width: 100%;
   max-width: 440px;
   padding: 3rem 2.5rem;
-  background: rgba(30, 41, 59, 0.4);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  /* 外枠は付けない。ボタンの枠と重なって枠だらけに見える（2026-12-29 上田さん「外枠いる？無駄な枠が多い」） */
   text-align: center;
   color: #fff;
-  animation: card-appear 0.4s ease-out;
+  animation: login-appear 0.4s ease-out;
 }
 
-@keyframes card-appear {
+@keyframes login-appear {
   from {
     opacity: 0;
-    transform: scale(0.95) translateY(10px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+  }
+}
+
+/* スマホは、ログインした後の画面と同じ黒の 1 色にする。
+   iOS の Safari は時刻の帯の下の中身を自動でぼかす（MobileShell.css の .m-statusbar と同じ理由）。
+   背景にむらがあるとぼけて見えるので、背景と上の端の帯を同じ色にする */
+@media (max-width: 767px) {
+  body:has(.login-gateway-container) {
+    background: #000;
+  }
+  .login-gateway-container {
+    min-height: 100dvh;
+    background: #000;
+  }
+  .login-gateway-container::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(env(safe-area-inset-top) + 3px);
+    background: #000;
+  }
+  .login-card {
+    padding: 24px;
   }
 }
 
@@ -389,56 +408,48 @@
 
 /* 2 時間操作が無くてログアウトしたときのお知らせ */
 .login-idle-note {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 8px;
-  background: rgba(245, 158, 11, 0.1);
-  color: var(--text-primary);
+  margin: 0 0 2.5rem;
+  color: #fbbf24;
   font-size: 13px;
   line-height: 1.5;
 }
 .login-subtitle {
   font-size: 0.875rem;
+  line-height: 1.5;
   color: rgba(255, 255, 255, 0.6);
   margin: 0 0 2.5rem;
 }
 
 .btn-login-main {
   width: 100%;
-  padding: 0.875rem 1.5rem;
-  font-size: 1rem;
-  font-weight: 600;
+  padding: 0.875rem 1rem;
+  /* 「Microsoft アカウントでログイン」を折り返さない。幅 320px のスマホでも 1 行に入る大きさにする */
+  font-size: clamp(14px, 4.1vw, 16px);
+  white-space: nowrap;
+  font-weight: 700;
   border-radius: 8px;
-  margin-bottom: 2rem;
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
 }
 
 .demo-login-divider {
-  position: relative;
-  text-align: center;
-  margin: 1.5rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 2rem 0 1.5rem;
 }
 
-.demo-login-divider::before {
+.demo-login-divider::before,
+.demo-login-divider::after {
   content: '';
-  position: absolute;
-  top: 50%;
-  left: 0;
-  right: 0;
+  flex: 1;
   height: 1px;
   background: rgba(255, 255, 255, 0.1);
-  z-index: 1;
 }
 
 .demo-login-divider span {
-  position: relative;
-  background: #0d111d; /* ダーク背景と合わせる */
-  padding: 0 0.75rem;
   font-size: 0.75rem;
+  line-height: 1.5;
   color: rgba(255, 255, 255, 0.4);
-  z-index: 2;
-  text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
