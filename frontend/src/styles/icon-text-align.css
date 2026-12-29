@@ -41,6 +41,9 @@
 /* 行の高さが 1 や小数で位置が揺れ、そのうえ字がいつも 1px 上に出ていた部品 */
 /* 公休の枠: 見出し「外勤」と名前の両方を、顔（18px）の真ん中にそろえる。月間予定の枠は行の高さだけでそろう。
    行動予定の見出しは、右の区切り線まで動かないよう、上の余白 2px で字だけを 1px 下げる */
+/* 人の枠の名前・名前の札: 顔と区分の札（FTS）の真ん中にそろえる（2026-12-29 上田さん「山内秀樹とFTSが水平中央揃えではない」） */
+.person-block-name-text { line-height: 18px; position: relative; top: 1px; }
+.name-badge-text { line-height: 16px; position: relative; top: 1px; }
 .leave-group-label { line-height: 14px; }
 .leave-group-name { line-height: 18px; }
 .holiday-summary-bar .leave-group-label { padding-top: 2px; }
@@ -53,3 +56,18 @@
 .dm-tool-pins .dm-tool-text { line-height: 18px; }
 .dm-tool-drop { line-height: 18px; }
 .dm-tool-drop > svg { position: relative; top: -1px; }
+/* 表のタイプ・BOX・種別・エリアの札: 枠なしの地色の真ん中に字を置く */
+.grid-chip:not(.division-chip),
+.grid-place-chip { line-height: 16px; padding-top: 1px; }
+/* 車両の番号・バイク・電車（人の枠と、動態マップの左の一覧） */
+.person-block-cell .auto-transport { line-height: 16px; }
+@media (max-resolution: 1.19dppx) {
+  .dm-head-mode .auto-transport.is-car > svg { position: relative; top: -1px; }
+}
+
+/* 拡大表示（125% 以上）では字の上への寄りが小さいので、下げる量を減らす */
+@media (min-resolution: 1.2dppx) {
+  .grid-place-chip { padding-top: 0; }
+  .name-badge-text { top: 0; }
+  .name-badge > .name-badge-face { position: relative; top: -0.5px; }
+}

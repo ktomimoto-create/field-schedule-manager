@@ -71,8 +71,9 @@
   align-items: center;
   height: 24px;
   padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border: 1px solid transparent;
   border-radius: 6px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
   color: var(--c);
   font-weight: 700;
   line-height: 1;

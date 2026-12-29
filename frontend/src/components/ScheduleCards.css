@@ -84,7 +84,7 @@
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid transparent;
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 0.75rem;

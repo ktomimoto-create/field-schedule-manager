@@ -15,7 +15,7 @@
   height: 32px;
   box-sizing: border-box;
   padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+  border: 1px solid transparent;
   border-radius: 10px;
   background: color-mix(in srgb, var(--c) 10%, transparent);
   color: var(--c);
