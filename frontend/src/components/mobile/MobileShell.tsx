@@ -4,25 +4,20 @@ import {
   Ban,
   Bell,
   BellOff,
-  CalendarDays,
   HardHat,
   FlaskConical,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
   CornerUpLeft,
-  ListChecks,
   LogOut,
-  MapPin,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
   SquarePen,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react'
 import type { Branch, Schedule, Staff, UserRole } from '../../types'
@@ -56,7 +51,9 @@ import {
   type PersonDay,
   type RunState,
 } from './mobileDay'
-import { useLiquidTabbar } from './useLiquidTabbar'
+import LiquidTabBar from './liquid/LiquidTabBar'
+import { initScreenBottom } from './liquid/screen-bottom'
+import { TAB_ICONS } from './tabIcons'
 import './MobileShell.css'
 
 // スマホ専用の画面（iOS 26 のリキッドグラス風）。2026-12-21 上田さん「スマホはスマホの画面で作りたい」「iOS 純正のリキッドグラスで作り直したい」
@@ -239,7 +236,6 @@ function Page({
   topLeft,
   topRight,
   className = '',
-  onScrollY,
   children,
   bodyRef,
 }: {
@@ -247,7 +243,6 @@ function Page({
   topLeft?: ReactNode
   topRight?: ReactNode
   className?: string
-  onScrollY?: (y: number) => void
   children: ReactNode
   bodyRef?: React.Ref<HTMLDivElement>
 }) {
@@ -264,11 +259,7 @@ function Page({
       <div
         className="m-scroller"
         ref={bodyRef}
-        onScroll={e => {
-          const y = e.currentTarget.scrollTop
-          setScrolled(y > 36)
-          onScrollY?.(y)
-        }}
+        onScroll={e => setScrolled(e.currentTarget.scrollTop > 36)}
       >
         {children}
       </div>
@@ -316,58 +307,20 @@ function GlassMenu<K extends string | number>({
   )
 }
 
-function TabBar<K extends string>({
-  tabs,
-  value,
-  onChange,
-  mini,
-}: {
-  tabs: { key: K; label: string; icon: ReactNode }[]
-  value: K
-  onChange: (k: K) => void
-  mini: boolean
-}) {
-  const ref = useRef<HTMLElement>(null)
-  const index = Math.max(0, tabs.findIndex(t => t.key === value))
-  useLiquidTabbar(ref, tabs.length, index, i => onChange(tabs[i].key))
-  return (
-    <nav
-      ref={ref}
-      className={`m-tabbar m-glass${mini ? ' is-mini' : ''}`}
-      style={{ '--n': tabs.length } as React.CSSProperties}
-      aria-label="画面の切り替え"
-    >
-      {/* 止まっている間の枠（タブの下）と、動いている間の水のしずく（タブの上）。どちらも useLiquidTabbar が動かす。
-          しずくの中はレンズ: 真ん中（is-core）は写しを拡大して透明なまま大きく映し、外の輪ほど（is-mid → is-edge → is-rim）
-          写しを縮めて外側の絵を回り込ませ、外へ向かって伸びるように色をにじませる（iOS のリキッドグラスの屈折）。
-          輪どうしは重ねない（重ねると写しが二重の残像に見える）。にじむ向きを左右で外向きにするため、
-          外の 2 つの輪は左半分（is-l）と右半分（is-r）に分ける */}
-      <div className="m-lens" />
-      <div className="m-water" aria-hidden="true">
-        <div className="m-lens-view">
-          {(['is-core', 'is-mid', 'is-edge is-l', 'is-edge is-r', 'is-rim is-l', 'is-rim is-r'] as const).map(band => (
-            <div key={band} className={`m-lens-band ${band}`}>
-              <div className="m-lens-row">
-                {tabs.map(t => (
-                  <div key={t.key} className="m-ghost">
-                    {t.icon}
-                    <span>{t.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      {tabs.map(t => (
-        <button key={t.key} type="button" className="m-tab" aria-selected={t.key === value} title={t.label}>
-          {t.icon}
-          <span>{t.label}</span>
-        </button>
-      ))}
-    </nav>
-  )
-}
+// ボトムタブ（標準の部品 liquid/・app-ui-standard）。中身が変わると作り直しになるので、部品の外に置く
+const FE_TABS = [
+  { id: 'mine', label: '今日', icon: TAB_ICONS.today },
+  { id: 'later', label: '明日以降', icon: TAB_ICONS.calendar },
+  { id: 'everyone', label: 'みんな', icon: TAB_ICONS.people },
+]
+const MGR_TABS = [
+  { id: 'today', label: '今日', icon: TAB_ICONS.today },
+  { id: 'month', label: '月間', icon: TAB_ICONS.calendar },
+  { id: 'map', label: '地図', icon: TAB_ICONS.map },
+  { id: 'noti', label: '通知', icon: TAB_ICONS.bell },
+]
+/** 閲覧者には通知を出さない */
+const MGR_TABS_VIEW = MGR_TABS.filter(t => t.id !== 'noti')
 
 const FILTERS = [
   { key: 'all', label: '全員' },
@@ -412,23 +365,8 @@ export function MobileShell(props: Props) {
   const canEdit = canManageSchedules(role)
   const [mgrTab, setMgrTab] = useState<MgrTab>('today')
   const [feTab, setFeTab] = useState<FeTab>('mine')
-  const [mini, setMini] = useState(false)
-  const lastY = useRef(0)
-  const onScrollY = (y: number) => {
-    if (y > lastY.current + 6 && y > 60) setMini(true)
-    else if (y < lastY.current - 6 || y < 30) setMini(false)
-    lastY.current = y
-  }
-  const switchMgr = (t: MgrTab) => {
-    setMgrTab(t)
-    setMini(false)
-    lastY.current = 0
-  }
-  const switchFe = (t: FeTab) => {
-    setFeTab(t)
-    setMini(false)
-    lastY.current = 0
-  }
+  // キーボードをしまった後に、iPhone が画面の下端を見失ってボトムタブがずれるのを直す（標準の部品）
+  useEffect(() => initScreenBottom(), [])
 
   const [menuOpen, setMenuOpen] = useState<'filter' | 'more' | 'who' | null>(null)
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -456,7 +394,7 @@ export function MobileShell(props: Props) {
   const openToday = useRef(() => {})
   useEffect(() => {
     openToday.current = () => {
-      switchFe('mine')
+      setFeTab('mine')
       onRefresh()
     }
   })
@@ -724,7 +662,7 @@ export function MobileShell(props: Props) {
   const jumpToPerson = (d: string, key: string) => {
     onDateChange(d)
     setPersonKey(key)
-    switchMgr('today')
+    setMgrTab('today')
   }
 
   // ---- 通知を押したら、その予定のシートを開く ----
@@ -732,7 +670,7 @@ export function MobileShell(props: Props) {
     // 完了確定していない日の知らせは、その日の今日の画面へ（確定はPCの表で行う）
     if (n.kind === 'dayclose') {
       if (n.date) onDateChange(n.date)
-      switchMgr('today')
+      setMgrTab('today')
       return
     }
     const s = allById.get(String(n.scheduleId))
@@ -740,7 +678,7 @@ export function MobileShell(props: Props) {
     if (s.date) onDateChange(s.date)
     const st = staff.find(x => x.id === s.staff_id)
     setPersonKey(st ? `id:${st.id}` : null)
-    switchMgr('today')
+    setMgrTab('today')
     openSheet(s)
   }
 
@@ -761,19 +699,15 @@ export function MobileShell(props: Props) {
     const todayPeople = peopleOfDay(daySchedules.filter(s => s.date === today), staff)
     return (
       <div className="m-shell">
-        {/* 画面の上の端（時刻の帯）を塗る固定の帯。iOS 26 の Safari は、上の端に固定のヘッダーが無いと
-            時刻の帯の下の中身を自動でぼかす（スクロールエッジ効果）。この画面は全体が 1 枚の固定の枠で
-            ヘッダーと見なされず、上の行のボタンの文字がにじんでいた（2026-12-22 上田さん「ぼやけてる」） */}
-        <div className="m-statusbar" aria-hidden="true" />
         {feTab === 'mine' && (
-          <Page title="今日" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
+          <Page title="今日" topLeft={sandboxPill} topRight={moreBtn}>
             <h1 className="m-lt">今日</h1>
             <div className="m-lt-sub"><span className="num">{mdLabel(today)}</span>（{weekdayJa(today)}）</div>
             <div className="m-fe-wrap dark-theme">{feView}</div>
           </Page>
         )}
         {feTab === 'later' && (
-          <Page title="明日以降" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
+          <Page title="明日以降" topLeft={sandboxPill} topRight={moreBtn}>
             <h1 className="m-lt">明日以降</h1>
             <div className="m-lt-sub">自分の予定（2 週間先まで）</div>
             {myLater.length === 0 && <div className="m-empty">予定はまだありません</div>}
@@ -793,7 +727,7 @@ export function MobileShell(props: Props) {
           </Page>
         )}
         {feTab === 'everyone' && (
-          <Page title="みんな" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
+          <Page title="みんな" topLeft={sandboxPill} topRight={moreBtn}>
             <h1 className="m-lt">みんな</h1>
             <div className="m-lt-sub"><span className="num">{mdLabel(today)}</span>（{weekdayJa(today)}）の全員・見るだけ</div>
             <div className="m-group">
@@ -803,34 +737,14 @@ export function MobileShell(props: Props) {
           </Page>
         )}
         {moreMenu}
-        <TabBar
-          tabs={[
-            { key: 'mine', label: '今日', icon: <ListChecks size={22} /> },
-            { key: 'later', label: '明日以降', icon: <CalendarDays size={22} /> },
-            { key: 'everyone', label: 'みんな', icon: <Users size={22} /> },
-          ]}
-          value={feTab}
-          onChange={switchFe}
-          mini={mini}
-        />
+        <LiquidTabBar tabs={FE_TABS} active={feTab} onSelect={id => setFeTab(id as FeTab)} ariaLabel="画面の切り替え" />
         {confirmElement}
       </div>
     )
   }
 
-  const tabs: { key: MgrTab; label: string; icon: ReactNode }[] = [
-    { key: 'today', label: '今日', icon: <ClipboardList size={22} /> },
-    { key: 'month', label: '月間', icon: <CalendarDays size={22} /> },
-    { key: 'map', label: '地図', icon: <MapPin size={22} /> },
-    ...(canEdit ? [{ key: 'noti' as const, label: '通知', icon: <Bell size={22} /> }] : []),
-  ]
-
   return (
     <div className="m-shell">
-      {/* 画面の上の端（時刻の帯）を塗る固定の帯。iOS 26 の Safari は、上の端に固定のヘッダーが無いと
-          時刻の帯の下の中身を自動でぼかす（スクロールエッジ効果）。この画面は全体が 1 枚の固定の枠で
-          ヘッダーと見なされず、上の行のボタンの文字がにじんでいた（2026-12-22 上田さん「ぼやけてる」） */}
-      <div className="m-statusbar" aria-hidden="true" />
       {mgrTab === 'today' && (
         <div className="m-stack">
           <Page
@@ -850,7 +764,6 @@ export function MobileShell(props: Props) {
                 {moreBtn}
               </>
             }
-            onScrollY={onScrollY}
           >
             <h1 className="m-lt">{date === today ? '今日' : dateLabel}</h1>
             <div className="m-date-row">
@@ -910,7 +823,6 @@ export function MobileShell(props: Props) {
                 <ChevronLeft size={21} strokeWidth={2.4} />
               </button>
             }
-            onScrollY={onScrollY}
           >
             {person && (
               <>
@@ -943,7 +855,6 @@ export function MobileShell(props: Props) {
               </button>
             </>
           }
-          onScrollY={onScrollY}
         >
           <h1 className="m-lt"><span className="num">{Number(ym.slice(5, 7))}</span>月</h1>
           <div className="m-lt-sub"><span className="num">{ym.slice(0, 4)}</span>年・{branch === 'tokyo' ? '東京' : '大阪'}・見るだけ</div>
@@ -1041,7 +952,7 @@ export function MobileShell(props: Props) {
       )}
 
       {mgrTab === 'noti' && (
-        <Page title="通知" topLeft={sandboxPill} topRight={moreBtn} onScrollY={onScrollY}>
+        <Page title="通知" topLeft={sandboxPill} topRight={moreBtn}>
           <h1 className="m-lt">通知</h1>
           {/* 未読があるときだけ件数と「すべて既読にする」を出す（無いときは下の「通知はまだありません」と重なるので出さない） */}
           {unread > 0 ? (
@@ -1074,7 +985,12 @@ export function MobileShell(props: Props) {
       )}
 
       {moreMenu}
-      <TabBar tabs={tabs} value={mgrTab} onChange={switchMgr} mini={mini} />
+      <LiquidTabBar
+        tabs={canEdit ? MGR_TABS : MGR_TABS_VIEW}
+        active={mgrTab}
+        onSelect={id => setMgrTab(id as MgrTab)}
+        ariaLabel="画面の切り替え"
+      />
       {sheet}
       {confirmElement}
     </div>

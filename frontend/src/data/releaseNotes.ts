@@ -16,7 +16,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    id: '2026-12-29i',
+    id: '2026-12-29j',
     date: '2026-12-29',
     sections: [
       {
@@ -30,6 +30,20 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         heading: 'スマホの「今日」',
         items: [
           '委託の人の予定が、苗字の同じ社員の件数に混ざることがあったのを直しました。',
+        ],
+      },
+    ],
+  },
+  {
+    id: '2026-12-29i',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: 'スマホの画面',
+        items: [
+          '下のタブが新しくなりました。押すだけでなく、指でなぞっても切り替えられます。',
+          'ホーム画面から開いた iPhone で、上のボタンや日付を、時計の下のぼやける所より下に出すようにしました。',
+          '下から出るお知らせが、下のタブに重ならなくなりました。',
         ],
       },
     ],

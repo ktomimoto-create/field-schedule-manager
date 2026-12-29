@@ -828,10 +828,15 @@
 /* 携帯幅: 見出しを 2 段（題名・資料・閉じる ／ チャットとマニュアルの切替）にし、画面いっぱいに開く。
    以前は見出しの横並びに収まらず、題名や切替ボタンが 1 文字ずつ縦に折り返していた */
 @media (max-width: 767px) {
+  /* 上の端は iPhone の時計とぼかしの下から（styles/ios-top.css） */
+  .help-modal-overlay {
+    box-sizing: border-box;
+    padding: calc(var(--safe-top) + var(--sheet-gap)) 8px calc(8px + env(safe-area-inset-bottom));
+  }
   .help-modal-content {
-    width: calc(100vw - 16px);
+    width: 100%;
     max-width: none;
-    height: calc(100dvh - 16px);
+    height: 100%;
     max-height: none;
     border-radius: 12px;
   }
