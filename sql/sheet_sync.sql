@@ -265,7 +265,7 @@ $$;
 
 -- シートから消えた予定が、写したときに増えた「余分な 1 件」なら、シートに残っているほうの予定の id を返す（違えば null）。2026-12-29 上田さん
 -- 行を別の場所に写してから元を消すまでの間に取り込むと 2 件になり、元を消したあとキャンセルの予定が残っていた。
--- 同じ予定とみるのは、同じ日・同じ号機（無ければ物件名）・同じ対応者（両方空も同じ）で、依頼番号が同じもの（片方でも空なら作業内容が同じもの）。
+-- 同じ予定とみるのは、同じ日・同じ号機（無ければ物件名）・同じ対応者（消えたほうが空なら、残るほうに名前があってもよい）で、依頼番号が同じもの（片方でも空なら作業内容が同じもの）。
 -- 人の手が入った予定（前回のシートの値と違う）・記録のある予定・結果が残るほうと違う予定は、余分とみない。
 -- p_alive: 今回シートにあった予定
 create or replace function public.fsm_sheet_duplicate_of(p_id bigint, p_alive bigint[])
@@ -320,8 +320,10 @@ begin
     where a.work_date = m.work_date and a.kind = 'row' and a.schedule_id <> p_id and a.schedule_id = any(p_alive)
       and coalesce(nullif(fsm_norm_name(a.synced->>'unit_number'), ''), fsm_norm_name(a.synced->>'property_name'))
           = coalesce(nullif(fsm_norm_name(m.synced->>'unit_number'), ''), fsm_norm_name(m.synced->>'property_name'))
-      and a.synced->>'staff_id' is not distinct from m.synced->>'staff_id'
-      and coalesce(fsm_norm_name(a.synced->>'staff_name'), '') = coalesce(fsm_norm_name(m.synced->>'staff_name'), '')
+      -- 対応者が同じ、または消えたほうの対応者が空（2 人とも名前がある別々の訪問は残す）
+      and ((m.synced->>'staff_id' is null and coalesce(fsm_norm_name(m.synced->>'staff_name'), '') = '')
+           or (a.synced->>'staff_id' is not distinct from m.synced->>'staff_id'
+               and coalesce(fsm_norm_name(a.synced->>'staff_name'), '') = coalesce(fsm_norm_name(m.synced->>'staff_name'), '')))
       and case when coalesce(trim(s.request_number), '') <> '' and coalesce(trim(g->>'request_number'), '') <> ''
                then trim(s.request_number) = trim(g->>'request_number')
                else regexp_replace(coalesce(a.synced->>'description', ''), '[\s　]+', '', 'g') <> ''

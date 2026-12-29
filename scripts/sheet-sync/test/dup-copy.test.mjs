@@ -59,8 +59,16 @@ test('別の予定は消さない: 対応者が違う・依頼番号が違う', 
   const staff = await leaveOne(A({ staff: '鈴木', result: '' }), A({ staff: '田中', result: '' }))
   assert.equal(staff.rows.length, 2)
   assert.equal(staff.rows[1].status, 'cancelled')
+  // 名前のあるほうが消えて、名前の無いほうが残るときも消さない
+  const named = await leaveOne(A(), A({ staff: '鈴木' }))
+  assert.equal(named.rows.length, 2)
   const refno = await leaveOne(A(), A({ refno: '12612240398' }))
   assert.equal(refno.rows.length, 2)
+})
+
+test('消えたほうの対応者が空なら、残るほうに名前があっても同じ予定とみる', async () => {
+  const { rows, a } = await leaveOne(A({ staff: '鈴木', result: '完了' }), A({ result: '' }))
+  assert.deepEqual(rows.map(s => Number(s.id)), [a])
 })
 
 test('人の手が入った予定・記録のある予定は消さず、今までどおりキャンセルで残す', async () => {
