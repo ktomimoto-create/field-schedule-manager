@@ -27,6 +27,16 @@ tr:hover .cell-copy-btn { opacity: 0.9; }
 /* 号機のマス: 番号の右端にボタン。番号は省略せず、長い文字は折り返す */
 .unit-cell { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .unit-cell-text { min-width: 0; overflow-wrap: anywhere; }
+.unit-cell.is-long { gap: 2px; }
+.unit-cell.is-long .unit-cell-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.25;
+}
 .unit-cell .cell-copy-btn { width: 16px; margin-right: -4px; }
 /* 物件名のマス: コピーと鉛筆を横に並べる。行動予定表の列が狭い画面では縦に重ね、物件名の幅を減らさない */
 .cell-icon-pair { display: inline-flex; align-items: center; flex: none; }

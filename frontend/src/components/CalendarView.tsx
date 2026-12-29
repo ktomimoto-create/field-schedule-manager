@@ -329,7 +329,7 @@ const MONTH_COLS = [
   { key: 'type', width: 80 }, // タイプのバッジが入る幅。行動予定表と同じ
   { key: 'box', width: 56 }, // 3 桁のバッジが入る幅。行動予定表と同じ
   { key: 'unit_number', width: 65 },
-  { key: 'property_name', width: 200 },
+  { key: 'property_name', width: 222 }, // 物件名 200px ＋ コピーのボタン 22px（すき間を含む）
   { key: 'work_type', width: 105 }, // 「依頼者承認済」が入る幅
   { key: 'description', width: 250 },
   { key: 'target_time', width: 75 },
