@@ -18,6 +18,8 @@ export interface ConfirmOptions {
   body?: ReactNode
   confirmLabel?: string
   cancelLabel?: string
+  /** 知らせるだけのとき。「やめる」を出さず、ボタンを 1 つにする */
+  noticeOnly?: boolean
   input?: ConfirmInput
   /** false なら外側を押しても閉じない（貼り付けた分をうっかり捨てないように）。既定は true */
   dismissOnBackdrop?: boolean
@@ -30,8 +32,9 @@ interface DialogProps extends ConfirmOptions {
   onAnswer: (ok: boolean, text?: string) => void
 }
 
-export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', input, dismissOnBackdrop = true, wide = false, onAnswer }: DialogProps) {
+export function ConfirmDialog({ title, body, confirmLabel = '変更する', cancelLabel = 'やめる', noticeOnly = false, input, dismissOnBackdrop = true, wide = false, onAnswer }: DialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null)
+  const okRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const missing = !!input?.required && text.trim() === ''
@@ -39,7 +42,7 @@ export function ConfirmDialog({ title, body, confirmLabel = '変更する', canc
   useEffect(() => {
     // 入力欄があればそこに、無ければ「やめる」にフォーカス
     if (inputRef.current) inputRef.current.focus()
-    else cancelRef.current?.focus()
+    else (cancelRef.current ?? okRef.current)?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onAnswer(false) }
     }
@@ -76,9 +79,10 @@ export function ConfirmDialog({ title, body, confirmLabel = '変更する', canc
             />
           </label>
         )}
-        <div className="cd-actions">
-          <button ref={cancelRef} type="button" className="cd-btn" onClick={() => onAnswer(false)}>{cancelLabel}</button>
+        <div className={`cd-actions${noticeOnly ? ' is-notice' : ''}`}>
+          {!noticeOnly && <button ref={cancelRef} type="button" className="cd-btn" onClick={() => onAnswer(false)}>{cancelLabel}</button>}
           <button
+            ref={okRef}
             type="button"
             className="cd-btn cd-ok"
             disabled={missing}

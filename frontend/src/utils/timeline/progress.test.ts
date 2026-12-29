@@ -15,6 +15,13 @@ describe('progressOf', () => {
 })
 
 describe('detectProgressEvent', () => {
+  it('差し戻しを直した瞬間だけ「直した」。直したあとの別の変更では出さない', () => {
+    const prev = makeSchedule({ result: '完了', send_back_at: '2026-12-29T01:00:00Z', send_back_fixed_at: null })
+    const next = { ...prev, send_back_fixed_at: '2026-12-29T01:20:00Z' }
+    expect(detectProgressEvent(prev, next)).toEqual({ kind: 'fixed', at: '10:20' })
+    expect(detectProgressEvent(next, { ...next, completed_at: '11:00' })).toBeNull()
+  })
+
   it('未着手 → 対応中 は開始', () => {
     const prev = makeSchedule()
     const next = makeSchedule({ result: '作業中', started_at: '10:15' })

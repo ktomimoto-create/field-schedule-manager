@@ -37,6 +37,16 @@ describe('ResultMenu（結果の選択肢）', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('差し戻すは渡したときだけ出し、押すと onSendBack を呼ぶ。差し戻しのコメントは選択肢の上に出す', () => {
+    const { rerender } = render(<ResultMenu at={{ x: 10, y: 10 }} current="完了" onSelect={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByRole('menuitem', { name: '差し戻す' })).toBeNull()
+    const onSendBack = vi.fn()
+    rerender(<ResultMenu at={{ x: 10, y: 10 }} current="完了" onSelect={vi.fn()} onSendBack={onSendBack} note="部品名を書いてください" onClose={vi.fn()} />)
+    expect(screen.getByText('部品名を書いてください')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '差し戻す' }))
+    expect(onSendBack).toHaveBeenCalledTimes(1)
+  })
+
   it('Esc で閉じる', () => {
     const onClose = vi.fn()
     render(<ResultMenu at={{ x: 10, y: 10 }} current="" onSelect={vi.fn()} onClose={onClose} />)
