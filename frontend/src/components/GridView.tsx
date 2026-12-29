@@ -11,7 +11,7 @@ import { isPersonalLeave } from '../utils/leave';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
-import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown, CornerDownRight, CornerUpLeft } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, XCircle, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown, CornerDownRight, CornerUpLeft } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -2843,7 +2843,10 @@ export const GridView: React.FC<GridViewProps> = ({
                           ) : (
                             <>
                               <span className="btn-result-label">
-                                {sentBack === 'waiting' ? <CornerUpLeft size={12} /> : resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                                {sentBack === 'waiting' && <CornerUpLeft size={12} />}
+                                {sentBack !== 'waiting' && resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                                {/* 色は「管理者が確認したか」に使うので、NG は × で見分ける（未確認は完了も NG もオレンジ・2026-12-28 上田さん） */}
+                                {sentBack !== 'waiting' && resultTone(shownResult) === 'ng' && <XCircle size={12} />}
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
                                 <span className="btn-result-text">{sentBack === 'waiting' ? '差し戻し中' : resultLabel(shownResult)}</span>
                               </span>

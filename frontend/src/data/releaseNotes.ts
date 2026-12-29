@@ -30,6 +30,18 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ],
   },
   {
+    id: '2026-12-28n',
+    date: '2026-12-28',
+    sections: [
+      {
+        heading: '行動予定',
+        items: [
+          '表の結果のボタンで、NG に × のアイコンが付きました。管理者が未確認（オレンジ）のときも、完了と見分けられます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28m',
     date: '2026-12-28',
     sections: [
