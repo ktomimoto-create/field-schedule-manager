@@ -143,3 +143,21 @@ it('委託は、はじめは出さない。「委託」を押すと会社ごと�
   expect(row()).toBeUndefined();
   expect(document.querySelector('.dm-card')).toBeNull();
 });
+
+it('スマホの「…」は地図の枠の外に出し、訪問先のピンをその場で切り替えられる', async () => {
+  await show(schedules, staff, { compact: true });
+  const open = () => act(async () => void fireEvent.click(screen.getByLabelText('地図の設定')));
+  await open();
+  // 枠（.dm-map-wrap）の中に置くと、iPhone では枠で切れて下の項目に届かない
+  const sheet = document.querySelector('.dm-more')!;
+  expect(sheet).not.toBeNull();
+  expect(sheet.closest('.dm-map-wrap')).toBeNull();
+  const pins = () => [...document.querySelectorAll<HTMLButtonElement>('.dm-more [aria-label="訪問先のピン"] button')];
+  expect(pins().map(b => b.textContent)).toEqual(['すべて', '未完了', '完了']);
+  await act(async () => void fireEvent.click(pins()[1]));
+  expect(document.querySelector('.dm-more')).toBeNull();
+  await open();
+  expect(pins().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+  await act(async () => void fireEvent.click(document.querySelector('.m-scrim')!));
+  expect(document.querySelector('.dm-more')).toBeNull();
+});
