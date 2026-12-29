@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29l',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '「委託」を押すと、委託の訪問先も全部入る広さに地図が合うようになりました。もう一度押すと、社員の広さに戻ります。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29k',
     date: '2026-12-29',
     sections: [
