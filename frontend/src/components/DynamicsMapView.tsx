@@ -883,7 +883,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   // 訪問先の位置を調べ終わってから 1 回だけ合わせる（そのあと手で動かした地図は、日か拠点を変えるまで動かさない）
   useEffect(() => {
     if (fittedRef.current) return;
-    if (geoProgress && geoProgress.done < geoProgress.total) return;
+    // 進み具合（geoProgress）は日を変えた直後だと前の日の「終わり」のままなので、いまの訪問先の組を調べ終わったかで見る
+    if (unitsKey && geoDoneKey !== unitsKey) return;
     // 委託は全国に散らばるので、最初の広さは社員の予定だけで決める（委託しか無い日は委託で決める）
     const own = people.filter(p => !isExtra(p));
     const pts = dayFitPoints((own.length ? own : people).map(p => ({ units: p.visits.map(v => v.unit_number), pos: p.pos })), sitePos);
@@ -898,7 +899,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       }
     };
     tryFit();
-  }, [people, sitePos, geoProgress, mapGen]);
+  }, [people, sitePos, unitsKey, geoDoneKey, mapGen]);
 
   /** 一覧に出ている人の位置と訪問先が全部入るように合わせる */
   const fitAll = (targets: Person[] = shown) => {

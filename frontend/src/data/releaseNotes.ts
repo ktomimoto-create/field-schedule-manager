@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29r',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          '日を切り替えたときに、訪問先の一部しか地図に入らないことがあったのを直しました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29q',
     date: '2026-12-29',
     sections: [
