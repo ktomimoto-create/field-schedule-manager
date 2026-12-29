@@ -60,7 +60,7 @@ import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isRe
 import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
-import { personBlocks, type PersonBlock } from '../utils/personBlocks';
+import { blockRenameTargets, personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
 import {
@@ -1092,6 +1092,8 @@ export const GridView: React.FC<GridViewProps> = ({
   type InlineEdit = {
     id: number; col: number; field: keyof Schedule; value: string; original: string;
     left: number; top: number; width: number; height: number;
+    /** 人の枠の名前をまとめて直すときの、直す予定の番号（id はその先頭） */
+    ids?: number[];
   };
   const [inlineEdit, setInlineEditState] = useState<InlineEdit | null>(null);
   const inlineEditRef = useRef<InlineEdit | null>(null);
@@ -1130,6 +1132,31 @@ export const GridView: React.FC<GridViewProps> = ({
     return true;
   };
 
+  // 人の枠の名前（名簿に無い「ALSOK大阪」など）を押したとき: その枠に出ている予定の対応者をまとめて書き換える
+  // （2026-12-29 上田さん「ALSOｋ大阪とALSOK大阪がある、対応者側で変えたいな、4つ変えるの面倒」）。
+  // 確認のポップ・Ctrl+Z はセルの書き換えと同じ
+  const startBlockRename = (b: PersonBlock, anchor: HTMLElement) => {
+    if (committingRef.current) return;
+    const targets = blockRenameTargets(viewSchedules, b);
+    const td = anchor.closest('td');
+    const container = tableContainerRef.current;
+    if (!targets.length || !td || !container) return;
+    const locked = targets.find(s => activeLocks[s.id]);
+    if (locked) {
+      alert(`現在、${activeLocks[locked.id].userName} さんが「${locked.property_name || '（物件名なし）'}」を編集中です。\n同時に変更することはできません。`);
+      return;
+    }
+    const cr = container.getBoundingClientRect();
+    const r = td.getBoundingClientRect();
+    const a = anchor.getBoundingClientRect();
+    const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
+    inlineDoneRef.current = false;
+    setInlineEdit({
+      id: targets[0].id, ids: targets.map(s => s.id), col: -1, field: 'staff_name', value: b.name, original: b.name,
+      left: (r.left - cr.left) / scale, top: (a.top - cr.top) / scale - 6, width: r.width / scale, height: 34,
+    });
+  };
+
   // 書き換えを終える。save なら、変わっていれば確認のポップを出す
   const finishInlineEdit = async (save: boolean) => {
     const ed = inlineEditRef.current;
@@ -1137,6 +1164,23 @@ export const GridView: React.FC<GridViewProps> = ({
     inlineDoneRef.current = true;
     setInlineEdit(null);
     if (!save || ed.value === ed.original) return;
+    if (ed.ids) {
+      const name = ed.value.replace(/\s+/g, ' ').trim();
+      if (!name) {
+        flash('対応者の名前が空なので、変えていません');
+        return;
+      }
+      const changes: CellChange[] = [];
+      for (const id of ed.ids) {
+        const s = sortedSchedules.find(x => x.id === id) ?? schedules.find(x => x.id === id);
+        if (!s) continue;
+        const payload: Partial<Schedule> = {};
+        putCellValue(payload, 'staff_name', name, s);
+        changes.push(await changeFor(s, payload));
+      }
+      await commitDraft(changes, '対応者の書き換え');
+      return;
+    }
     const raw = sortedSchedules.find(s => s.id === ed.id) ?? schedules.find(s => s.id === ed.id);
     if (!raw) return;
     const payload: Partial<Schedule> = {};
@@ -1196,6 +1240,7 @@ export const GridView: React.FC<GridViewProps> = ({
           return { stage: isFinishedSchedule(s) ? 'done' as const : st === 'done' ? 'todo' as const : st, label: s.property_name || s.work_type || '予定' };
         }),
     );
+    const canRename = canEditCells && b.kind === 'name';
     const canAdd = canManageSchedules(currentUserRole) && (b.kind === 'staff' || b.kind === 'name') && !!name;
     // 移動の列は隠し、その人の移動方法（車の番号・電車など）を重ねずにバッジで出す（2026-12-21 上田さん「移動の列なくして、対応者のバー下にバッジで移動方法置けばよいのでは」）
     const transports = new Map<string, React.ReactNode>();
@@ -1249,7 +1294,8 @@ export const GridView: React.FC<GridViewProps> = ({
             // 名前は姓名で出す（2026-12-22 上田さん「大阪のほうが名前出ていない（名字だけ）」→「全員姓名で出す」）。頭文字の丸は名字の 1 文字目
             full
             onAdd={canAdd ? () => addForStaff(name) : undefined}
-            wrapName={(node, m, n) => <PersonHover {...personHoverProps(m, n)}>{node}</PersonHover>}
+            onRename={canRename ? el => startBlockRename(b, el) : undefined}
+            wrapName={(node, m, n) => <PersonHover {...personHoverProps(m, n)} closeOnPress={canRename}>{node}</PersonHover>}
           />
           {b.kind !== 'cancel' && b.total > 0 && (
             <div className="person-block-progress">
@@ -2434,8 +2480,8 @@ export const GridView: React.FC<GridViewProps> = ({
               className="cell-inline-editor"
               autoFocus
               value={inlineEdit.value}
-              aria-label={`${FIELD_LABELS[inlineEdit.field] ?? ''}を書き換える`}
-              title="Enter で確定（Shift+Enter で改行）・Esc で取り消し"
+              aria-label={inlineEdit.ids ? `この枠の ${inlineEdit.ids.length} 件の対応者をまとめて書き換える` : `${FIELD_LABELS[inlineEdit.field] ?? ''}を書き換える`}
+              title={inlineEdit.ids ? `Enter でこの枠の ${inlineEdit.ids.length} 件をまとめて変える・Esc で取り消し` : 'Enter で確定（Shift+Enter で改行）・Esc で取り消し'}
               style={{
                 transform: `translate3d(${inlineEdit.left}px, ${inlineEdit.top}px, 0)`,
                 width: `${Math.max(inlineEdit.width, 160)}px`,

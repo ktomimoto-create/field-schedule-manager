@@ -2024,6 +2024,14 @@ tr:hover .cell-edit-modal-btn {
   overflow-wrap: anywhere;
 }
 .person-block-name.is-text { font-size: 12px; }
+/* 名簿に無い人の名前: 押すと、その枠の対応者をまとめて直せる。乗せたときだけ頭文字の丸が鉛筆になる（場所は取らない） */
+.person-block-name.is-editable { cursor: pointer; border-radius: 4px; }
+.person-block-name.is-editable .person-block-pencil { display: none; }
+.person-block-name.is-editable:hover .person-block-pencil,
+.person-block-name.is-editable:focus-visible .person-block-pencil { display: block; }
+.person-block-name.is-editable:hover .person-block-initial,
+.person-block-name.is-editable:focus-visible .person-block-initial { display: none; }
+.person-block-name.is-editable:hover .person-block-name-text { color: var(--primary); }
 .person-block-name.is-muted { color: var(--text-secondary); font-size: 12px; }
 /* ＋は名前に重ねず、右端にいつも場所を空けておく（見えるのは行に乗せたときだけ。列の幅は GRID_COLS の staff・person。
    2026-12-23 上田さん「+が人のバッチに被ってるな」） */

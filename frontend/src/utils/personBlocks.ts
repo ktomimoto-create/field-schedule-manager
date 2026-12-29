@@ -37,6 +37,13 @@ const keyOf = (s: Row): { key: string; kind: PersonBlock['kind']; staffId: numbe
   return { key: 'none', kind: 'none', staffId: null, name: '' };
 };
 
+/**
+ * 枠の名前をまとめて直すときの、直す予定（2026-12-29 上田さん「対応者側で変えたいな、4つ変えるの面倒」）。
+ * 名簿に無い名前の枠（委託の「ALSOK大阪」など）だけ。名簿の人の名前は名簿で決まるので、ここでは直さない
+ */
+export const blockRenameTargets = <T extends { id?: unknown }>(rows: T[], b: Pick<PersonBlock, 'start' | 'size' | 'kind'>): (T & { id: number })[] =>
+  b.kind === 'name' ? rows.slice(b.start, b.start + b.size).filter((s): s is T & { id: number } => typeof s.id === 'number') : [];
+
 export function personBlocks(rows: Row[]): PersonBlock[] {
   const out: PersonBlock[] = [];
   let prevKey: string | null = null;
