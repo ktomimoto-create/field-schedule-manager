@@ -16,6 +16,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '共通',
+        items: [
+          '新しい版が出たとき、開いたままの画面の上に「新しい版があります。」の帯が出るようになりました。「更新する」を押すと新しくなります。「あとで」を押すと、1 時間後にもう一度出ます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-28n',
     date: '2026-12-28',
     sections: [
