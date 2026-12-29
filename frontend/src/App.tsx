@@ -71,6 +71,7 @@ import { usePresenceState } from './hooks/usePresenceState';
 import { useOnlinePresence } from './hooks/useOnlinePresence';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
+import { microsoftLoginParams } from './sessionGate/loginPrompt';
 import { staleLockIds, type EditLock } from './utils/editLocks';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
 import './styles/timeline.css';
@@ -667,6 +668,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     resetIdleClock();
     setIdleLoggedOut(false);
     try {
+      // 社外では、ブラウザに Microsoft のログインが残っていても、本人確認をもう一度求める
+      const queryParams = await microsoftLoginParams(() => supabase.rpc('auth_network_place' as never));
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
@@ -674,6 +677,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           // ログイン後に今開いている場所へ戻す（ローカルの dev から本番の URL へ飛ばされないように）。
           // Supabase Auth の Redirect URLs に無い URL のときは、Supabase が Site URL（本番）へ戻す
           redirectTo: window.location.origin,
+          queryParams,
         }
       });
       if (error) throw error;
