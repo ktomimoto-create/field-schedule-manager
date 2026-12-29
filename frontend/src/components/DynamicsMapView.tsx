@@ -27,6 +27,7 @@ import { dayFitPoints } from '../utils/dayFitPoints';
 import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { mapStaffOf } from '../utils/dmPeople';
+import { normalizeLrtAddress } from '../utils/lrtSchedules';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
 import { activeVisitsOf, nextVisitOf } from '../utils/activeVisits';
@@ -441,6 +442,12 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const units = unitsKey.split(',');
       const names = Object.fromEntries(people.flatMap(p => p.visits).filter(v => (v.unit_number || '').trim()).map(v => [(v.unit_number || '').trim(), v.property_name || '']));
       const addr = await fetchAddressesByUnit(units, names);
+      // LRT の工事は、設置の前で物件マスタに無いことがある。無ければ LRT の住所で場所を決める
+      for (const v of people.flatMap(p => p.visits)) {
+        const u = (v.unit_number || '').trim();
+        const lrtAddress = u && !addr[u] ? normalizeLrtAddress(v.lrt_detail?.address, v.lrt_detail?.prefecture) : '';
+        if (lrtAddress) addr[u] = lrtAddress;
+      }
       const targets = units.filter(u => addr[u]);
       setGeoProgress({ done: 0, total: targets.length });
       let done = 0;

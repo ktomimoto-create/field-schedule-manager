@@ -16,7 +16,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
-    id: '2026-12-29g',
+    id: '2026-12-29h',
     date: '2026-12-29',
     sections: [
       {
@@ -24,6 +24,19 @@ export const RELEASE_NOTES: ReleaseNote[] = [
         items: [
           '予定の画面の対応者の候補に、最近の予定で使った委託先（ALSOK大阪など）が出るようになりました。選ぶと、区分も「委託」になります。',
           'ALSOK の書き方がそろうようになりました。「sok大阪」「SOK大阪」と入れても「ALSOK大阪」になります。',
+        ],
+      },
+    ],
+  },
+  {
+    id: '2026-12-29g',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '動態マップ',
+        items: [
+          'LRT（工事進行管理）から来た工事の予定も、一覧と地図に出るようになりました。押すと LRT の詳細を開けます。',
+          '雨雲を重ねているときも、人を押したときの地図の動きが滑らかになりました。動いている間だけ雨雲を隠し、着いたら戻します。',
         ],
       },
     ],

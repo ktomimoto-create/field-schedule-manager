@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchRoadPath } from '../utils/roadRoute';
@@ -251,12 +251,23 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
   // 動かしている途中の地図を止める（次の移動が始まるとき・手で動かしたとき・閉じるとき）
   const stopFly = useRef<(() => void) | null>(null);
-  // 動かしている間は線と円を隠す。Google が線を絵のまま引き伸ばすので、太く膨らんで見えるため
+  // 動かしている間は線・円を隠す。Google が線を絵のまま引き伸ばすので、太く膨らんで見えるため
   const flying = useRef(false);
-  const showShapes = () => {
+  // 重ねるタイル（雨雲）も外す。1 コマごとにタイルを作り直すので、動きがカクつくため（2026-12-29 本番で、コマの間隔が 0.1 秒 → 0.05 秒）
+  const overlayType = useRef<google.maps.MapType | null>(null);
+  const showOverlay = useCallback(() => {
+    const types = map?.overlayMapTypes;
+    if (!types) return;
+    const want = flying.current ? null : overlayType.current;
+    if ((types.getLength() ? types.getAt(0) : null) === want) return;
+    types.clear();
+    if (want) types.push(want);
+  }, [map]);
+  const showShapes = useCallback(() => {
+    showOverlay();
     polylines.current.forEach(l => l.parts.forEach(p => p.setVisible(l.ready && !flying.current)));
     circleShapes.current.forEach(c => c.setVisible(!flying.current));
-  };
+  }, [showOverlay]);
   useImperativeHandle(ref, () => ({
     // Google の fitBounds は使わない。1 か所だと地面（拡大 22）まで寄ってから 15 に引き戻し、下から広がって見えるため（utils/mapFly.ts）
     fit: (points, maxZoom = 15, pad, instant) => {
@@ -328,7 +339,7 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
       }
       return true;
     },
-  }), [map]);
+  }), [map, showShapes]);
   useEffect(() => () => stopFly.current?.(), []);
 
   useEffect(() => {
@@ -460,12 +471,11 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.zoomStep ?? 1}|${overlay.minZoom ?? ''}` : '';
   useEffect(() => {
     if (!map) return;
-    map.overlayMapTypes.clear();
-    if (!overlay) return;
-    map.overlayMapTypes.push(overzoomMapType(overlay));
+    overlayType.current = overlay ? overzoomMapType(overlay) : null;
+    showOverlay();
     // overlayKey に中身をまとめている
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, overlayKey]);
+  }, [map, overlayKey, showOverlay]);
 
   return <div ref={elRef} className="map-canvas" />;
 });
