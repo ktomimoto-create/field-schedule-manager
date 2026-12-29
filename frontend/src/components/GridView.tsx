@@ -37,6 +37,8 @@ import { nowHmJst } from '../utils/timeline/dates';
 import { jstDate, type FeEvent } from '../utils/feEvents';
 import { Select } from './shared/Select';
 import { AddedBadge } from './shared/AddedBadge';
+import { CopyTextButton, UnitNumberCell } from './shared/CopyTextButton';
+import { copyDoneMessage, unitAndPropertyText } from '../utils/copyText';
 import { BoxChip, DivisionChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
@@ -120,7 +122,7 @@ const GRID_COLS: Record<GridColKey, FitColumn> = {
   refno: { base: 100, min: 84 },
   type: { base: 80, min: 78 }, // 「WMKOP」など 5 文字が札に入る幅
   box: { base: 56, min: 54 },
-  unit: { base: 65, min: 58 },
+  unit: { base: 70, min: 66 }, // 6 桁の番号の右に、コピーのボタンの場所を空けておく幅
   property: { base: 240, min: 104 },
   kind: { base: 104, min: 102 }, // 「依頼者承認済」が札に入る幅
   work: { base: 369, min: 110 },
@@ -1417,6 +1419,18 @@ export const GridView: React.FC<GridViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowIdsKey]);
 
+  /** 号機・物件名のコピーのボタンを押したあと。前に Ctrl+C した範囲の点線は消し、貼り戻すときは 1 マスとして扱う */
+  const handleCopyDone = (text: string, ok: boolean) => {
+    if (ok) {
+      lastSingleCopyRef.current = text;
+      copiedRangeRef.current = null;
+      if (copyOverlayRef.current) copyOverlayRef.current.style.display = 'none';
+    }
+    setCopyToast(copyDoneMessage(text, ok));
+    if (copyToastTimerRef.current) clearTimeout(copyToastTimerRef.current);
+    copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
+  };
+
   // 通知から来たとき: その予定の行の「結果」のセルに選択の枠を合わせ、画面の中ほどまで動かす。
   // 絞り込み（担当者・状況・区分・未確認・自分の予定だけ）で隠れていたら、1 回だけ絞り込みを外してから探す。
   // 上の「行が入れ替わったら枠を消す」のあとに置く（日付が変わって行が入れ替わった回でも、枠が残るように）
@@ -2623,7 +2637,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 4)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 4)) e.stopPropagation(); }}
                     >
-                      {schedule.unit_number}
+                      <UnitNumberCell unitNumber={schedule.unit_number} onCopied={handleCopyDone} />
                       {isBottomRightSelectedCell(rowIndex, 4) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2634,7 +2648,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 5)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 5)) e.stopPropagation(); }}
                     >
-                      <div className="property-cell-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
+                      <div className="property-cell-wrapper has-copy" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '4px' }}>
                         <div className="cell-clamp-2" style={{ flex: 1, minWidth: 0 }}>
                           {isLrt && <span className="lrt-badge">LRT</span>}
                           {/* 物件名を押すと FC の物件情報を開く（号機があるとき。2026-12-21 上田さん） */}
@@ -2651,21 +2665,24 @@ export const GridView: React.FC<GridViewProps> = ({
                             </span>
                           )}
                         </span>
-                        <button
-                          type="button"
-                          className="cell-edit-modal-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (isLocked && !isViewer) {
-                              alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
-                              return;
-                            }
-                            if (isAdmin || isLrt || isViewer) onOpenEditModal(schedule);
-                          }}
-                          title={isLocked && !isViewer ? `${lockInfo?.userName} さんが編集中` : isLrt || isViewer ? "詳細を開く" : "予定を編集"}
-                        >
-                          {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
-                        </button>
+                        <span className="cell-icon-pair">
+                          <CopyTextButton text={unitAndPropertyText(schedule.unit_number, schedule.property_name)} what={schedule.unit_number ? '号機と物件名' : '物件名'} onDone={handleCopyDone} />
+                          <button
+                            type="button"
+                            className="cell-edit-modal-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isLocked && !isViewer) {
+                                alert(`現在、${lockInfo?.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+                                return;
+                              }
+                              if (isAdmin || isLrt || isViewer) onOpenEditModal(schedule);
+                            }}
+                            title={isLocked && !isViewer ? `${lockInfo?.userName} さんが編集中` : isLrt || isViewer ? "詳細を開く" : "予定を編集"}
+                          >
+                            {isLocked ? <Lock size={12} style={{ color: '#ef4444' }} /> : <Edit2 size={12} />}
+                          </button>
+                        </span>
                       </div>
                       {isBottomRightSelectedCell(rowIndex, 5) && <div className="cell-fill-handle" />}
                     </td>
