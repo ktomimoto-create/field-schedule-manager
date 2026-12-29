@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29n',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: 'スマホの地図',
+        items: [
+          '地図の「…」が、下から出る画面になりました。訪問先のピン（すべて・未完了・完了）と地図の種類は、一番上で切り替えられます。',
+          '「…」の下のほうの項目が、隠れて押せないことがあったのを直しました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29m',
     date: '2026-12-29',
     sections: [
