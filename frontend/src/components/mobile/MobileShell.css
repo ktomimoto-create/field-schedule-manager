@@ -1240,6 +1240,15 @@ body.is-m-shell .select-panel,
 body.is-m-shell .time-wheel-panel {
   border-radius: 24px;
 }
+/* 号機を打ったときの物件の候補。画面の灰色に合わせる（枠線は付けない） */
+body.is-m-shell .property-suggestions-list {
+  border-radius: 20px;
+  background: #3a3a42;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+body.is-m-shell .suggestion-sub {
+  color: rgba(235, 235, 245, 0.68);
+}
 
 /* ---- 地図（スマホ）: 地図を上に大きく、一覧はその下 ---- */
 .m-shell .dm-view.is-compact {

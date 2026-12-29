@@ -1,0 +1,172 @@
+/* 予定の追加・編集の「入れられそうな人」。列幅を固定して表のように揃える */
+.as-toggle {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.74rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.as-toggle:hover:not(:disabled),
+.as-toggle[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.as-toggle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* スマホの幅では見出しが折れるので、短い言葉に替える */
+.as-toggle-short {
+  display: none;
+}
+.as-panel {
+  container-type: inline-size;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  padding: 4px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+.as-panel.is-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+}
+.as-panel.as-empty {
+  padding: 12px;
+  color: var(--text-secondary);
+}
+.as-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.as-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 48px 88px 44px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  box-sizing: border-box;
+}
+.as-head {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+.as-item {
+  min-height: 36px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.as-item:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.as-item.is-selected {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.as-name,
+.as-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.as-r {
+  text-align: right;
+  white-space: nowrap;
+}
+.as-num {
+  font-family: 'BIZ UDGothic', 'BIZ UDゴシック', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.as-row .is-bad {
+  color: var(--danger, #ef4444);
+  font-weight: 700;
+}
+.as-pending {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+.as-missing {
+  padding: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+.as-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 4px 2px 8px;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+.as-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.as-more:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.as-more.is-open svg {
+  transform: rotate(180deg);
+}
+/* 狭い幅（スマホ・「AIに頼む」の中）: 2 段（名前・移動・終わり ／ 入れる所・作業の見込み） */
+@media (max-width: 480px) {
+  .as-toggle-full {
+    display: none;
+  }
+  .as-toggle-short {
+    display: inline;
+  }
+}
+@container (max-width: 420px) {
+  .as-head {
+    display: none;
+  }
+  .as-row {
+    grid-template-columns: minmax(0, 1fr) 48px 84px;
+  }
+  .as-row > :nth-child(1) { grid-area: 1 / 1; }
+  .as-row > :nth-child(3) { grid-area: 1 / 2; }
+  .as-row > :nth-child(5) { grid-area: 1 / 3; }
+  .as-item > :nth-child(5)::before {
+    content: '終わり ';
+    font-family: 'BIZ UDPGothic', 'BIZ UDPゴシック', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .as-row > :nth-child(2) { grid-area: 2 / 1; }
+  .as-row > :nth-child(4) { grid-area: 2 / 2 / 3 / 4; }
+}

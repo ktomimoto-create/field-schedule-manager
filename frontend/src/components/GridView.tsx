@@ -11,7 +11,7 @@ import { isPersonalLeave } from '../utils/leave';
 import { findProfileInBranch, type ProfileCard } from '../utils/staffBranch';
 import { datesBetween, excelDateSerial, presetRange, rangeFileLabel, type RangePreset } from '../utils/excelRange';
 
-import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown } from 'lucide-react';
+import { Plus, IdCard, Route, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Filter, CheckCircle2, XCircle, Ban, Download, Printer, Lock, ArrowUpDown, RotateCcw, Edit2, LayoutList, ChartGantt, Table2, UserRound, UserCheck, CalendarCheck, WrapText, Handshake, Megaphone, CalendarDays, CheckCheck, Navigation, Wrench, Car, Bike, TrainFront, Undo2, Redo2, LockOpen, AlertTriangle, ChevronsUp, ChevronsDown } from 'lucide-react';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
 import { UNASSIGNED_ALERT_MINUTES, formatElapsed, unassignedMinutes } from '../utils/unassignedAlert';
 import { PrintPreviewModal } from './PrintPreviewModal';
@@ -23,6 +23,8 @@ import { TimelineView } from './TimelineView';
 import type { StatusHistoryItem } from './ProgressMenu';
 import { type Progress } from '../utils/scheduleDisplay';
 import { usePlaceLabel } from '../utils/usePlaceLabel';
+import { currentTypeBoxOf, loadTypeBox, useTypeBox } from '../utils/useTypeBox';
+import { typeBoxForExport } from '../utils/unitSpec';
 import { orderPlaces } from '../utils/areaOrder';
 import { areaKeyOf, useAreaPositions } from '../utils/areaPositions';
 import { distanceM } from '../utils/feEvents';
@@ -38,6 +40,7 @@ import { AddedBadge } from './shared/AddedBadge';
 import { BoxChip, DivisionChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { countRemaining, DIVISION_FILTER_OPTIONS, isConsignment, matchesDivisionFilter } from '../utils/remainingCount';
 import { isOutsourceStaff } from '../utils/laneOrder';
+import { isGhost } from '../utils/askDraft';
 import { adminCheckTime, needsAdminCheck, uncheckedByResult } from '../utils/adminCheck';
 import { todayJst } from '../utils/timeline/dates';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson, type PersonNotice } from '../utils/dayNotices';
@@ -59,6 +62,10 @@ import {
   editableText, isInlineEditableField, keepNoteMarkers, mergeDraft, pushHistory, redoStep, undoStep, type CellChange, type CellHistory,
 } from '../utils/cellEdits';
 import { dayCloseHm, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from '../utils/dayClose';
+import { leaveGroupsOf } from '../utils/leavePeople';
+import { LeaveGroups } from './shared/LeaveGroups';
+import { WorkKindCounts } from './shared/WorkKindCounts';
+import { countWorkKinds } from '../utils/workKindCount';
 import './GridView.css';
 
 /** 公休・全体事項の人の顔（写真が無ければ頭文字）。対応者・同行者と同じ見た目 */
@@ -136,6 +143,8 @@ interface GridViewProps {
   onReopenDay?: (date: string) => Promise<void>;
   /** 通知などから「この予定の結果のセルへ」移る依頼（seq が変わるたびに 1 回だけ移る。表のときだけ） */
   focusRequest?: { id: number; seq: number } | null;
+  /** 「AIに頼む」で作りかけの予定。カード・時間軸に「ここに入る」と出す（保存前） */
+  ghost?: Schedule | null;
   /** 表示（カード一覧 / 時間軸 / 表）。渡したときは画面の中の切替ボタンを出さない */
   viewMode?: 'card' | 'timeline' | 'table';
   /** 開いたときに「自分の予定だけ」にする（作業者・FE 画面の「予定の詳細」から開いたとき） */
@@ -174,6 +183,7 @@ export const GridView: React.FC<GridViewProps> = ({
   profiles = [],
   viewMode: viewModeProp,
   focusRequest,
+  ghost,
   dayClose,
   onCloseDay,
   onReopenDay,
@@ -213,10 +223,11 @@ export const GridView: React.FC<GridViewProps> = ({
   // 予定表の 1 行を Excel の 1 行に
   const excelRowOf = (s: Schedule): (string | number)[] => {
     const staffMember = staff.find(st => st.id === s.staff_id);
+    const { type, box } = typeBoxForExport(s, currentTypeBoxOf(s));
     return [
       s.division || '',
-      s.type || '',
-      s.box || '',
+      type,
+      box,
       s.unit_number || '',
       s.property_name || '',
       s.work_type || '',
@@ -239,8 +250,11 @@ export const GridView: React.FC<GridViewProps> = ({
    * - 表で選んでいる絞り込み（担当者・状況・区分など）はそのまま効かせる
    * 戻り値は出した行の数（0 なら出していない）
    */
-  const exportRangeToExcel = (from: string, to: string): number => {
+  const exportRangeToExcel = async (from: string, to: string): Promise<number> => {
     const days = datesBetween(from, to);
+    // 表に出していない日の分も、タイプ・BOX を物件マスタから読んでから出す
+    const daySet = new Set(days);
+    await loadTypeBox(schedules.filter(s => daySet.has(s.date)));
     const multi = days.length > 1;
     const headers = [
       ...(multi ? ['日付'] : []),
@@ -363,6 +377,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 期間を選ぶ小さな窓（「Excelで開く」を押すと開く）
   const [excelRangeOpen, setExcelRangeOpen] = useState(false);
+  const [excelBusy, setExcelBusy] = useState(false);
   const [excelFrom, setExcelFrom] = useState(selectedDate);
   const [excelTo, setExcelTo] = useState(selectedDate);
   const excelRangeRef = useRef<HTMLDivElement | null>(null);
@@ -525,6 +540,8 @@ export const GridView: React.FC<GridViewProps> = ({
     try { localStorage.setItem('field_app_remaining_include_consignment', countConsignment ? '1' : '0'); } catch { /* noop */ }
   }, [countConsignment]);
   const { remaining: remainingCount, total: remainingTotal } = countRemaining(daySchedules, countConsignment);
+  // 障害・工事の件数。委託を数えるかは残件数の切り替えに合わせる
+  const kindCounts = countWorkKinds(countConsignment ? daySchedules : daySchedules.filter(s => !isConsignment(s)));
   // 管理者 未確認（完了・NG にされて、まだ管理者が確認していない予定）。押すと未確認だけに絞る
   const today = todayJst();
   // FTS の予定で担当が決まらないまま 10 分たったものを目立たせるため、今の時刻を 30 秒ごとに進める（2026-12-21 上田さん）
@@ -547,6 +564,8 @@ export const GridView: React.FC<GridViewProps> = ({
   // 県別・エリアが空の予定（大阪などの委託。住所からエリアを読むのが関東だけのため保存されていない）は、カードと同じく
   // 物件マスタ・LRT の住所から出す（読むだけ。2026-12-21 上田さん「ALSOKの予定って依頼番号で引いてるのにエリア出てこないの？」）
   const placeOf = usePlaceLabel(schedules);
+  // タイプ・BOX が空の予定は、号機から物件マスタの値を出す（見ている日だけ読む）
+  const typeBoxOf = useTypeBox(daySchedules);
   const placeChipOf = (s: Schedule): React.ReactNode => {
     const place = placeOf(s);
     return place ? <PlaceChip place={place} /> : null;
@@ -610,18 +629,8 @@ export const GridView: React.FC<GridViewProps> = ({
     }
   };
 
-  // 指定日に「休み」または「公休」が登録されているスタッフ名を集計
-  // 本日の公休（アバターを付けて出すので、名簿の人も一緒に持つ）
-  const holidayStaff = schedules
-    .filter(s => s.date === selectedDate && isPersonalLeave(s))
-    .map(s => {
-      const st = staff.find(st => st.id === s.staff_id) ?? findStaffByName(staff, s.staff_name);
-      // メンバーにいない人（シートの「近藤」など）は、行の拠点のエンジ名簿から 1 人に絞れたときだけ顔と情報を出す
-      const profile = st ? undefined : findProfileInBranch(profiles, s.staff_name, resolveScheduleBranch(s));
-      return { name: st ? getShortName(st.name) : getShortName(s.staff_name || ''), member: st, profile };
-    })
-    .filter(h => h.name)
-    .filter((h, i, all) => all.findIndex(x => x.name === h.name) === i);
+  // 本日の公休（外勤・内勤に分けて社員番号順。utils/leavePeople.ts）
+  const leaveGroups = leaveGroupsOf(schedules.filter(s => s.date === selectedDate), staff, profiles);
 
   // 全体事項: 行動予定表の 1 行目の社内予定（「吉沼：営業」→「営業対応：吉沼」、「賞与授与式 9:00（本社3F）」）。表には出さず、公休の右に出す
   const dayNotices = dayNoticesOf(
@@ -768,6 +777,9 @@ export const GridView: React.FC<GridViewProps> = ({
       : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);
+  // カード・時間軸には、「AIに頼む」で作りかけの予定も混ぜて出す（並べ替えの保存には入れない）
+  const cardSchedules = ghost && ghost.date === selectedDate ? [...sortedSchedules, ghost] : sortedSchedules;
+  const reorderCards = onReorder && ((orders: { id: number | string; sort_order: number }[]) => onReorder(orders.filter(o => !isGhost(o))));
 
   // 期間の予定を日ごとに（表の絞り込みを効かせ、LRT は除く）。Excel の期間の窓と出力で使う
   const schedulesByDateIn = (days: string[]): Map<string, Schedule[]> => {
@@ -787,7 +799,7 @@ export const GridView: React.FC<GridViewProps> = ({
 
   // 時間の置き方に使う位置・車の予約などは、カード表示と時間軸で 1 つを使い回す。
   // 切り替えのたびに読み直すと、読み終わったところでカードの位置が組み直されて最後に「カクッ」と跳ぶため
-  const planCtx = useDayPlanContext(sortedSchedules, staff, selectedDate, feEvents);
+  const planCtx = useDayPlanContext(cardSchedules, staff, selectedDate, feEvents);
   // エリアの区役所・市役所あたりの位置（人の枠の「回るエリア」を拠点から近い順に並べる）
   const areaPos = useAreaPositions(sortedSchedules);
   // 完了・NG にした人（結果のボタンに時刻と一緒に出す）
@@ -1723,7 +1735,8 @@ export const GridView: React.FC<GridViewProps> = ({
             const sched = sortedSchedules[r];
             const rowValues: unknown[] = [];
             for (let c = minCol; c <= maxCol; c++) {
-              rowValues.push(sched ? sched[GRID_COLUMNS[c]] : '');
+              const field = GRID_COLUMNS[c];
+              rowValues.push(!sched ? '' : field === 'type' || field === 'box' ? typeBoxForExport(sched, currentTypeBoxOf(sched))[field] : sched[field]);
             }
             values.push(rowValues);
           }
@@ -1881,6 +1894,7 @@ export const GridView: React.FC<GridViewProps> = ({
           </div>
 
           <div className="grid-header-top-right">
+            <WorkKindCounts count={kindCounts} scope={`${Number(selectedDate.slice(5, 7))}/${Number(selectedDate.slice(8, 10))}`} />
             <div className="remaining-counter-badge">
               <span className="counter-title">本日の残件数</span>
               <span className="counter-number">{remainingCount}</span>
@@ -2234,8 +2248,15 @@ export const GridView: React.FC<GridViewProps> = ({
                     <button
                       type="button"
                       className="excel-range-go"
-                      disabled={excelRangeCount === 0}
-                      onClick={() => { if (exportRangeToExcel(excelFrom, excelTo) > 0) setExcelRangeOpen(false); }}
+                      disabled={excelRangeCount === 0 || excelBusy}
+                      onClick={async () => {
+                        setExcelBusy(true);
+                        try {
+                          if ((await exportRangeToExcel(excelFrom, excelTo)) > 0) setExcelRangeOpen(false);
+                        } finally {
+                          setExcelBusy(false);
+                        }
+                      }}
                     >
                       <Download size={16} />
                       <span>出す</span>
@@ -2258,18 +2279,10 @@ export const GridView: React.FC<GridViewProps> = ({
         )}
       </div>
 
-      {!toolbarClosed && (holidayStaff.length > 0 || dayNotices.length > 0) && (
+      {!toolbarClosed && (leaveGroups.length > 0 || dayNotices.length > 0) && (
         <div className="holiday-summary-bar" style={{ margin: '0 0 0.75rem' }}>
-          {holidayStaff.length > 0 && <span className="holiday-label">本日の公休：</span>}
-          {holidayStaff.map(({ name, member, profile }) => (
-            <PersonHover key={name} {...personHoverProps(member, member?.name || name, profile)}>
-              <span className="holiday-badge" style={{ gap: '6px' }}>
-                {/* 対応者・同行者と同じアバター（写真が無ければ頭文字） */}
-                <StaffFace name={name} avatarUrl={member?.avatar_url ?? profile?.avatar_url} />
-                {name}
-              </span>
-            </PersonHover>
-          ))}
+          {leaveGroups.length > 0 && <span className="holiday-label">本日の公休：</span>}
+          <LeaveGroups groups={leaveGroups} hoverProps={p => personHoverProps(p.member, p.member?.name || p.name, p.profile)} />
           {dayNotices.length > 0 && (
             <span className="day-notices">
               <span className="day-notices-label"><Megaphone size={16} />全体事項：</span>
@@ -2326,12 +2339,12 @@ export const GridView: React.FC<GridViewProps> = ({
           ) : viewMode === 'card' && !showTimeAxis ? (
             <div style={zoomLevel !== 100 ? { zoom: `${zoomLevel}%` } : undefined}>
               <StaffLaneBoard
-                schedules={sortedSchedules}
+                schedules={cardSchedules}
                 staff={staff}
                 canEdit={isAdmin}
                 activeLocks={activeLocks}
                 onOpenEditModal={onOpenEditModal}
-                onReorder={onReorder}
+                onReorder={reorderCards}
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
@@ -2341,14 +2354,14 @@ export const GridView: React.FC<GridViewProps> = ({
           ) : (
             <div style={zoomLevel !== 100 ? { zoom: `${zoomLevel}%` } : undefined}>
               <StaffTimelineBoard
-                schedules={sortedSchedules}
+                schedules={cardSchedules}
                 staff={staff}
                 date={selectedDate}
                 planCtx={planCtx}
                 canEdit={isAdmin}
                 activeLocks={activeLocks}
                 onOpenEditModal={onOpenEditModal}
-                onReorder={onReorder}
+                onReorder={reorderCards}
                 feEvents={feEvents}
                 onSetProgress={isAdmin ? onSetProgress : undefined}
                 loadStatusHistory={loadStatusHistory}
@@ -2587,7 +2600,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 2)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 2)) e.stopPropagation(); }}
                     >
-                      <TypeChip type={schedule.type} />
+                      <TypeChip value={typeBoxOf(schedule)} />
                       {isBottomRightSelectedCell(rowIndex, 2) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2597,7 +2610,7 @@ export const GridView: React.FC<GridViewProps> = ({
                       onMouseEnter={() => handleCellMouseEnter(rowIndex, 3)}
                       onDoubleClick={(e) => { if (startInlineEdit(rowIndex, 3)) e.stopPropagation(); }}
                     >
-                      <BoxChip box={schedule.box} />
+                      <BoxChip value={typeBoxOf(schedule)} />
                       {isBottomRightSelectedCell(rowIndex, 3) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
@@ -2811,6 +2824,8 @@ export const GridView: React.FC<GridViewProps> = ({
                             <>
                               <span className="btn-result-label">
                                 {resultTone(shownResult) === 'done' && <CheckCircle2 size={12} />}
+                                {/* 色は「管理者が確認したか」に使うので、NG は × で見分ける（未確認は完了も NG もオレンジ・2026-12-28 上田さん） */}
+                                {resultTone(shownResult) === 'ng' && <XCircle size={12} />}
                                 {resultTone(shownResult) === 'cancel' && <Ban size={12} />}
                                 <span className="btn-result-text">{resultLabel(shownResult)}</span>
                               </span>

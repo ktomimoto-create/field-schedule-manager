@@ -24,6 +24,8 @@ const ONLY = arg('only', '');
 const AVG = Number(arg('avg', '0.8'));
 const MAX = Number(arg('max', '1.2'));
 const SHOW_ALL = process.argv.includes('--all');
+// 仮の予定と名簿（未ログインでは本番の表を読めないので、画面に出すものを持たせる）
+const SAMPLE_DATA = readFileSync(new URL('./align-sample.js', import.meta.url), 'utf8');
 const SHOTS = arg('shots', ''); // 撮った画面を残すフォルダ
 const CHROME = process.env.CHROME_PATH || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -60,6 +62,8 @@ const collect = () => {
   };
   const iconOf = n => {
     if (n.nodeType !== 1 || !seen(n)) return null;
+    // 人の顔（写真・頭文字の丸）も、丸の枠の中心で隣の字と比べる
+    if (n.matches('.sc-avatar')) return n;
     if (n.tagName.toLowerCase() === 'svg') return n;
     if ((n.textContent || '').trim()) return null;
     const s = n.querySelectorAll('svg');
@@ -88,17 +92,20 @@ const collect = () => {
   };
   // アイコンの絵の上下の中心（枠の中の絵の偏りを知っておき、描かれた位置から枠の中心を逆算する）
   const glyphCenter = (icon, s) => {
+    if (icon.tagName.toLowerCase() !== 'svg') return null;
     const g = icon.getBBox(), vb = icon.viewBox.baseVal;
     return vb?.height && g.height ? s.top + ((g.y + g.height / 2 - vb.y) / vb.height) * s.height : null;
   };
   const out = [];
   const name = el => `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : ''}`;
   for (const p of document.querySelectorAll('body *')) {
-    if (p.closest('svg') || p.closest('.gm-style') || !p.querySelector('svg')) continue;
-    const kids = [...p.childNodes].filter(n => (n.nodeType === 3 ? n.data.trim() : n.nodeType === 1 && seen(n) && n.getBoundingClientRect().width > 0 && (n.textContent.trim() || n.matches('svg') || n.querySelector('svg'))));
+    if (p.closest('svg') || p.closest('.gm-style') || !p.querySelector('svg, .sc-avatar')) continue;
+    const kids = [...p.childNodes].filter(n => (n.nodeType === 3 ? n.data.trim() : n.nodeType === 1 && seen(n) && n.getBoundingClientRect().width > 0 && (n.textContent.trim() || n.matches('svg, .sc-avatar') || n.querySelector('svg, .sc-avatar'))));
     for (let i = 0; i + 1 < kids.length; i++) {
       const [a, b] = [kids[i], kids[i + 1]];
-      const icon = iconOf(a) || iconOf(b);
+      // 見出し＋「顔と名前」の並び（公休の「外勤」など）は、見出しと最初の顔で比べる
+      const face = b.nodeType === 1 && a.nodeType === 1 && !a.querySelector('.sc-avatar') && b.firstElementChild?.matches('.sc-avatar') ? b.firstElementChild : null;
+      const icon = iconOf(a) || iconOf(b) || face;
       const other = iconOf(a) ? b : a;
       // 中に別のアイコンがある部品はその中で測る。顔の丸は右下の印が字に重なるので測らない
       if (icon && other.nodeType === 1 && (other.querySelector('svg'))) continue;
@@ -210,7 +217,7 @@ const measureView = async (v, dir) => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: v.size.mobile });
   const scales = scalesOf(v);
   await sizeOf(scales[0]);
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('field_app_sandbox_mode', 'true');` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('field_app_sandbox_mode', 'true');${SAMPLE_DATA}` });
   // 地図は測らない。読み込むと描画が続いて画面を撮れないことがあり、地図の利用回数も増える
   await send('Network.enable');
   await send('Network.setBlockedURLs', { urls: ['*maps.googleapis.com*', '*maps.gstatic.com*'] });

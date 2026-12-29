@@ -200,6 +200,7 @@
 /* 地図 */
 .dm-map-wrap {
   position: relative;
+  container: dm-map / inline-size;
   min-height: 360px;
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
@@ -248,15 +249,19 @@
 }
 .dm-site-pin-body {
   position: absolute;
-  left: -8px;
-  top: -22px;
-  width: 16px;
-  height: 16px;
+  left: -10px;
+  top: -25px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   border: 2px solid #fff;
   border-radius: 50% 50% 50% 0;
   background: var(--c);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  /* 白いふちは明るい地図に溶けるので、外側にもう 1 本濃い線を付ける */
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6), 0 1px 4px rgba(0, 0, 0, 0.4);
   transform: rotate(-45deg);
 }
 .dm-site-pin.is-selected .dm-site-pin-body {
@@ -265,7 +270,16 @@
   width: 28px;
   height: 28px;
   border-width: 2px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+/* 完了のしるしは一覧と同じ緑 */
+.dm-site-pin-check {
+  flex: none;
+  transform: rotate(45deg);
+  color: #4ade80;
+}
+.dm-site-pin.is-done .dm-site-pin-no {
+  color: #4ade80;
 }
 /* 同じ敷地の訪問をまとめたピン（番号が「1・2」と長いので一回り大きく） */
 .dm-site-pin.is-group .dm-site-pin-body {
@@ -581,8 +595,9 @@
 
 /* 左を担当ごとのカードにした分、少し広げる */
 .dm-view {
-  /* 見出しに乗り物の枠（6em・約 65px）を足した分広げ、バーの長さを保つ（2026-12-22。420px → 490px） */
-  grid-template-columns: 490px minmax(0, 1fr);
+  /* 見出しに乗り物の枠（6em・約 65px）を足した分広げ、バーの長さを保つ（2026-12-22。420px → 490px）。
+     遅れの欄を広げた分も足す（2026-12-28。490px → 503px） */
+  grid-template-columns: 503px minmax(0, 1fr);
 }
 .dm-board .timeline-container.is-embedded {
   height: auto;
@@ -642,7 +657,7 @@
 .dm-seg:only-child { border-radius: 4px; }
 .dm-seg.is-done { background: color-mix(in oklch, var(--dm-prog-b) var(--tone, 100%), var(--dm-prog-a)); }
 .dm-seg.is-moving { background: color-mix(in srgb, #2563eb 22%, transparent); box-shadow: inset 0 0 0 1px #2563eb; }
-.dm-seg.is-working { background: color-mix(in srgb, #0891b2 24%, transparent); box-shadow: inset 0 0 0 1px #0891b2; }
+.dm-seg.is-working { background: color-mix(in srgb, #d97706 24%, transparent); box-shadow: inset 0 0 0 1px #d97706; }
 /* 残りの件数。数字の桁が全員で縦にそろうよう固定の幅にする */
 .dm-left {
   flex: 0 0 auto;
@@ -735,9 +750,8 @@
 }
 /* いまの遅れ「+15分」（無い人も同じ幅を取る）。1〜9 分は黄、10 分以上は赤 */
 .dm-board .dm-delay {
-  /* 「+360分」まで入る固定の幅 */
-  flex: 0 0 3.3em;
-  overflow: hidden;
+  /* 「+360分」まで入る固定の幅（太字の実測 4.12em。3.3em では「分」が切れた。2026-12-28） */
+  flex: 0 0 4.4em;
   font-size: 0.72rem;
   font-weight: 700;
   text-align: right;
@@ -838,6 +852,61 @@
 .dm-tool:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
+}
+/* ピンを立てる: 何のボタンか分かるよう、これだけ文字を付ける。印は立つピンと同じ赤 */
+.dm-tool-drop {
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.dm-tool-drop svg {
+  color: #dc2626;
+}
+/* 未完了・完了のピンだけにする切替 */
+.dm-tool-pins {
+  gap: 8px;
+  width: auto;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.dm-mini-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: #7c3aed;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6);
+  transform: rotate(-45deg);
+}
+.dm-mini-pin.is-done {
+  background: #0f172a;
+}
+.dm-mini-pin svg {
+  color: #4ade80;
+  transform: rotate(45deg);
+}
+/* 地図が狭いとき、右上の人のカードの下に操作ボタンが隠れないようにする: 未完了・完了は印だけにし、まだ足りなければ折り返す */
+@container dm-map (max-width: 900px) {
+  .dm-tool-pins {
+    width: 32px;
+    padding: 0;
+  }
+  .dm-tool-pins .dm-tool-text {
+    display: none;
+  }
+}
+@container dm-map (max-width: 800px) {
+  .dm-view:not(.is-compact) .dm-map-wrap:has(.dm-card) .dm-tools {
+    max-width: calc(100% - 330px);
+  }
 }
 /* 地図の種類のメニュー（ボタンの下に開く） */
 .dm-tool-menu {
@@ -1074,6 +1143,167 @@
   font-family: "BIZ UDゴシック", "BIZ UDGothic", sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* 地図に立てるピンと、そこから近い人の一覧 */
+.dm-drop-pin {
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -96%);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+}
+.dm-drop-pin svg {
+  display: block;
+}
+.dm-drop-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0;
+}
+.dm-drop-search input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-glass);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.dm-drop-search input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+.dm-drop-candidate {
+  display: block;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dm-drop-candidate:hover {
+  background: var(--bg-tertiary);
+}
+.dm-drop-candidate:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.dm-drop-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.dm-drop-body {
+  padding: 8px;
+  overflow-y: auto;
+}
+.dm-drop-body > :not(.dm-place-fe):not(.dm-drop-candidate) {
+  padding: 0 6px;
+}
+.dm-drop-addr {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.dm-drop .dm-place-fe {
+  row-gap: 0;
+  padding: 6px;
+}
+.dm-drop-from {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* ピンを何番のあとに回すか（番号のピンを押したとき）の順路 */
+.dm-insert {
+  margin-bottom: 8px;
+}
+.dm-insert-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.dm-insert-name {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.dm-insert-add {
+  color: #dc2626;
+  font-weight: 700;
+  white-space: nowrap;
+}
+body.dark-theme .dm-insert-add {
+  color: #f87171;
+}
+.dm-insert-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dm-insert-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dm-insert-steps li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.dm-insert-steps li.is-leg {
+  display: block;
+  margin-left: 9px;
+  padding: 2px 0 2px 17px;
+  border-left: 2px solid #dc2626;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dm-insert-no {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* 完了は地図のピンと同じく、濃い紺に緑の番号 */
+.dm-insert-no.is-done {
+  color: #4ade80;
+  box-shadow: 0 0 0 1px var(--border-glass);
+}
+.dm-insert-no.is-pin {
+  background: #dc2626;
+}
+.dm-insert-place {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* ピンを挟む元の番号 */
+.dm-site-pin.is-selected.is-insert .dm-site-pin-body {
+  box-shadow: 0 0 0 3px #dc2626, 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 /* 地図の上の拠点のピン（名札＋矢印。矢印の先が地点） */
@@ -1409,4 +1639,10 @@
 /* 閉じた人の全体事項の札が、下の人の枠に当たらないよう下にもすき間を取る（2026-12-22 上田さん「閉じた時に帰社後面談が下の枠とぶつかってるよ」） */
 .staff-board-column.is-collapsed .dm-notices.is-person {
   padding-bottom: 8px;
+}
+/* 操作ボタンが 2 段に折り返しているとき（上の .dm-tools）は、その下に出す */
+@container dm-map (max-width: 800px) {
+  .dm-view:not(.is-compact) .dm-map-wrap:has(.dm-card) :is(.dm-places, .dm-map-badge) {
+    top: 102px;
+  }
 }

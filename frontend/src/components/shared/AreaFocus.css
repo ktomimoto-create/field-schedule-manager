@@ -1,0 +1,72 @@
+/* エリアの札を押したときの強調（札そのものの色は utils/areaNeighbors.ts の areaFocusCss） */
+[data-place] {
+  cursor: pointer;
+}
+[data-place]:hover {
+  filter: brightness(1.08);
+}
+/* カードの札は 16px の行に入っていて、外側の輪は上下が欠けるので、内側に付ける */
+.lane-place-chip {
+  --focus-ring: inset 0 0 0 1px;
+}
+/* 下の真ん中はコピーの知らせ・一括操作のバーが使うので、左下に出す。
+   高さは表の下の余白（件数の行）に収め、最後の行に重ねない */
+.area-focus-bar {
+  position: fixed;
+  left: 24px;
+  bottom: 8px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: min(960px, calc(100vw - 48px));
+  padding: 4px 6px 4px 14px;
+  border-radius: 20px;
+  background: var(--bg-secondary);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.1);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.area-focus-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+.area-focus-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--place-color, var(--text-muted));
+}
+.area-focus-near {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.area-focus-near b {
+  margin-right: 8px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.area-focus-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.area-focus-close:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}

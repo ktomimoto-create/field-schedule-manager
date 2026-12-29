@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, CircleSlash, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, XCircle, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { getShortName, normalizeTargetTime, compareSchedules } from '../types';
+import { activeVisitsOf } from '../utils/activeVisits';
 import {
   buildDayState,
   FE_EVENT_LABELS,
@@ -35,6 +36,14 @@ const STAGE: Record<VisitStage, { icon: LucideIcon; label: string }> = {
   moving: { icon: Navigation, label: '移動中' },
   working: { icon: Wrench, label: '作業中' },
   done: { icon: CheckCircle2, label: '完了' },
+};
+
+/** 一覧の右の札: 結果がキャンセル・NG の訪問は、段階（未着手など）でなく結果を出す */
+const visitBadge = (stage: VisitStage, result: string | null | undefined): { icon: LucideIcon; label: string; tone: string } => {
+  const r = (result || '').trim();
+  if (r === 'キャンセル') return { icon: CircleSlash, label: 'キャンセル', tone: 'cancelled' };
+  if (r === 'NG' && stage !== 'done') return { icon: XCircle, label: 'NG', tone: 'ng' };
+  return { ...STAGE[stage], tone: stage };
 };
 
 const BUTTON: Record<FeEventKind, { icon: LucideIcon; text: string }> = {
@@ -292,7 +301,9 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   // 予定完了確定した日の訪問は、到着・作業完了を押せない（予定を書き換えるため。DB でも断る）
   const closedNow = !!(next?.visit && (next.kind === 'arrive' || next.kind === 'finish') && closedFor?.(next.visit.schedule));
   const disabled = busy || (!isSandbox && feUnavailable) || blockedDemo || !next || closedNow;
-  const doneCount = day.visits.filter(v => v.stage === 'done').length;
+  // キャンセルは数えず、NG は終わったものにする（動態マップの「残り」と同じ）
+  const counted = activeVisitsOf(day.visits);
+  const doneCount = counted.filter(v => v.stage === 'done').length;
 
   return (
     <div className="fe-view">
@@ -313,7 +324,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
             {myTransport && <TransportBadge transport={myTransport} />}
           </span>
         </div>
-        <span className="fe-progress sc-num" title="完了した訪問 / 今日の訪問">{doneCount}/{day.visits.length}</span>
+        <span className="fe-progress sc-num" title="終わった訪問（完了・NG） / 今日の訪問（キャンセルを除く）">{doneCount}/{counted.length}</span>
         {onOpenSchedules && (
           <button
             type="button"
@@ -347,7 +358,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         ) : (
           <div className="fe-next-target is-plain">
             {next?.kind === 'shift_start' && '勤務を始めるときに押してください'}
-            {next?.kind === 'shift_end' && (day.visits.length ? '今日の訪問はすべて完了しました' : '今日の訪問の予定はありません')}
+            {next?.kind === 'shift_end' && (counted.length ? '今日の訪問はすべて終わりました' : '今日の訪問の予定はありません')}
             {!next && `お疲れさまでした（勤務終了 ${day.shiftEndAt ? jstHm(day.shiftEndAt) : ''}）`}
           </div>
         )}
@@ -394,10 +405,11 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
 
       <ol className="fe-visits">
         {day.visits.map((v, i) => {
-          const st = STAGE[v.stage];
+          const st = visitBadge(v.stage, v.schedule.result);
+          const closed = st.tone === 'cancelled' || st.tone === 'ng';
           const isTarget = next?.visit?.schedule.id === v.schedule.id;
           return (
-            <li key={v.schedule.id} className={`fe-visit stage-${v.stage}${isTarget ? ' is-target' : ''}`}>
+            <li key={v.schedule.id} className={`fe-visit stage-${closed ? 'done' : v.stage}${isTarget ? ' is-target' : ''}`}>
               <span className="fe-visit-no sc-num">{i + 1}</span>
               <div className="fe-visit-body">
                 <VisitSummary schedule={v.schedule} />
@@ -408,11 +420,11 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
                 </div>
               </div>
               <div className="fe-visit-side">
-                <span className={`fe-stage stage-${v.stage}`}>
+                <span className={`fe-stage stage-${st.tone}`}>
                   <st.icon size={12} />
                   {st.label}
                 </span>
-                {onReorder && v.stage === 'todo' && (
+                {onReorder && v.stage === 'todo' && !closed && (
                   <span className="fe-move">
                     <button
                       type="button"

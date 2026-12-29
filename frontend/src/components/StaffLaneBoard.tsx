@@ -6,12 +6,14 @@ import { progressOf, statusMeta, summarizeDescription, workTypeKey, type Progres
 import type { FeEvent } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { placeKeyOf } from '../utils/areaNeighbors';
 import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
 import { placeTone, placeToneTitle } from '../utils/placeTone';
 import { compareLanes } from '../utils/laneOrder';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import { isFinishedSchedule, orderFinishedFirst } from '../utils/finishedOrder';
 import { personNameLines } from '../utils/personName';
+import { isGhost } from '../utils/askDraft';
 import './StaffLaneBoard.css';
 
 /** 担当が入っていない予定のまとめ */
@@ -81,7 +83,7 @@ export const VisitCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?:
           </span>
         )}
         {place ? (
-          <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+          <span className="lane-place-chip" data-place={placeKeyOf(place) || undefined} title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
             {/* \u4e38\u30fb\u67a0\u7dda\u30fb\u8584\u3044\u80cc\u666f\u306f\u770c\u306e\u8272\uff08\u770c\u3054\u3068\u306b 1 \u8272\uff09 */}
             <span className="lane-place-dot" aria-hidden="true" />
             <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
@@ -169,7 +171,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
 
   if (lanes.length === 0) return <div className="lane-empty">登録された予定はありません</div>;
 
-  const totalVisits = schedules.filter(s => s.status !== 'cancelled').length;
+  const totalVisits = schedules.filter(s => s.status !== 'cancelled' && !isGhost(s)).length;
   const doneVisits = schedules.filter(s => s.result === '完了').length;
 
   const drop = async (lane: Lane, targetId: number | string) => {
@@ -195,7 +197,7 @@ export const StaffLaneBoard: React.FC<Props> = ({ schedules, staff, canEdit, act
       </div>
       {lanes.map(lane => {
         const done = lane.items.filter(x => x.result === '完了').length;
-        const live = lane.items.filter(x => x.status !== 'cancelled').length;
+        const live = lane.items.filter(x => x.status !== 'cancelled' && !isGhost(x)).length;
         return (
           <div key={lane.key} className="lane-row">
             <div className="lane-person">

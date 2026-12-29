@@ -1,5 +1,6 @@
 import { supabase } from '../supabaseClient';
 import type { Schedule } from '../types';
+import { activeVisitsOf, nextVisitOf } from './activeVisits';
 import type { FeEventsApi } from './feEventsReader';
 import { isInOffice } from './timeline/workTone';
 
@@ -257,8 +258,8 @@ export const buildDayState = (visitsInOrder: Schedule[], events: FeEvent[]): Day
   if (!shiftStart) {
     next = { kind: 'shift_start', visit: null };
   } else if (!shiftEnd) {
-    const active = visits.find(v => v.stage === 'moving' || v.stage === 'working');
-    const target = active || visits.find(v => v.stage === 'todo') || null;
+    // 結果がキャンセル・NG の訪問は、もう行かないので飛ばす（向かっている途中でキャンセルになったときも）
+    const target = nextVisitOf(activeVisitsOf(visits));
     if (target) {
       // 社内の予定は出発を飛ばし、いきなり開始（到着の記録）にする
       const first: FeEventKind = target.inOffice ? 'arrive' : 'depart';

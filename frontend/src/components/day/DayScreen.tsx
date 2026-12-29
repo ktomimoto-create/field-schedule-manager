@@ -5,7 +5,9 @@ import { canManageSchedules, getShortName, splitCoWorkers } from '../../types'
 import { useViewport } from '../../hooks/useViewport'
 import { addDays, nowHmJst, todayJst, weekdayJa } from '../../utils/timeline/dates'
 import { progressOf } from '../../utils/timeline/progress'
-import { isFieldJob, isHoliday } from '../../utils/timeline/workTone'
+import { isFieldJob } from '../../utils/timeline/workTone'
+import { leaveGroupsOf, leaveText } from '../../utils/leavePeople'
+import type { ProfileCard } from '../../utils/staffBranch'
 import { ActionCardView } from '../action/ActionCardView'
 import { ReportModal } from '../ReportModal'
 import { DayGanttView } from './DayGanttView'
@@ -24,6 +26,7 @@ interface Props {
   /** 拠点で絞った、行動予定へ移した予定（is_transferred = 1） */
   schedules: Schedule[]
   staff: Staff[]
+  profiles?: ProfileCard[]
   role: UserRole
   currentStaffId: number | null
   date: string
@@ -40,7 +43,7 @@ interface Props {
 
 const uniq = (list: string[]) => [...new Set(list.filter(Boolean))]
 
-export function DayScreen({ schedules, staff, role, currentStaffId, date, onDateChange, focusStaffId, onOpenEdit, onOpenDetail, onUpdateResult, feEvents }: Props) {
+export function DayScreen({ schedules, staff, profiles, role, currentStaffId, date, onDateChange, focusStaffId, onOpenEdit, onOpenDetail, onUpdateResult, feEvents }: Props) {
   const { isMobile } = useViewport()
   const canManage = canManageSchedules(role)
   const [showAll, setShowAll] = useState(false)
@@ -60,7 +63,7 @@ export function DayScreen({ schedules, staff, role, currentStaffId, date, onDate
 
   const jobs = scoped.filter(isFieldJob)
   const doneCount = jobs.filter(s => progressOf(s) === 'done').length
-  const holidayNames = uniq(daySchedules.filter(isHoliday).map(s => getShortName(staff.find(st => st.id === s.staff_id)?.name ?? '')))
+  const leaveGroups = leaveGroupsOf(daySchedules, staff, profiles)
   const coWorkers = allMode ? [] : uniq(scoped.flatMap(s => splitCoWorkers(s.co_worker, staff)).map(getShortName))
 
   const canReportFor = (s: Schedule) => canManage || (currentStaffId !== null && s.staff_id === currentStaffId)
@@ -119,10 +122,10 @@ export function DayScreen({ schedules, staff, role, currentStaffId, date, onDate
             同行 {coWorkers.join('・')}
           </span>
         )}
-        {holidayNames.length > 0 && (
+        {leaveGroups.length > 0 && (
           <span className="ds-chip">
             <CalendarOff size={16} />
-            休み {holidayNames.join('・')}
+            公休 {leaveText(leaveGroups)}
           </span>
         )}
 

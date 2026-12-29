@@ -3,7 +3,8 @@ import type { Staff, WorkType, UserRole, Branch } from '../types';
 import { normalizeRole, resolveStaffBranch, BRANCH_SHORT, BRANCH_NAMES, ENG_DEPARTMENTS, branchFromDepartment, splitKnownSurname } from '../types';
 import { AuditLogView } from './AuditLogView';
 import { Users, Sliders, History, Plus, Trash2, Edit2, Check, X, Shield, ChevronUp, ChevronDown, Database, RefreshCw, Building2, Eye } from 'lucide-react';
-import { supabase, talkScriptSupabase } from '../supabaseClient';
+import { supabase } from '../supabaseClient';
+import { fetchStaffDirectory, type DirectoryProfile } from '../utils/staffDirectory';
 
 import './MasterManagementView.css';
 import { Spinner } from './shared/Spinner';
@@ -12,6 +13,10 @@ import { compareStaffByCode } from '../utils/laneOrder';
 import { PRESENCE_LABEL, presenceOf, type PersonPresence } from '../utils/presenceState';
 import { PresenceDot } from './shared/PresenceDot';
 import { formatLastLogin, lastLoginMap, lastLoginOf, lastLoginTitle, type LastLoginRow } from '../utils/lastLogin';
+
+// 同期・自動入力の対象（エンジニアリング事業部の在籍者）
+const isActiveEngMember = (p: DirectoryProfile) =>
+  (ENG_DEPARTMENTS as readonly string[]).includes(p.department ?? '') && p.status !== 'retired' && p.is_active !== false;
 
 interface MasterManagementViewProps {
   currentUserRole: UserRole;
@@ -111,18 +116,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
   useEffect(() => {
     if (activeSubTab === 'staff') {
       setLoadingEngMembers(true);
-      talkScriptSupabase
-        .from('profiles')
-        .select('employee_id, display_name, email, section, department, status, is_active, avatar_url')
-        .in('department', [...ENG_DEPARTMENTS])
-        .order('employee_id', { ascending: true })
-        .then(({ data, error }) => {
-          setLoadingEngMembers(false);
-          if (!error && data) {
-            const activeOnly = data.filter(p => p.status !== 'retired' && p.is_active !== false);
-            setEngMembers(activeOnly);
-          }
-        });
+      fetchStaffDirectory()
+        .then(all => {
+          const activeOnly = all.filter(isActiveEngMember);
+          activeOnly.sort((a, b) => String(a.employee_id ?? '').localeCompare(String(b.employee_id ?? '')));
+          setEngMembers(activeOnly);
+        })
+        .catch(e => console.warn('社員の候補を読み込めませんでした', e))
+        .finally(() => setLoadingEngMembers(false));
     }
   }, [activeSubTab]);
 
@@ -153,16 +154,10 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
     setIsSyncing(true);
     try {
       // 1. 外部 profiles の取得（エンジニアリング事業部・在籍者のみ）
-      const { data: profiles, error: profError } = await talkScriptSupabase
-        .from('profiles')
-        .select('display_name, email, employee_id, department, status, is_active')
-        .in('department', [...ENG_DEPARTMENTS]);
-
-      if (profError) {
-        throw new Error(`外部プロフィールの取得に失敗しました: ${profError.message}`);
-      }
-
-      const activeProfiles = (profiles || []).filter(p => p.status !== 'retired' && p.is_active !== false);
+      const profiles = await fetchStaffDirectory().catch((e: Error) => {
+        throw new Error(`外部プロフィールの取得に失敗しました: ${e.message}`);
+      });
+      const activeProfiles = profiles.filter(isActiveEngMember);
 
       if (activeProfiles.length === 0) {
         throw new Error('エンジニアリング事業部の社員データが見つかりませんでした。');
@@ -766,12 +761,14 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
               <table className="master-table">
                 <thead>
                   <tr>
-                    <th>氏名</th>
+                    {/* 全部の列に幅を決めておく。決めていない列があると、広い画面で余った幅がそこだけに寄る（2026-12-25 上田さん）。
+                        minWidth は、狭い画面で編集を押したときに入力欄の字が切れない幅 */}
+                    <th style={{ width: '170px' }}>氏名</th>
                     <th style={{ width: '40px', textAlign: 'center' }}>拠点</th>
-                    <th>メールアドレス</th>
-                    <th style={{ width: '66px' }}>社員番号</th>
+                    <th style={{ width: '210px' }}>メールアドレス</th>
+                    <th style={{ width: '92px', minWidth: '92px' }}>社員番号</th>
                     <th style={{ width: '110px' }}>デフォルトコース</th>
-                    <th style={{ width: '96px' }}>アクセス権限</th>
+                    <th style={{ width: '128px', minWidth: '122px' }}>アクセス権限</th>
                     <th
                       style={{ width: '88px', textAlign: 'center' }}
                       title="オンライン: 開いていて 15 分以内に操作した人／退席中: 15 分以上操作なし／オフライン: 30 分以上操作なし、または画面を閉じている"
@@ -784,7 +781,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                     >
                       最終ログイン
                     </th>
-                    <th style={{ width: '48px' }}>状態</th>
+                    <th style={{ width: '92px', minWidth: '84px', textAlign: 'center' }}>状態</th>
                     <th style={{ width: '98px', textAlign: 'center' }} title="スモール対象メンバー。印のある人の予定はシートから取り込まず、システムで入力します">システム入力</th>
                     <th style={{ width: '64px', textAlign: 'center' }}>アクション</th>
                   </tr>
@@ -804,13 +801,13 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                                 src={st.avatar_url} 
                                 alt={st.name} 
                                 className="master-staff-avatar" 
-                                style={{ width: '28px', height: '28px', borderRadius: '50%', objectFit: 'cover' }}
+                                style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover' }}
                               />
                             ) : (
                               <div className="master-staff-avatar-placeholder" style={{ 
                                 backgroundColor: 'var(--primary)', 
-                                width: '28px', 
-                                height: '28px', 
+                                width: '26px', 
+                                height: '26px', 
                                 borderRadius: '50%', 
                                 display: 'flex', 
                                 alignItems: 'center', 
@@ -895,17 +892,17 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             />
                           ) : normalizeRole(st.role) === 'developer' ? (
                             <span className="badge-admin">
-                              <Shield size={10} style={{ marginRight: '2px' }} />
+                              <Shield size={12} />
                               開発者
                             </span>
                           ) : normalizeRole(st.role) === 'manager' ? (
                             <span className="badge-admin" style={{ opacity: 0.85 }}>
-                              <Shield size={10} style={{ marginRight: '2px' }} />
+                              <Shield size={12} />
                               予定管理者
                             </span>
                           ) : normalizeRole(st.role) === 'viewer' ? (
-                            <span className="text-muted" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
-                              <Eye size={10} style={{ marginRight: '2px' }} />
+                            <span className="text-muted master-role-viewer" title="予定管理者の画面を見るだけ（直せない）。予定の担当者の一覧には出ない">
+                              <Eye size={12} />
                               閲覧者
                             </span>
                           ) : (
@@ -942,7 +939,7 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                             );
                           })()}
                         </td>
-                        <td>
+                        <td style={{ textAlign: 'center' }}>
                           {isEditing ? (
                             <Select
                               className="form-control form-control-sm"

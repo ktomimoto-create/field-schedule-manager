@@ -9,12 +9,14 @@ import { isOfficeWork } from '../utils/timeline/workTone';
 import { StaffAvatar } from './ScheduleCards';
 import { UNASSIGNED } from './StaffLaneBoard';
 import { usePlaceLabel, type PlaceLabel } from '../utils/usePlaceLabel';
+import { placeKeyOf } from '../utils/areaNeighbors';
 import { placeToneTitle } from '../utils/placeTone';
 import { ProgressMenu, type StatusHistoryItem } from './ProgressMenu';
 import type { Progress } from '../utils/scheduleDisplay';
 import { MOVE_BUFFER_MIN, planRoute, totalTravel, WORK_MIN, type LegKind, type TravelMode } from '../utils/route';
 import { planPersonDay, type DayPlanContext, type PlannedVisit } from '../utils/dayPlan';
 import './StaffLaneBoard.css';
+import { isGhost } from '../utils/askDraft';
 import './StaffTimelineBoard.css';
 import { compareLanes } from '../utils/laneOrder';
 import { stageOf, STAGE_TEXT, type Stage } from '../utils/stage';
@@ -54,7 +56,7 @@ const GanttCardBody: React.FC<{ schedule: Schedule; no: number; noLabel?: string
       <span className="lane-unit">{s.unit_number || ''}</span>
       {lock && <Lock size={12} className="lane-lock" />}
       {place && (
-        <span className="lane-place-chip" title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
+        <span className="lane-place-chip" data-place={placeKeyOf(place) || undefined} title={placeToneTitle(place)} style={{ '--place-color': place.color } as React.CSSProperties}>
           <span className="lane-place-dot" aria-hidden="true" />
           <span className="lane-place-text">{place.areaLabel || place.prefLabel}</span>
         </span>
@@ -216,7 +218,7 @@ export const StaffTimelineBoard: React.FC<Props> = ({ schedules, staff, date, pl
         mode,
         lunch,
         done: g.items.filter(x => x.result === '完了').length,
-        live: g.items.filter(x => x.status !== 'cancelled').length,
+        live: g.items.filter(x => x.status !== 'cancelled' && !isGhost(x)).length,
       });
     }
     // カード表示と同じ行・同じ順（社員を写真あり→なしの社員番号順 → 委託 → 協力会社など → 担当未定）。切り替えても行が動かないようにする

@@ -13,11 +13,15 @@ export interface OverzoomTile {
   top: number;
 }
 
-/** 出さない（範囲の外・拡大しすぎ）なら null。x は経度方向に折り返す */
-export const overzoomTile = (cx: number, cy: number, zoom: number, maxNativeZoom: number, maxOverzoom: number): OverzoomTile | null => {
+/**
+ * 出さない（範囲の外・拡大しすぎ）なら null。x は経度方向に折り返す。
+ * zoomStep: タイルがある拡大の間隔。2 なら偶数の拡大だけにあり、奇数の拡大では 1 段粗いタイルを引き伸ばす
+ */
+export const overzoomTile = (cx: number, cy: number, zoom: number, maxNativeZoom: number, maxOverzoom: number, zoomStep = 1): OverzoomTile | null => {
   const n = 2 ** zoom;
   if (cy < 0 || cy >= n) return null;
-  const d = Math.max(0, zoom - maxNativeZoom);
+  const native = Math.min(zoom, maxNativeZoom);
+  const d = zoom - (native - (native % zoomStep));
   if (d > maxOverzoom) return null;
   const x = ((cx % n) + n) % n;
   const k = 2 ** d;

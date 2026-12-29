@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
   SquarePen,
   Users,
   X,
@@ -25,6 +26,8 @@ import type { Branch, Schedule, Staff, UserRole } from '../../types'
 import { BRANCH_SHORT, canManageSchedules, getShortName } from '../../types'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import { dayNoticesOf } from '../../utils/dayNotices'
+import { leaveGroupsOf } from '../../utils/leavePeople'
+import type { ProfileCard } from '../../utils/staffBranch'
 import { appendCancelReason, resultChange, type ResultChoice } from '../../utils/result'
 import { isAddedSchedule } from '../../utils/addedSchedule'
 import { getHolidaySet } from '../../utils/holidays'
@@ -35,7 +38,6 @@ import { resultConfirmOptions } from '../shared/resultConfirm'
 import {
   RUN_STATE_LABEL,
   dayStats,
-  holidayNames,
   isFieldRun,
   monthDayCounts,
   orderRuns,
@@ -66,6 +68,8 @@ interface Props {
   /** 全部の予定（現地対応者の明日以降に使う） */
   allSchedules: Schedule[]
   staff: Staff[]
+  /** エンジ名簿（メンバーにいない公休の人の社員番号を引く） */
+  profiles?: ProfileCard[]
   currentStaffId: number | null
   notifications: ProgressNotice[]
   unread: number
@@ -81,6 +85,8 @@ interface Props {
   ) => Promise<void>
   onAdminCheck?: (id: number | string, checked: boolean) => Promise<void>
   onOpenAdd?: () => void
+  /** 「AIに頼む」の窓を開く（予定管理者だけ） */
+  onOpenAsk?: () => void
   onOpenSchedule: (s: Schedule) => void
   closedFor: (s: Schedule) => boolean
   onRefresh: () => void
@@ -351,8 +357,8 @@ const passes = (p: PersonDay, f: FilterKey): boolean =>
 
 export function MobileShell(props: Props) {
   const {
-    role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, currentStaffId,
-    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenSchedule, closedFor,
+    role, branch, onSwitchBranch, date, onDateChange, daySchedules, monthSchedules, allSchedules, staff, profiles, currentStaffId,
+    notifications, unread, onMarkAllRead, onUpdateResult, onAdminCheck, onOpenAdd, onOpenAsk, onOpenSchedule, closedFor,
     onRefresh, onLogout, userName, userAvatar, sandbox, onToggleSandbox, mapView, feView,
   } = props
   // 予定管理者・開発者でも、自分のスタッフの行があれば現地対応者の画面（FE画面）で使える（この端末に残す）
@@ -411,7 +417,7 @@ export function MobileShell(props: Props) {
   const onDay = useMemo(() => daySchedules.filter(s => s.date === date), [daySchedules, date])
   const people = useMemo(() => peopleOfDay(onDay, staff), [onDay, staff])
   const stats = dayStats(people)
-  const offs = holidayNames(onDay, staff)
+  const offs = leaveGroupsOf(onDay, staff, profiles)
   const notices = dayNoticesOf(onDay, s => {
     const st = staff.find(x => x.id === s.staff_id)
     return getShortName(st ? st.name : s.staff_name || '')
@@ -462,6 +468,7 @@ export function MobileShell(props: Props) {
       style={{ top: 'calc(var(--m-top) + 52px)', right: 14 }}
       items={[
         { key: 'name', label: userName || 'ログイン中', icon: <span /> },
+        ...(onOpenAsk ? [{ key: 'ask', label: 'AIに頼む', icon: <Sparkles size={16} />, onPick: onOpenAsk }] : []),
         { key: 'refresh', label: 'データを更新', icon: <RefreshCw size={16} />, onPick: onRefresh },
         ...(canActAsField
           ? [{ key: 'asField', label: asField ? '予定管理の画面に戻る' : '現地対応者の画面にする', icon: <HardHat size={16} />, onPick: toggleAsField }]
@@ -607,7 +614,8 @@ export function MobileShell(props: Props) {
   const holidays = useMemo(() => getHolidaySet(days[0], days[days.length - 1]), [days])
   const dayTone = (d: string) => (weekdayOf(d) === 0 || holidays.has(d) ? 'is-sun' : weekdayOf(d) === 6 ? 'is-sat' : '')
   const selPeople = useMemo(() => peopleOfDay(monthSchedules.filter(s => s.date === selDay), staff), [monthSchedules, selDay, staff])
-  const selOffs = holidayNames(monthSchedules.filter(s => s.date === selDay), staff)
+  const selOffs = leaveGroupsOf(monthSchedules.filter(s => s.date === selDay), staff, profiles)
+  const selOffCount = selOffs.reduce((a, g) => a + g.people.length, 0)
   const fieldStaff = staff.filter(s => s.is_active !== 0)
   const who = fieldStaff.find(s => s.id === whoId) ?? fieldStaff[0]
   const whoMonth = who ? personMonth(monthSchedules, staff, who, ym) : new Map<string, ReturnType<typeof personMonth> extends Map<string, infer V> ? V : never>()
@@ -759,7 +767,9 @@ export function MobileShell(props: Props) {
                 <ChevronRight size={19} />
               </button>
             </div>
-            {offs.length > 0 && <div className="m-lt-sub is-center">公休：{offs.join('・')}</div>}
+            {offs.map(g => (
+              <div key={g.key} className="m-lt-sub is-center">公休（{g.label}）：{g.people.map(p => p.name).join('・')}</div>
+            ))}
             <div className="m-group m-stats">
               <div className="m-stat"><div className="v num">{stats.total}</div><div className="l">予定</div></div>
               <div className="m-stat"><div className="v num" style={{ color: 'var(--m-green)' }}>{stats.done}</div><div className="l">完了</div></div>
@@ -867,13 +877,13 @@ export function MobileShell(props: Props) {
               </div>
               <div className="m-sec-h">
                 <span><span className="num">{mdLabel(selDay)}</span>（{weekdayJa(selDay)}）</span>
-                <span>予定 <span className="num">{selPeople.reduce((a, p) => a + p.total, 0)}</span> 件・公休 <span className="num">{selOffs.length}</span> 人</span>
+                <span>予定 <span className="num">{selPeople.reduce((a, p) => a + p.total, 0)}</span> 件・公休 <span className="num">{selOffCount}</span> 人</span>
               </div>
               <div className="m-group">
                 {selPeople.map(p => <PersonRow key={p.key} p={p} onOpen={() => jumpToPerson(selDay, p.key)} />)}
-                {selOffs.length > 0 && (
-                  <div className="m-cell m-offs"><span className="m-off">公休</span><span>{selOffs.join('・')}</span></div>
-                )}
+                {selOffs.map(g => (
+                  <div key={g.key} className="m-cell m-offs"><span className="m-off">公休（{g.label}）</span><span>{g.people.map(p => p.name).join('・')}</span></div>
+                ))}
                 {selPeople.length === 0 && selOffs.length === 0 && <div className="m-empty">この日の予定はありません</div>}
               </div>
             </>

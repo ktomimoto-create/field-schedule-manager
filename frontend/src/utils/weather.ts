@@ -17,6 +17,11 @@ const REFRESH_MS = 5 * 60_000;
 export const RAIN_RANGE_MS = 5 * 3_600_000;
 /** 雨雲のタイルがあるいちばん細かい拡大（これより拡大したら、このタイルを引き伸ばして出す） */
 export const RAIN_MAX_ZOOM = 10;
+/**
+ * 雨雲のタイルは偶数の拡大（4・6・8・10）にしか無い。奇数の拡大では、エラーでなく空の（透明な）タイルが返り「雨なし」に見えるので、
+ * 1 段粗いタイルを引き伸ばして出す（2026-12-25 実測。ナウキャスト・降水短時間予報とも）
+ */
+export const RAIN_ZOOM_STEP = 2;
 
 export type RainFrameKind = 'analysis' | 'observed' | 'nowcast' | 'forecast';
 

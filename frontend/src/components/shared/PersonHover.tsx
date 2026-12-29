@@ -127,6 +127,7 @@ export const PersonHover: React.FC<Props> = ({ member, profile, name, getCount, 
           onMouseEnter={scheduleOpen}
           onMouseLeave={scheduleClose}
           onMouseDown={e => e.stopPropagation()}
+          onClick={e => e.stopPropagation()}
           onDoubleClick={e => e.stopPropagation()}
         >
           <div className="person-card-head">

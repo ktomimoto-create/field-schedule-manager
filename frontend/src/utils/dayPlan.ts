@@ -78,6 +78,8 @@ export interface PlanInput {
   atBase?: (s: Schedule) => boolean;
   /** 交通込み（渋滞込み）の車の所要時間（分。余裕を含まない）。分からなければ null（直線距離からの見込みを使う） */
   trafficMin?: (a: LatLng, b: LatLng) => number | null;
+  /** 昼休憩を入れない（もう昼を過ぎてから続きを組むとき） */
+  skipLunch?: boolean;
 }
 
 type Leg = { min: number; kind: LegKind; traffic?: boolean };
@@ -86,7 +88,7 @@ type Leg = { min: number; kind: LegKind; traffic?: boolean };
 /** 完了した訪問（行動予定表・FE 画面で「完了」） */
 const isDone = (s: Schedule) => s.result === '完了';
 
-export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase, trafficMin }: PlanInput): DayPlan => {
+export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase, trafficMin, skipLunch }: PlanInput): DayPlan => {
   // 車の区間は、交通込みの所要時間が分かればそれに余裕の 10 分を足す（直線距離からの見込みと同じく最低 5 分）
   const legOf = (a: LatLng | null | undefined, b: LatLng | null | undefined): Leg => {
     const est = travelLeg(a, b, mode);
@@ -172,7 +174,7 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase, traf
   });
   // 昼休憩は 12:00〜13:00 を先に押さえる（その間に時刻指定の訪問が無いとき）。ほかの訪問は 12:00 をまたがず、昼の前か後に置く
   const fixedLunch: [number, number] | null =
-    depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
+    !skipLunch && depart < LUNCH_FROM && !blocks.some(b => b.s && b.from < LUNCH_FROM + LUNCH_MIN && b.to > LUNCH_FROM) ? [LUNCH_FROM, LUNCH_FROM + LUNCH_MIN] : null;
   if (fixedLunch) blocks.push({ s: null, from: fixedLunch[0], to: fixedLunch[1], pos: null, lunch: true });
   // ①' 完了した訪問（時刻指定のものは ① のまま）: もう終わっているので、まだの訪問より前に寄せる。
   //   終わった順（完了の時刻の早い順。時刻の無いものは先に、行の順）に出動から空いた所へ置く。時間帯（AM・PM など）の指定は守る
@@ -265,7 +267,7 @@ export const planStaffDay = ({ items, posOf, base, mode, departRec, atBase, traf
   {
     let prev: (typeof chrono)[number] | null = null;
     let prevEnd = depart;
-    for (let i = 0; i < chrono.length && !lunch; i++) {
+    for (let i = 0; i < chrono.length && !lunch && !skipLunch; i++) {
       const w = chrono[i];
       const mv = legBetween(prev, w.x).min;
       const moveFrom = w.start - mv;

@@ -1,35 +1,40 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
 import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
 import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
-import { formatDistance, nearestPeople } from '../utils/nearestPeople';
+import { formatDistance, nearestPeople, nearestToPin } from '../utils/nearestPeople';
 import { BRANCH_OFFICES, type BranchId } from '../utils/branchArea';
 import { useBranchBase } from '../utils/route';
-import { nearestFrame, RAIN_MAX_ZOOM, useWeather } from '../utils/weather';
+import { insertPinAfter, type PinStop } from '../utils/pinInsert';
+import { nearestFrame, RAIN_MAX_ZOOM, RAIN_ZOOM_STEP, useWeather } from '../utils/weather';
 import { DmWeatherPanel } from './DmWeatherPanel';
 import { fetchAddressesByUnit, geocodeAddress, reverseGeocode, type LatLng } from '../utils/geocode';
+import { searchDropPlace, type DropPlace, type DropSearchResult } from '../utils/dropSearch';
 import { StaffAvatar } from './ScheduleCards';
 import { TransportBadge } from './TransportBadge';
 import { personTransportOf, TRANSPORT_SVG, useVehicleDay } from '../utils/vehicleDay';
 import { MapCanvas, type MapCanvasHandle, type MapCircle, type MapLine, type MapPin, type MapTileOverlay } from './MapCanvas';
 import { hasGoogleMapsKey, MAP_KINDS, mapKindLabel, type MapKind } from '../utils/mapKind';
 import { dayNoticesOf, isOfficeNotice, noticesByPerson } from '../utils/dayNotices';
-import { isSameSite } from '../utils/route';
+import { isSameSite, travelModeOf } from '../utils/route';
 import { orderFinishedFirst } from '../utils/finishedOrder';
 import { progressSegments, STAGE_LABEL, type ProgressSegment } from '../utils/progressSegments';
 import { formatNos, groupBySite, siteLabelLines } from '../utils/sitePins';
 import { dayFitPoints } from '../utils/dayFitPoints';
+import { isPinShown, PIN_FILTER_LABEL, type PinFilter } from '../utils/pinFilter';
 import { matchesPerson, searchTokens } from '../utils/dmSearch';
 import { mapStaffOf } from '../utils/dmPeople';
 import { dmAlertOf, formatAgoShort, formatElapsed, isPositionStale } from '../utils/dmAlerts';
 import { currentDelayMin, delayTone, formatDelay } from '../utils/dmDelay';
+import { activeVisitsOf, nextVisitOf } from '../utils/activeVisits';
 import { TimelineView } from './TimelineView';
 import { isResultClosed } from '../utils/result';
 import { weekdayJa } from '../utils/timeline/dates';
 import DatePicker from './shared/DatePicker';
+import { Spinner } from './shared/Spinner';
 import './DynamicsMapView.css';
 
 // 動態管理（FE動態 #/map を移したもの）: 左に担当ごとの訪問カード（たためる・状態と完了件数つき）、右に地図。
@@ -54,9 +59,22 @@ const StatusDot = ({ status, size = 14 }: { status: Status; size?: number }) => 
   const st = STATUS[status];
   return <st.icon size={size} color={st.color} fill={st.filled ? st.color : 'none'} strokeWidth={st.filled ? 0 : 2} aria-hidden />;
 };
+/** 訪問先のピンの小さな印（未完了・完了の切替に使う。色と形は地図のピンと同じ） */
+const MiniPin = ({ done = false }: { done?: boolean }) => (
+  <span className={`dm-mini-pin${done ? ' is-done' : ''}`} aria-hidden>
+    {done && <Check size={8} strokeWidth={4} />}
+  </span>
+);
 const STATUS_ORDER: Status[] = ['moving', 'working', 'waiting', 'ready', 'off', 'done'];
 
-const STAGE_COLOR: Record<VisitStage, string> = { todo: '#94a3b8', moving: '#2563eb', working: '#0891b2', done: '#059669' };
+// 訪問先のピンの色。地図にある色（公園・IC の緑、海・川の水色、道路の灰色）は使わない（2026-12-25 上田さん「類似色あるから見づらい」）。
+// 未着手＝紫（一覧の番号の色に近い）、移動中・作業中＝人の状態と同じ青・橙、完了＝濃い紺に一覧と同じ緑のチェック・番号
+const STAGE_COLOR: Record<VisitStage, string> = { todo: '#7c3aed', moving: '#2563eb', working: '#d97706', done: '#0f172a' };
+/** ほかの人の、番号の無い完了のピンに入れるチェック */
+const DONE_CHECK = '<svg class="dm-site-pin-check" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+/** 自分で立てるピン（先が地点） */
+const DROP_COLOR = '#dc2626';
+const DROP_PIN_SVG = `<svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path d="M12 23s8-7.6 8-13.5a8 8 0 1 0-16 0C4 15.4 12 23 12 23z" fill="${DROP_COLOR}" stroke="#fff" stroke-width="1.5"/><circle cx="12" cy="9.5" r="3" fill="#fff"/></svg>`;
 /** まとめたピンの色: 作業中 → 移動中 → 未着手 → 完了 の順に、いちばん今に近い段階 */
 const groupStage = (stages: VisitStage[]): VisitStage =>
   (['working', 'moving', 'todo', 'done'] as const).find(st => stages.includes(st)) ?? 'todo';
@@ -69,6 +87,9 @@ interface Person {
   events: FeEvent[];
   status: Status;
   pos: (LatLng & { at: string }) | null;
+  /** 数える訪問（キャンセルを除く） */
+  totalCount: number;
+  /** 終わった訪問（完了・NG） */
   doneCount: number;
   /** 進みのバーの枠（予定 1 件 = 1 枠） */
   segments: ProgressSegment[];
@@ -145,6 +166,8 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     onDateChange?.(d.toISOString().slice(0, 10));
   };
   const [filter, setFilter] = useState<Status | 'all'>('all');
+  /** 地図に出す訪問先のピン（すべて・未完了だけ・完了だけ）。開き直すと「すべて」に戻る */
+  const [pinFilter, setPinFilter] = useState<PinFilter>('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [addrByPos, setAddrByPos] = useState<Record<string, string | null>>({});
@@ -165,7 +188,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const map = new Map<string, Person>();
     const ensure = (member: Staff | undefined, name: string) => {
       const key = member ? `id-${member.id}` : `name-${name}`;
-      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, doneCount: 0, segments: [] });
+      if (!map.has(key)) map.set(key, { key, member, name: member?.name || name, visits: [], events: [], status: 'off', pos: null, totalCount: 0, doneCount: 0, segments: [] });
       return map.get(key)!;
     };
     for (const s of todays) {
@@ -188,9 +211,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       // 画面を開いている間に送った位置の方が新しければ、そちらを使う（今日の分だけ）
       const live = p.member ? fePositions.find(fp => fp.staff_id === p.member!.id && jstDate(new Date(fp.recorded_at)) === today) : undefined;
       if (live && (!p.pos || live.recorded_at > p.pos.at)) p.pos = { lat: live.lat, lng: live.lng, at: live.recorded_at };
-      const dayVisits = buildDayState(p.visits, p.events).visits;
+      const dayVisits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
+      p.totalCount = dayVisits.length;
       p.doneCount = dayVisits.filter(v => v.stage === 'done').length;
-      p.segments = progressSegments(dayVisits.map(v => ({ stage: v.stage, label: v.schedule.property_name || v.schedule.work_type || '予定' })));
+      p.segments = progressSegments(dayVisits.map(v => ({ stage: v.stage, label: `${v.schedule.property_name || v.schedule.work_type || '予定'}${(v.schedule.result || '').trim() === 'NG' ? '（NG）' : ''}` })));
     }
     const courseOf = (p: Person) => {
       const n = Number(p.member?.default_course);
@@ -249,7 +273,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     if (!isToday) return m;
     for (const p of people) {
       const onShift = p.status !== 'off' && p.status !== 'done';
-      const visits = buildDayState(p.visits, p.events).visits;
+      const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const a = dmAlertOf({ onShift, hasEvents: p.events.length > 0, pos: p.pos, visits, date: today, nowMs });
       const d = dwells.get(p.key);
       if (a) m.set(p.key, a);
@@ -263,7 +287,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const m = new Map<string, number>();
     if (!isToday) return m;
     for (const p of people) {
-      const visits = buildDayState(p.visits, p.events).visits;
+      const visits = activeVisitsOf(buildDayState(p.visits, p.events).visits);
       const d = currentDelayMin({ visits, ended: p.status === 'done', date: today, nowMs });
       if (d != null) m.set(p.key, d);
     }
@@ -455,7 +479,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const rainFrame = weather.now != null ? nearestFrame(weather.frames, rainAt ?? weather.now) : null;
   const rainUrl = rainFrame?.url ?? null;
   const rainOverlay = useMemo<MapTileOverlay | null>(
-    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
+    () => (rainUrl ? { url: rainUrl, opacity: 0.65, maxNativeZoom: RAIN_MAX_ZOOM, zoomStep: RAIN_ZOOM_STEP, minZoom: 4, attribution: '雨雲・台風: 気象庁' } : null),
     [rainUrl]
   );
   // 台風: 経路（赤）・強風域（黄の円）・予報の進路（白の点線）と予報円（白の点線の円）・中心の名札
@@ -501,6 +525,118 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const [officePick, setOfficePick] = useState<{ id: BranchId; n: number } | null>(null);
   const branchPos = useBranchBase();
 
+  // 地図に立てるピン: 押した所（または入れた号機・住所）から、今の位置・これから行く先が近い人を出す（specification.md 56・57 章）。
+  // スマホは地図が小さく、一覧がピンを隠すので出さない
+  const [dropOn, setDropOn] = useState(false);
+  const [dropPin, setDropPin] = useState<LatLng | null>(null);
+  const [dropAddr, setDropAddr] = useState<{ key: string; text: string | null } | null>(null);
+  const dropKey = dropPin ? `${dropPin.lat.toFixed(5)},${dropPin.lng.toFixed(5)}` : '';
+  // 号機・住所で探したとき: 入れた文字・見つかった場所・候補
+  const [dropText, setDropText] = useState('');
+  const [dropPlace, setDropPlace] = useState<DropPlace | null>(null);
+  const [dropFound, setDropFound] = useState<DropSearchResult | null>(null);
+  const [dropBusy, setDropBusy] = useState(false);
+  // 探している間に閉じる・地図を押す・探し直すと、前の結果は捨てる
+  const dropSeq = useRef(0);
+  const clearDrop = useCallback(() => {
+    dropSeq.current++;
+    setDropBusy(false);
+    setDropPin(null);
+    setDropPlace(null);
+    setDropFound(null);
+    setDropText('');
+  }, []);
+  // ピンを、選んだ人のどの訪問のあとに回すか（番号のピンを押して選ぶ。specification.md 58 章）。
+  // ピンを立て直しても、選んだ番号のあとのまま比べられるように残す
+  const [insertAfter, setInsertAfter] = useState<{ key: string; id: Schedule['id'] } | null>(null);
+  const dropByMap = useCallback(
+    (ll: LatLng) => {
+      clearDrop();
+      setDropPin(ll);
+    },
+    [clearDrop],
+  );
+  // 「拠点から近い FE」と同じ場所に一覧を出すので、どちらか片方だけ開く
+  const toggleDrop = () => {
+    setDropOn(o => !o);
+    clearDrop();
+    setInsertAfter(null);
+    setPlacesOpen(false);
+  };
+  const togglePlaces = () => {
+    setPlacesOpen(o => !o);
+    setDropOn(false);
+    clearDrop();
+    setInsertAfter(null);
+  };
+  useEffect(() => {
+    if (!dropPin || dropPlace) return;
+    let cancelled = false;
+    void reverseGeocode(dropPin.lat, dropPin.lng).then(text => {
+      if (!cancelled) setDropAddr({ key: dropKey, text });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dropPin, dropKey, dropPlace]);
+  const pinPeople = useMemo(
+    () =>
+      dropOn
+        ? shown.map(p => ({
+            ...p,
+            todo: buildDayState(p.visits, p.events).visits.flatMap(v => {
+              const ll = sitePos[(v.schedule.unit_number || '').trim()];
+              return ll && v.stage !== 'done' ? [{ visit: v.schedule, ll }] : [];
+            }),
+          }))
+        : [],
+    [dropOn, shown, sitePos],
+  );
+  const dropNear = useMemo(() => (dropPin ? nearestToPin(dropPin, pinPeople) : []), [dropPin, pinPeople]);
+  /** 探した場所にピンを立て、近い 3 人（30km まで）と一緒に入る広さに合わせる。左の一覧に隠れないよう余白を空ける */
+  const dropAt = (place: DropPlace) => {
+    setDropPin(place.ll);
+    setDropPlace(place);
+    setDropFound(null);
+    const near = nearestToPin(place.ll, pinPeople, 3).filter(x => x.m <= 30_000);
+    mapRef.current?.fit([place.ll, ...near.map(x => x.ll)], 15, { top: 80, right: 60, bottom: 60, left: 320 });
+  };
+  const searchDrop = async () => {
+    if (!dropText.trim()) return;
+    const seq = ++dropSeq.current;
+    setDropBusy(true);
+    const found = await searchDropPlace(dropText, Object.values(sitePos).filter((ll): ll is LatLng => !!ll));
+    if (seq !== dropSeq.current) return;
+    setDropBusy(false);
+    if (found.places.length === 1) {
+      dropAt(found.places[0]);
+      return;
+    }
+    setDropPin(null);
+    setDropPlace(null);
+    setDropFound(found);
+  };
+
+  // 選んだ人の訪問（番号・位置）と、そこへピンを挟んだときの順路
+  const insertBase = useMemo(() => {
+    const p = dropPin ? shown.find(x => x.key === selectedKey) : undefined;
+    if (!p) return null;
+    const stops: PinStop<{ schedule: Schedule; stage: VisitStage }>[] = buildDayState(p.visits, p.events).visits.map((v, i) => ({
+      no: i + 1,
+      // 未完了だけを出しているときは、終わった所・行かない所を順路に入れない
+      ll: pinFilter !== 'open' || isPinShown('open', v.stage, v.schedule.result) ? sitePos[(v.schedule.unit_number || '').trim()] ?? null : null,
+      begun: v.stage !== 'todo',
+      item: v,
+    }));
+    const tr = transportByKey.get(p.key);
+    return { person: p, stops, mode: tr ? (tr.kind === 'train' ? 'transit' as const : 'car' as const) : travelModeOf(p.visits, false) };
+  }, [dropPin, shown, selectedKey, sitePos, transportByKey, pinFilter]);
+  const insertNo = insertBase && insertAfter?.key === insertBase.person.key ? insertBase.stops.find(s => s.ll && isPinShown(pinFilter, s.item.stage, s.item.schedule.result) && s.item.schedule.id === insertAfter.id)?.no ?? null : null;
+  const inserted = useMemo(
+    () => (dropPin && insertBase && insertNo != null ? insertPinAfter(insertBase.stops, insertNo, dropPin, insertBase.mode) : null),
+    [dropPin, insertBase, insertNo],
+  );
+
   // ピン: 訪問先（選んだ人は番号つき、それ以外は小さい点）と FE（顔＋苗字。枠の色が状態）
   const pins = useMemo<MapPin[]>(() => {
     const out: MapPin[] = [];
@@ -511,36 +647,42 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         // 選んだ人: 同じ物件・同じ敷地（100m 以内）の訪問は 1 つのピンにまとめ、番号を「1・2」、札に物件名を並べる
         const visits = day.visits.flatMap((v, i) => {
           const ll = sitePos[(v.schedule.unit_number || '').trim()];
-          return ll ? [{ no: i + 1, ll, item: v }] : [];
+          return ll && isPinShown(pinFilter, v.stage, v.schedule.result) ? [{ no: i + 1, ll, item: v }] : [];
         });
         for (const g of groupBySite(visits)) {
-          const color = STAGE_COLOR[groupStage(g.items.map(v => v.stage))];
+          const stage = groupStage(g.items.map(v => v.stage));
           const names = g.items.map(v => v.schedule.property_name || v.schedule.unit_number || '');
+          const lastId = g.items[g.items.length - 1].schedule.id;
           const label = siteLabelLines(g.nos, names).map(l => `<div>${escapeHtml(l)}</div>`).join('');
           out.push({
             id: `s-${p.key}-${g.items.map(v => v.schedule.id).join('-')}`,
             lat: g.ll.lat,
             lng: g.ll.lng,
             zIndex: 500,
-            html: `<div class="dm-site-pin is-selected${g.nos.length > 1 ? ' is-group' : ''}" style="--c:${color}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
+            html: `<div class="dm-site-pin is-selected is-${stage}${g.nos.length > 1 ? ' is-group' : ''}${insertNo != null && g.nos.includes(insertNo) ? ' is-insert' : ''}" style="--c:${STAGE_COLOR[stage]}"><div class="dm-site-pin-body"><span class="dm-site-pin-no">${escapeHtml(formatNos(g.nos))}</span></div><div class="dm-site-label">${label}</div></div>`,
             tooltip: g.items
-              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
+              .map((v, k) => `${getShortName(p.name)} ${g.nos[k]}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`)
               .join('\n'),
-            onClick: () => setSelectedKey(p.key),
+            // ピンを立てている間は、押した番号のあとに寄る順路を出す（もう一度押すと戻す）
+            onClick: () => {
+              setSelectedKey(p.key);
+              if (dropPin) setInsertAfter(prev => (prev?.key === p.key && prev.id === lastId ? null : { key: p.key, id: lastId }));
+            },
           });
         }
       } else {
         // ほかの人のピンは小さくし、地図の駅などの点と見分けられる形にする（2026-12-18 上田さん「どれが物件か見えない」）
         day.visits.forEach((v, i) => {
           const ll = sitePos[(v.schedule.unit_number || '').trim()];
-          if (!ll) return;
+          if (!ll || !isPinShown(pinFilter, v.stage, v.schedule.result)) return;
           out.push({
             id: `s-${p.key}-${v.schedule.id}`,
             lat: ll.lat,
             lng: ll.lng,
-            zIndex: 0,
-            html: `<div class="dm-site-pin" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body"></div></div>`,
-            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
+            // 重なったら、これから行く所を上に出す
+            zIndex: v.stage === 'done' ? 0 : 10,
+            html: `<div class="dm-site-pin is-${v.stage}" style="--c:${STAGE_COLOR[v.stage]}"><div class="dm-site-pin-body">${v.stage === 'done' ? DONE_CHECK : ''}</div></div>`,
+            tooltip: `${getShortName(p.name)} ${i + 1}. ${normalizeTargetTime(v.schedule.target_time) || '時間指定なし'}（${STAGE_LABEL[v.stage]}）\n${v.schedule.unit_number || ''} ${v.schedule.property_name}`,
             onClick: () => setSelectedKey(p.key),
           });
         });
@@ -582,6 +724,15 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         });
       }
     }
+    if (dropPin) {
+      out.push({
+        id: 'drop',
+        lat: dropPin.lat,
+        lng: dropPin.lng,
+        zIndex: 1100,
+        html: `<div class="dm-drop-pin">${DROP_PIN_SVG}</div>`,
+      });
+    }
     // 台風の中心（気象防災情報を開いている間だけ）
     for (const t of weather.typhoons) {
       out.push({
@@ -594,7 +745,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       });
     }
     return out;
-  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey]);
+  }, [shown, sitePos, selectedKey, placesOpen, officeId, branchPos, weather.typhoons, transportByKey, dropPin, insertNo, pinFilter]);
 
   // 選んだ人の訪問の順（1→2→3）を青い線でつなぐ（Google のときは実際の道に沿わせる。矢印は付けない）。
   // 地図の道・川・線路の色に埋もれないよう、太め（7px）の濃い青に白いふちを付ける（2026-12-18 上田さん）。
@@ -623,10 +774,23 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const histRows = p.member && trailPositions.key === `${p.member.id}|${today}` ? trailPositions.rows : [];
     const trail = buildTrail(p.events, [...histRows, ...(p.pos ? [{ lat: p.pos.lat, lng: p.pos.lng, recorded_at: p.pos.at }] : [])]);
     const trailLine: MapLine[] = trail.length >= 2 ? [{ id: `trail-${p.key}`, path: trail.map(t => ({ lat: t.lat, lng: t.lng })), color: '#ff2d95', weight: 4, casing: '#ffffff' }] : [];
+    if (dropPin && inserted && inserted !== 'begun') {
+      // ピンを挟んだ順路: 変わらない所は青のまま、寄り道はピンと同じ赤、通らなくなる区間は灰色の点線
+      const { prev, next, before, after } = inserted;
+      const part = (id: string, path: LatLng[], color: string): MapLine[] =>
+        path.length >= 2 ? [{ id: `${id}-${p.key}`, path, color, weight: 7, casing: '#ffffff', followRoads: true }] : [];
+      return [
+        ...(next && !isSameSite(prev.ll, next.ll) ? [{ id: `skip-${p.key}`, path: [prev.ll, next.ll], color: '#475569', weight: 3, followRoads: true, dashed: true }] : []),
+        ...part('before', before, '#1d4ed8'),
+        ...part('after', after, '#1d4ed8'),
+        ...part('detour', [prev.ll, dropPin, ...(next ? [next.ll] : [])], DROP_COLOR),
+        ...trailLine,
+      ];
+    }
     const path: LatLng[] = [];
     for (const v of buildDayState(p.visits, p.events).visits) {
       const ll = sitePos[(v.schedule.unit_number || '').trim()];
-      if (!ll) continue;
+      if (!ll || !isPinShown(pinFilter, v.stage, v.schedule.result)) continue; // 線も、出しているピンだけをつなぐ
       // 同じ敷地（100m 以内）が続くときは 1 点にする（ピンも 1 つにまとめているため）
       if (isSameSite(path[path.length - 1], ll)) continue;
       path.push(ll);
@@ -634,9 +798,15 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     const route: MapLine[] = path.length >= 2 ? [{ id: `route-${p.key}`, path, color: '#1d4ed8', weight: 7, casing: '#ffffff', followRoads: true }] : [];
     // 予定の順路の上に、実際に通った道を重ねる
     return [...route, ...trailLine];
-  }, [shown, sitePos, selectedKey, trailPositions, today]);
+  }, [shown, sitePos, selectedKey, trailPositions, today, dropPin, inserted, pinFilter]);
   // 台風の線（下）＋選んだ人の順路・通った道（上）
-  const mapLines = useMemo(() => [...typhoonLines, ...lines], [typhoonLines, lines]);
+  // 立てたピンから近い 3 人へは点線を引く（一覧と地図の人を結びつける）
+  const dropLines = useMemo<MapLine[]>(
+    // 順路にピンを挟んでいる間は、寄り道の線と紛れるので引かない
+    () => (dropPin && !(inserted && inserted !== 'begun') ? dropNear.slice(0, 3).map(x => ({ id: `drop-${x.person.key}`, path: [dropPin, x.ll], color: DROP_COLOR, weight: 2, dashed: true })) : []),
+    [dropPin, dropNear, inserted],
+  );
+  const mapLines = useMemo(() => [...typhoonLines, ...lines, ...dropLines], [typhoonLines, lines, dropLines]);
 
   // 日を変えたとき・東京／大阪を切り替えたとき（担当の顔ぶれが変わる）は、その日の予定のピンに合わせ直す
   const staffKey = useMemo(() => staff.map(st => st.id).sort((a, b) => a - b).join(','), [staff]);
@@ -668,7 +838,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
   const fitAll = () => {
     const pts = [
       ...shown.filter(p => p.pos).map(p => ({ lat: p.pos!.lat, lng: p.pos!.lng })),
-      ...shown.flatMap(p => p.visits.map(v => sitePos[(v.unit_number || '').trim()])).filter((v): v is LatLng => !!v),
+      ...shown.flatMap(p =>
+        buildDayState(p.visits, p.events)
+          .visits.filter(v => isPinShown(pinFilter, v.stage, v.schedule.result))
+          .map(v => sitePos[(v.schedule.unit_number || '').trim()]),
+      ).filter((v): v is LatLng => !!v),
     ];
     if (pts.length) mapRef.current?.fit(pts, 14);
   };
@@ -872,7 +1046,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               const p = personById.get(m.id);
               if (!p) return null;
               const st = STATUS[p.status];
-              const left = Math.max(0, p.visits.length - p.doneCount);
+              const left = Math.max(0, p.totalCount - p.doneCount);
               const tr = transportByKey.get(p.key) ?? null;
               return (
                 <span className="dm-head-extra" onMouseEnter={() => setHoverKey(p.key)} onMouseLeave={() => setHoverKey(null)}>
@@ -888,9 +1062,9 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     className="dm-progress"
                     role="progressbar"
                     aria-valuemin={0}
-                    aria-valuemax={p.visits.length}
+                    aria-valuemax={p.totalCount}
                     aria-valuenow={p.doneCount}
-                    title={`完了 ${p.doneCount} / ${p.visits.length}件`}
+                    title={`終わった（完了・NG） ${p.doneCount} / ${p.totalCount}件`}
                   >
                     {p.segments.map((sg, i) => (
                       <span
@@ -968,7 +1142,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
 
       <div className="dm-map-wrap">
         <div className="dm-map">
-          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onFallback={reason => {
+          <MapCanvas ref={mapRef} pins={pins} lines={mapLines} circles={typhoonCircles} overlay={rainOverlay} kind={settings.kind} onMapClick={dropOn ? dropByMap : undefined} onFallback={reason => {
             setMapNote(`${reason}。地理院地図で表示しています`);
             fittedRef.current = false;
             setMapGen(g => g + 1);
@@ -1016,7 +1190,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     aria-checked={placesOpen}
                     className="dm-tool-menu-item"
                     onClick={() => {
-                      setPlacesOpen(o => !o);
+                      togglePlaces();
                       setKindMenuOpen(false);
                     }}
                   >
@@ -1063,6 +1237,23 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                     <span className="dm-tool-menu-label"><PanelLeftClose size={16} aria-hidden />地図だけにする</span>
                     {!settings.listOpen ? <Check size={16} aria-hidden /> : <span aria-hidden />}
                   </button>
+                  <div className="dm-tool-menu-h">訪問先のピン</div>
+                  {(['all', 'open', 'done'] as const).map(k => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={pinFilter === k}
+                      className="dm-tool-menu-item"
+                      onClick={() => {
+                        setPinFilter(k);
+                        setKindMenuOpen(false);
+                      }}
+                    >
+                      <span className="dm-tool-menu-label">{k !== 'all' && <MiniPin done={k === 'done'} />}{PIN_FILTER_LABEL[k]}</span>
+                      {pinFilter === k ? <Check size={16} aria-hidden /> : <span aria-hidden />}
+                    </button>
+                  ))}
                   <div className="dm-tool-menu-h">出す人</div>
                   <button
                     type="button"
@@ -1147,7 +1338,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
                 type="button"
                 className="dm-tool"
                 aria-pressed={placesOpen}
-                onClick={() => setPlacesOpen(o => !o)}
+                onClick={togglePlaces}
                 title={placesOpen ? '拠点から近い FE を閉じる' : '拠点から近い FE（拠点を選ぶと、勤務中の人を近い順に出す）'}
                 aria-label="拠点から近い FE"
               >
@@ -1185,7 +1376,150 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
               <Expand size={16} />
             </button>
           </span>
+          {!compact && (
+            <span className="dm-tool-group" role="group" aria-label="地図に出す訪問先のピン">
+              {(['open', 'done'] as const).map(k => (
+                <button
+                  key={k}
+                  type="button"
+                  className="dm-tool dm-tool-pins"
+                  aria-pressed={pinFilter === k}
+                  aria-label={`${PIN_FILTER_LABEL[k]}のピンだけにする`}
+                  onClick={() => setPinFilter(pinFilter === k ? 'all' : k)}
+                  title={pinFilter === k ? 'すべてのピンに戻す' : `${PIN_FILTER_LABEL[k]}のピンだけにする`}
+                >
+                  <MiniPin done={k === 'done'} />
+                  <span className="dm-tool-text">{PIN_FILTER_LABEL[k]}</span>
+                </button>
+              ))}
+            </span>
+          )}
+          {!compact && (
+            <span className="dm-tool-group">
+              <button
+                type="button"
+                className="dm-tool dm-tool-drop"
+                aria-pressed={dropOn}
+                onClick={toggleDrop}
+                title={dropOn ? 'ピンを消して閉じる' : '地図を押すか、号機・住所を入れてピンを立てると、近い人が出ます'}
+              >
+                <MapPinPlus size={16} aria-hidden />
+                ピンを立てる
+              </button>
+            </span>
+          )}
         </div>
+        {dropOn && (
+          <section className="dm-places dm-drop" aria-label="ピンから近い人">
+            <div className="dm-places-head">
+              <MapPinPlus size={16} aria-hidden />
+              <span className="dm-places-title">ピンから近い人</span>
+              <button type="button" className="dm-tool" onClick={toggleDrop} title="ピンを消して閉じる" aria-label="ピンを消して閉じる">
+                <X size={16} />
+              </button>
+            </div>
+            <form
+              className="dm-drop-search"
+              onSubmit={e => {
+                e.preventDefault();
+                void searchDrop();
+              }}
+            >
+              <input
+                type="text"
+                value={dropText}
+                onChange={e => setDropText(e.target.value)}
+                placeholder="号機か住所を入れる"
+                aria-label="号機か住所を入れてピンを立てる"
+                autoComplete="off"
+                autoFocus
+              />
+              <button type="submit" className="dm-tool" disabled={dropBusy || !dropText.trim()} title="ここにピンを立てる（Enter）" aria-label="ここにピンを立てる">
+                {dropBusy ? <Spinner size={16} label="探しています" /> : <Search size={16} />}
+              </button>
+            </form>
+            <div className="dm-drop-body">
+              {dropFound ? (
+                dropFound.message ? (
+                  <div className="dm-place-empty" role="status">{dropFound.message}</div>
+                ) : (
+                  <>
+                    <div className="dm-place-near-title">どこにピンを立てますか</div>
+                    {dropFound.places.map(p => (
+                      <button key={`${p.address}-${p.ll.lat}-${p.ll.lng}`} type="button" className="dm-drop-candidate" onClick={() => dropAt(p)}>
+                        {p.address}
+                      </button>
+                    ))}
+                    {dropFound.more > 0 && (
+                      <div className="dm-place-empty">ほかに <span className="dm-num">{dropFound.more.toLocaleString()}</span> 件。区・市から入れると絞れます</div>
+                    )}
+                  </>
+                )
+              ) : !dropPin ? (
+                <div className="dm-place-empty">地図を押しても、ピンが立ちます</div>
+              ) : (
+                <>
+                  {dropPlace?.name && <div className="dm-drop-name">{dropPlace.name}</div>}
+                  <div className="dm-drop-addr">{dropPlace ? dropPlace.address : dropAddr?.key === dropKey ? dropAddr.text ?? '住所が分からない場所です' : ' '}</div>
+                  {insertBase && insertBase.stops.some(s => s.ll) && (
+                    <div className="dm-insert">
+                      <div className="dm-insert-head">
+                        <span className="dm-insert-name">{insertBase.person.name}</span>
+                        {inserted && inserted !== 'begun' && (
+                          <span className="dm-insert-add" title="ピンに寄ると増える移動の見込み（直線距離から。余裕の 10 分を含む。ピンでの作業時間は含まない）">
+                            移動 <span className="dm-num">+{inserted.addMove}</span>分
+                          </span>
+                        )}
+                        {insertNo != null && (
+                          <button type="button" className="dm-tool" onClick={() => setInsertAfter(null)} title="もとの順路に戻す" aria-label="もとの順路に戻す">
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+                      {inserted === 'begun' ? (
+                        <div className="dm-insert-note" role="status"><span className="dm-num">{insertNo}</span> より後の訪問がもう進んでいるので、ここには入れられません</div>
+                      ) : inserted ? (
+                        <ol className="dm-insert-steps">
+                          <li><span className={`dm-insert-no dm-num is-${inserted.prev.item.stage}`} style={{ background: STAGE_COLOR[inserted.prev.item.stage] }}>{inserted.prev.no}</span><span className="dm-insert-place">{inserted.prev.item.schedule.property_name || inserted.prev.item.schedule.unit_number}</span></li>
+                          <li className="is-leg">約<span className="dm-num">{inserted.toPin}</span>分</li>
+                          <li><span className="dm-insert-no is-pin"><MapPinIcon size={12} aria-hidden /></span><span className="dm-insert-place">{dropPlace?.name || 'ピンの場所'}</span></li>
+                          {inserted.next && <li className="is-leg">約<span className="dm-num">{inserted.fromPin}</span>分</li>}
+                          {inserted.next && <li><span className={`dm-insert-no dm-num is-${inserted.next.item.stage}`} style={{ background: STAGE_COLOR[inserted.next.item.stage] }}>{inserted.next.no}</span><span className="dm-insert-place">{inserted.next.item.schedule.property_name || inserted.next.item.schedule.unit_number}</span></li>}
+                        </ol>
+                      ) : (
+                        <div className="dm-insert-note">地図の番号を押すと、そのあとにピンへ寄る順路が出ます</div>
+                      )}
+                    </div>
+                  )}
+                  <div className="dm-place-near-title">近い順（直線距離）</div>
+                  {dropNear.length === 0 && <div className="dm-place-empty">位置や行く先が分かる人がいません</div>}
+                  {dropNear.map(({ person, m, ll, visit }) => {
+                    const time = visit ? normalizeTargetTime(visit.target_time) : '';
+                    return (
+                      <button
+                        key={person.key}
+                        type="button"
+                        className="dm-place-fe"
+                        onClick={() => {
+                          setSelectedKey(person.key);
+                          mapRef.current?.fit([dropPin, ll], 15);
+                        }}
+                        title={`${STATUS[person.status].label}・この人を地図で選ぶ`}
+                      >
+                        <StatusDot status={person.status} size={8} />
+                        <span className="dm-place-fe-name">{person.name}</span>
+                        <span className="dm-place-fe-dist">{formatDistance(m)}</span>
+                        <span className="dm-drop-from">
+                          {visit ? <>これから {time && <span className="dm-num">{time} </span>}{visit.property_name || visit.unit_number}</> : <>今の位置（<span className="dm-num">{jstHm(person.pos?.at ?? '')}</span>）</>}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          </section>
+        )}
         {placesOpen && (
           <section className="dm-places" aria-label="拠点から近い FE">
             <div className="dm-places-head">
@@ -1232,9 +1566,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
         {cardPerson && cardDay && (() => {
           const st = STATUS[cardPerson.status];
           const last = cardDay.lastEvent;
-          const total = cardDay.visits.length;
-          const done = cardDay.visits.filter(v => v.stage === 'done').length;
-          const nextVisit = cardDay.next?.visit ?? cardDay.visits.find(v => v.stage !== 'done') ?? null;
+          const active = activeVisitsOf(cardDay.visits);
+          const total = active.length;
+          const done = active.filter(v => v.stage === 'done').length;
+          const nextVisit = nextVisitOf(active);
           const addr = cardPosKey ? addrByPos[cardPosKey] : undefined;
           return (
             <div className="dm-card" style={{ ['--c' as string]: st.color }}>

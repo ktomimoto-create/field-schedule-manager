@@ -55,8 +55,9 @@ begin
 end;
 $$;
 
-revoke all on function public.fsm_vehicle_day(date, text[]) from public;
-grant execute on function public.fsm_vehicle_day(date, text[]) to anon, authenticated;
+-- 呼ぶのは中継 fsm-vehicle-day（sql/shared/functions/fsm-vehicle-day）だけ
+revoke all on function public.fsm_vehicle_day(date, text[]) from public, anon, authenticated;
+grant execute on function public.fsm_vehicle_day(date, text[]) to service_role;
 
 -- ロールバック:
 --   drop function if exists public.fsm_vehicle_day(date, text[]);

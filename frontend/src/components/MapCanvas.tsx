@@ -57,8 +57,10 @@ export interface MapCircle {
 export interface MapTileOverlay {
   url: string;
   opacity: number;
-  /** これより拡大したらタイルを出さない（Google）／引き伸ばす（地理院地図） */
+  /** タイルがあるいちばん細かい拡大。これより拡大したら引き伸ばす */
   maxNativeZoom: number;
+  /** タイルがある拡大の間隔（省略時は 1）。2 なら偶数の拡大だけにあり、奇数では 1 段粗いタイルを引き伸ばす */
+  zoomStep?: number;
   minZoom?: number;
   attribution?: string;
 }
@@ -87,6 +89,8 @@ interface Props {
   circles?: MapCircle[];
   /** 重ねるタイル（雨雲など。地図の上・線とピンの下） */
   overlay?: MapTileOverlay | null;
+  /** 地図そのものを押したとき（ピンの上は除く）。渡している間はカーソルを十字にする */
+  onMapClick?: (p: LatLngPoint) => void;
 }
 
 const API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
@@ -142,6 +146,7 @@ const createOverlayClass = () =>
       super();
       this.pos = { lat: pin.lat, lng: pin.lng };
       this.box = document.createElement('div');
+      this.box.className = 'map-html-pin';
       this.box.style.position = 'absolute';
       this.box.style.zIndex = String(pin.zIndex ?? 0);
       const el = htmlToEl(pin.html);
@@ -174,36 +179,44 @@ const createOverlayClass = () =>
     }
   };
 
-/* ---------- Google 版 ---------- */
-
 /** 重ねるタイルを、タイルがある細かさ（maxNativeZoom）より拡大したときに引き伸ばして出す上限（拡大の段数） */
 const MAX_OVERZOOM = 9;
+
+/** 重ねるタイルの 1 枚（256px の枠に、読むタイルを必要なら引き伸ばして入れる）。Google・地理院地図で同じものを使う */
+const overlayTileEl = ({ url, maxNativeZoom, zoomStep, minZoom }: MapTileOverlay, x: number, y: number, zoom: number, doc: Document): HTMLDivElement => {
+  const el = doc.createElement('div');
+  el.style.cssText = 'width:256px;height:256px;overflow:hidden;pointer-events:none';
+  const t = minZoom != null && zoom < minZoom ? null : overzoomTile(x, y, zoom, maxNativeZoom, MAX_OVERZOOM, zoomStep);
+  if (!t) return el;
+  const img = doc.createElement('img');
+  img.alt = '';
+  img.draggable = false;
+  img.src = url.replace('{z}', String(t.z)).replace('{x}', String(t.x)).replace('{y}', String(t.y));
+  img.style.cssText = `position:absolute;left:${t.left}px;top:${t.top}px;width:${256 * t.scale}px;height:${256 * t.scale}px;max-width:none`;
+  img.onerror = () => img.remove();
+  el.appendChild(img);
+  return el;
+};
+
+/* ---------- Google 版 ---------- */
 
 /**
  * 重ねるタイル（雨雲など）の Google 用の層。google.maps.ImageMapType は maxZoom より拡大するとタイルを出さない
  * （雨雲は拡大 10 までしか無いので、寄ると消えていた。2026-12-21 上田さん「これより寄ると雨雲消える」）。
  * maxNativeZoom より拡大したら、親のタイル（maxNativeZoom の 1 枚）を拡大して、その一部を切り出して出す（地理院地図の Leaflet の maxNativeZoom と同じ見え方）
  */
-const overzoomMapType = ({ url, opacity, maxNativeZoom, minZoom }: MapTileOverlay): google.maps.MapType => ({
+const overzoomMapType = (overlay: MapTileOverlay): google.maps.MapType => ({
   tileSize: new google.maps.Size(256, 256),
-  maxZoom: maxNativeZoom + MAX_OVERZOOM,
-  minZoom: minZoom ?? 0,
+  maxZoom: overlay.maxNativeZoom + MAX_OVERZOOM,
+  minZoom: overlay.minZoom ?? 0,
   name: 'overlay',
   alt: 'overlay',
   projection: null,
   radius: 6378137,
   getTile: (coord, zoom, doc) => {
-    const el = doc.createElement('div');
-    el.style.cssText = `position:relative;width:256px;height:256px;overflow:hidden;opacity:${opacity};pointer-events:none`;
-    const t = minZoom != null && zoom < minZoom ? null : overzoomTile(coord.x, coord.y, zoom, maxNativeZoom, MAX_OVERZOOM);
-    if (!t) return el;
-    const img = doc.createElement('img');
-    img.alt = '';
-    img.draggable = false;
-    img.src = url.replace('{z}', String(t.z)).replace('{x}', String(t.x)).replace('{y}', String(t.y));
-    img.style.cssText = `position:absolute;left:${t.left}px;top:${t.top}px;width:${256 * t.scale}px;height:${256 * t.scale}px;max-width:none`;
-    img.onerror = () => img.remove();
-    el.appendChild(img);
+    const el = overlayTileEl(overlay, coord.x, coord.y, zoom, doc);
+    el.style.position = 'relative';
+    el.style.opacity = String(overlay.opacity);
     return el;
   },
   releaseTile: () => {},
@@ -214,7 +227,7 @@ const NO_CIRCLES: MapCircle[] = [];
 /** 線の下に敷くふちの、線の左右それぞれの幅（px） */
 const CASING_PX = 3;
 
-const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
+const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: string) => void }>(({ pins, lines = NO_LINES, onFail, kind = 'map', circles = NO_CIRCLES, overlay = null, onMapClick }, ref) => {
   const elRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const circleShapes = useRef<google.maps.Circle[]>([]);
@@ -275,6 +288,21 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
       authFailListeners.delete(onAuthFail);
     };
   }, []);
+
+  useEffect(() => {
+    if (!map || !onMapClick) return;
+    map.setOptions({ draggableCursor: 'crosshair' });
+    const listener = map.addListener('click', (e: google.maps.MapMouseEvent) => {
+      // ピン（人・訪問先）を押したときも地図の click が来ることがあるので、除く
+      const target = e.domEvent?.target;
+      if (!e.latLng || (target instanceof Element && target.closest('.map-html-pin'))) return;
+      onMapClick({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+    });
+    return () => {
+      listener.remove();
+      map.setOptions({ draggableCursor: null });
+    };
+  }, [map, onMapClick]);
 
   useEffect(() => {
     map?.setMapTypeId(GOOGLE_MAP_TYPE[kind]);
@@ -347,7 +375,7 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
     );
   }, [map, circles]);
 
-  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.minZoom ?? ''}` : '';
+  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.zoomStep ?? 1}|${overlay.minZoom ?? ''}` : '';
   useEffect(() => {
     if (!map) return;
     map.overlayMapTypes.clear();
@@ -364,8 +392,20 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map', circles = NO_CIRCLES, overlay = null }, ref) => {
-  const overlayRef = useRef<L.TileLayer | null>(null);
+/** 重ねるタイル（雨雲など）の地理院地図用の層 */
+class LeafletOverlayLayer extends L.GridLayer {
+  private readonly overlay: MapTileOverlay;
+  constructor(overlay: MapTileOverlay) {
+    super({ opacity: overlay.opacity, minZoom: overlay.minZoom, maxZoom: 19, zIndex: 5, attribution: overlay.attribution });
+    this.overlay = overlay;
+  }
+  protected createTile(coords: L.Coords): HTMLElement {
+    return overlayTileEl(this.overlay, coords.x, coords.y, coords.z, document);
+  }
+}
+
+const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LINES, kind = 'map', circles = NO_CIRCLES, overlay = null, onMapClick }, ref) => {
+  const overlayRef = useRef<L.GridLayer | null>(null);
   const circleLayerRef = useRef<L.LayerGroup | null>(null);
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -411,6 +451,19 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
       overlayRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !onMapClick) return;
+    const onClick = (e: L.LeafletMouseEvent) => onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+    const el = map.getContainer();
+    map.on('click', onClick);
+    el.style.cursor = 'crosshair';
+    return () => {
+      map.off('click', onClick);
+      el.style.cursor = '';
+    };
+  }, [onMapClick]);
 
   useEffect(() => {
     kindRef.current = kind;
@@ -464,25 +517,12 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
     }
   }, [circles]);
 
-  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.minZoom ?? ''}` : '';
+  const overlayKey = overlay ? `${overlay.url}|${overlay.opacity}|${overlay.maxNativeZoom}|${overlay.zoomStep ?? 1}|${overlay.minZoom ?? ''}` : '';
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!overlay) {
-      overlayRef.current?.remove();
-      overlayRef.current = null;
-    } else if (overlayRef.current) {
-      overlayRef.current.setUrl(overlay.url, false);
-    } else {
-      overlayRef.current = L.tileLayer(overlay.url, {
-        opacity: overlay.opacity,
-        minZoom: overlay.minZoom,
-        maxNativeZoom: overlay.maxNativeZoom,
-        maxZoom: 19,
-        zIndex: 5,
-        attribution: overlay.attribution,
-      }).addTo(map);
-    }
+    overlayRef.current?.remove();
+    overlayRef.current = overlay ? new LeafletOverlayLayer(overlay).addTo(map) : null;
     // overlayKey に中身をまとめている
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayKey]);
@@ -492,7 +532,7 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
 
 /* ---------- 入口 ---------- */
 
-export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind, circles, overlay }, ref) => {
+export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFallback, kind, circles, overlay, onMapClick }, ref) => {
   const [googleFailed, setGoogleFailed] = useState(authFailed);
   if (API_KEY && !googleFailed) {
     return (
@@ -503,6 +543,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
         kind={kind}
         circles={circles}
         overlay={overlay}
+        onMapClick={onMapClick}
         onFail={reason => {
           setGoogleFailed(true);
           onFallback?.(reason);
@@ -510,5 +551,5 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines, onFa
       />
     );
   }
-  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} circles={circles} overlay={overlay} />;
+  return <LeafletCanvas ref={ref} pins={pins} lines={lines} kind={kind} circles={circles} overlay={overlay} onMapClick={onMapClick} />;
 });

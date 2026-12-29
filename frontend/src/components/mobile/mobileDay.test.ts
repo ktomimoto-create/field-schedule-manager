@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Schedule, Staff } from '../../types'
-import { dayStats, holidayNames, monthDayCounts, orderRuns, peopleOfDay, personMonth, runState } from './mobileDay'
+import { dayStats, monthDayCounts, orderRuns, peopleOfDay, personMonth, runState } from './mobileDay'
 
 const base: Schedule = {
   id: 0, status: 'confirmed', division: null, type: null, box: null, unit_number: null, property_name: '物件',
@@ -62,7 +62,7 @@ describe('peopleOfDay', () => {
   })
 })
 
-describe('holidayNames / monthDayCounts / personMonth', () => {
+describe('monthDayCounts / personMonth', () => {
   const month = [
     sc({ id: 1, staff_id: 1, work_type: '休暇' }),
     sc({ id: 2, staff_id: 2, area: '港区' }),
@@ -71,9 +71,6 @@ describe('holidayNames / monthDayCounts / personMonth', () => {
     sc({ id: 5, staff_id: 2, date: '2026-12-22', work_type: '休暇' }),
     sc({ id: 6, staff_id: 2, date: '2027-01-05' }),
   ]
-  it('公休の人を短い名前で出す', () => {
-    expect(holidayNames(month.filter(s => s.date === '2026-12-21'), staff)).toEqual(['藤井'])
-  })
   it('日ごとの件数はキャンセルを除き、公休は人数で数える（ほかの月は入れない）', () => {
     const c = monthDayCounts(month, '2026-12')
     expect(c.get('2026-12-21')).toEqual({ runs: 2, offs: 1 })
