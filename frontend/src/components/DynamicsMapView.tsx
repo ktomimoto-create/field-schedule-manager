@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, CalendarDays, Check, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CircleX, Clock, CloudRain, Crosshair, Expand, Eye, EyeOff, Layers, LocateFixed, MapPin as MapPinIcon, MapPinPlus, Megaphone, MoreHorizontal, PanelLeftClose, Pin, PanelLeftOpen, Search, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff, UserRole } from '../types';
 import { canManageSchedules, compareSchedules, findStaffByName, getShortName, normalizeTargetTime } from '../types';
-import { buildDayState, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
+import { buildDayState, canRecordVisit, FE_EVENT_LABELS, jstDate, jstHm, listPositionTrail, type FeEvent, type FePosition, type VisitStage } from '../utils/feEvents';
 import { buildTrail } from '../utils/trail';
 import { dwellCandidate, dwellMinutes, dwellSince } from '../utils/dwell';
 import { formatDistance, nearestPeople, nearestToPin } from '../utils/nearestPeople';
@@ -241,7 +241,7 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
       const onShift = p.status !== 'off' && p.status !== 'done';
       if (!onShift || !p.pos || !p.member || isPositionStale(onShift, p.pos, nowMs)) continue;
       const notArrived = buildDayState(p.visits, p.events)
-        .visits.filter(v => v.stage === 'todo' || v.stage === 'moving')
+        .visits.filter(v => canRecordVisit(v.schedule) && (v.stage === 'todo' || v.stage === 'moving'))
         .map(v => ({ name: v.schedule.property_name || v.schedule.work_type || '訪問先', site: sitePos[(v.schedule.unit_number || '').trim()] ?? null }));
       const c = dwellCandidate(p.pos, notArrived);
       if (c?.site) out.push({ key: p.key, staffId: p.member.id, name: c.name, site: c.site, pos: p.pos });

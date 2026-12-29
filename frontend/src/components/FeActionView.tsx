@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCircle2, ChevronDown, ChevronUp, Circle, CircleSlash, CornerUpLeft, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, XCircle, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
-import { getShortName, normalizeTargetTime, compareSchedules } from '../types';
+import { getShortName, normalizeTargetTime, compareSchedules, isLrtSchedule } from '../types';
 import { activeVisitsOf } from '../utils/activeVisits';
 import {
   buildDayState,
@@ -27,6 +27,7 @@ import { useConfirm } from './shared/useConfirm';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from '../utils/geocode';
 import { dwellMinutes, dwellSince } from '../utils/dwell';
 import { navUrl } from '../utils/navUrl';
+import { normalizeLrtAddress } from '../utils/lrtSchedules';
 import './FeActionView.css';
 import { TransportBadge } from './TransportBadge';
 import { personTransportOf, useVehicleDay } from '../utils/vehicleDay';
@@ -83,11 +84,13 @@ interface Props {
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 「予定の詳細」: 今日の予定を表で開く（最初は自分の予定だけ） */
   onOpenSchedules?: () => void;
+  /** LRT の工事の詳細を開く（ここでは見るだけ。出発・到着・完了は記録できない） */
+  onOpenLrt?: (s: Schedule) => void;
   /** 管理者が予定完了確定した日の予定か（到着・作業完了を押せなくする。確定を取り消すまでは管理者も同じ） */
   closedFor?: (s: Schedule) => boolean;
 }
 
-export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onSendBackFixed, onReorder, onOpenSchedules, closedFor, pushCard }) => {
+export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onSendBackFixed, onReorder, onOpenSchedules, onOpenLrt, closedFor, pushCard }) => {
   const [pickedStaffId, setPickedStaffId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -317,6 +320,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
   // キャンセルは数えず、NG は終わったものにする（動態マップの「残り」と同じ）
   const counted = activeVisitsOf(day.visits);
   const doneCount = counted.filter(v => v.stage === 'done').length;
+  const lrtLeft = counted.some(v => isLrtSchedule(v.schedule) && v.stage !== 'done');
 
   return (
     <div className="fe-view">
@@ -409,7 +413,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         ) : (
           <div className="fe-next-target is-plain">
             {next?.kind === 'shift_start' && '勤務を始めるときに押してください'}
-            {next?.kind === 'shift_end' && (counted.length ? '今日の訪問はすべて終わりました' : '今日の訪問の予定はありません')}
+            {next?.kind === 'shift_end' && (lrtLeft ? '残りは LRT の工事だけです' : counted.length ? '今日の訪問はすべて終わりました' : '今日の訪問の予定はありません')}
             {!next && `お疲れさまでした（勤務終了 ${day.shiftEndAt ? jstHm(day.shiftEndAt) : ''}）`}
           </div>
         )}
@@ -459,16 +463,30 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
           const st = visitBadge(v.stage, v.schedule.result);
           const closed = st.tone === 'cancelled' || st.tone === 'ng';
           const isTarget = next?.visit?.schedule.id === v.schedule.id;
+          const isLrt = isLrtSchedule(v.schedule);
+          const lrtNav = isLrt && v.stage !== 'done' ? navUrl(addrByUnit[(v.schedule.unit_number || '').trim()] || normalizeLrtAddress(v.schedule.lrt_detail?.address, v.schedule.lrt_detail?.prefecture)) : null;
           return (
             <li key={v.schedule.id} className={`fe-visit stage-${closed ? 'done' : v.stage}${isTarget ? ' is-target' : ''}`}>
               <span className="fe-visit-no sc-num">{i + 1}</span>
               <div className="fe-visit-body">
-                <VisitSummary schedule={v.schedule} />
-                <div className="fe-visit-times">
+                {isLrt ? (
+                  <button type="button" className="fe-visit-open" onClick={() => onOpenLrt?.(v.schedule)} title="LRT（工事進行管理）の予定です。押すと詳細を開きます">
+                    <VisitSummary schedule={v.schedule} />
+                  </button>
+                ) : (
+                  <VisitSummary schedule={v.schedule} />
+                )}
+                {lrtNav && (
+                  <a className="fe-nav" href={lrtNav} target="_blank" rel="noreferrer" title="Google マップで、この現場までの道案内を開きます">
+                    <SquareArrowOutUpRight size={16} aria-hidden />
+                    ナビ
+                  </a>
+                )}
+                {!isLrt && <div className="fe-visit-times">
                   {!v.inOffice && <span>出発 <b className="sc-num">{v.departAt ? jstHm(v.departAt) : '—'}</b></span>}
                   <span>{v.inOffice ? '開始' : '到着'} <b className="sc-num">{v.arriveAt ? jstHm(v.arriveAt) : v.schedule.started_at || '—'}</b></span>
                   <span>完了 <b className="sc-num">{v.finishAt ? jstHm(v.finishAt) : v.schedule.completed_at || '—'}</b></span>
-                </div>
+                </div>}
               </div>
               <div className="fe-visit-side">
                 <span className={`fe-stage stage-${st.tone}`}>
@@ -519,7 +537,7 @@ const VisitSummary: React.FC<{ schedule: Schedule }> = ({ schedule: s }) => {
         {s.unit_number && <span className="sc-num fe-unit">{s.unit_number}</span>}
         {s.work_type && <span className="sc-badge">{s.work_type}</span>}
       </div>
-      <div className="fe-property">{s.property_name}</div>
+      <div className="fe-property">{isLrtSchedule(s) && <span className="lrt-badge">LRT</span>}{s.property_name}</div>
       {s.description && <div className="fe-desc">{s.description}</div>}
       {s.co_worker && <div className="fe-co">同行: {s.co_worker.split(/[,、]/).map(n => getShortName(n.trim())).filter(Boolean).join('・')}</div>}
     </div>
