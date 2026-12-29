@@ -167,9 +167,10 @@ function App() {
   }, [displaySchedules, currentBranch]);
 
   // LRT の予定も入れた一覧（表示する画面だけに渡す。保存・取り込み・分析には混ぜない）
+  const schedulesWithLrt = useMemo(() => [...displaySchedules, ...lrtSchedules], [displaySchedules, lrtSchedules]);
   const branchSchedulesWithLrt = useMemo(() => {
-    return [...displaySchedules, ...lrtSchedules].filter(s => resolveScheduleBranch(s) === currentBranch);
-  }, [displaySchedules, lrtSchedules, currentBranch]);
+    return schedulesWithLrt.filter(s => resolveScheduleBranch(s) === currentBranch);
+  }, [schedulesWithLrt, currentBranch]);
 
   const branchStaff = useMemo(() => {
     // 閲覧者は予定の担当にならないので、予定表の担当者の一覧（フリーの行・候補）には入れない
@@ -2191,7 +2192,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   );
   const renderFeView = () => (
     <FeActionView
-      schedules={displaySchedules}
+      schedules={schedulesWithLrt}
+      onOpenLrt={setLrtDetailSchedule}
       staff={staff}
       currentStaffId={currentStaffId}
       isSandbox={isSandboxMode}
@@ -2276,7 +2278,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               onDateChange={setViewDate}
               daySchedules={transferredSchedules}
               monthSchedules={branchSchedulesWithLrt}
-              allSchedules={displaySchedules}
+              allSchedules={schedulesWithLrt}
               staff={branchStaff}
               profiles={profileCards}
               currentStaffId={currentStaffId}

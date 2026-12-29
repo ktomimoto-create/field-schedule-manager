@@ -443,6 +443,8 @@ img.m-avatar {
 .m-kind.is-work { color: var(--m-cyan); background: rgba(100, 210, 255, 0.14); }
 .m-kind.is-second { color: var(--m-purple); background: rgba(191, 90, 242, 0.16); }
 .m-kind.is-other { color: var(--m-label-2); background: rgba(118, 118, 128, 0.22); }
+/* LRT（工事進行管理）から来た工事。PC の .lrt-badge と同じ色 */
+.m-kind.is-lrt { color: #2dd4bf; background: rgba(45, 212, 191, 0.16); }
 .m-kind.is-added { color: var(--m-tint); background: rgba(140, 155, 255, 0.16); }
 .m-res-cell {
   display: flex;

@@ -6,7 +6,8 @@ import { makeSchedule, makeStaff } from '../test/factories';
 import type { Schedule, Staff } from '../types';
 import { todayJst } from '../utils/timeline/dates';
 
-const { fit, POS } = vi.hoisted(() => ({
+const { fit, POS, trail } = vi.hoisted(() => ({
+  trail: vi.fn(async (): Promise<unknown[]> => []),
   fit: vi.fn<(points: { lat: number; lng: number }[], maxZoom?: number) => boolean>(() => true),
   POS: { 見本市1: { lat: 35.1, lng: 139.1 }, 例田市2: { lat: 35.2, lng: 139.2 }, 滋賀県草津市3: { lat: 35.0, lng: 135.9 } } as Record<string, { lat: number; lng: number }>,
 }));
@@ -24,7 +25,7 @@ vi.mock('../utils/geocode', () => ({
   reverseGeocode: async () => null,
 }));
 vi.mock('../utils/weather', async orig => ({ ...(await orig<typeof import('../utils/weather')>()), useWeather: () => ({ frames: [], typhoons: [], warnings: [] }) }));
-vi.mock('../utils/feEvents', async orig => ({ ...(await orig<typeof import('../utils/feEvents')>()), listPositionTrail: async () => [] }));
+vi.mock('../utils/feEvents', async orig => ({ ...(await orig<typeof import('../utils/feEvents')>()), listPositionTrail: trail }));
 vi.mock('../utils/vehicleDay', async orig => ({ ...(await orig<typeof import('../utils/vehicleDay')>()), useVehicleDay: () => null }));
 
 import { DynamicsMapView } from './DynamicsMapView';
@@ -39,10 +40,10 @@ const head = () => screen.getAllByRole('button').find(b => b.className === 'boar
 const column = () => head().closest('.staff-board-column')!;
 const press = () => act(async () => void fireEvent.click(head()));
 
-const show = (rows: Schedule[], people: Staff[]) =>
+const show = (rows: Schedule[], people: Staff[], extra: Partial<React.ComponentProps<typeof DynamicsMapView>> = {}) =>
   act(async () => {
     render(<DynamicsMapView schedules={rows} staff={people} feEvents={[]} isSandbox={false} currentUserRole="developer" currentStaffId={null}
-      onOpenEditModal={() => {}} onUpdateResult={async () => {}} onReorder={async () => {}} />);
+      onOpenEditModal={() => {}} onUpdateResult={async () => {}} onReorder={async () => {}} {...extra} />);
   });
 beforeEach(() => {
   localStorage.clear();
@@ -91,4 +92,23 @@ it('LRT から来た予定も、一覧と地図に出す。物件マスタに無
   expect(col.querySelector('.select-result')).toBeNull();
   await act(async () => void fireEvent.click(row));
   expect(fit.mock.lastCall?.[0]).toEqual([POS['滋賀県草津市3']]);
+});
+
+it('近くにいるのに到着が押されていない、の案内は、到着を記録できない LRT の工事には出さない', async () => {
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const spot = POS['見本市1'];
+  trail.mockResolvedValue([{ ...spot, recorded_at: at(25) }, { ...spot, recorded_at: at(12) }]);
+  const extra = {
+    feEvents: [{ id: 1, staff_id: 1, schedule_id: null, kind: 'shift_start', occurred_at: at(60), work_date: DATE, lat: null, lng: null, accuracy_m: null }],
+    fePositions: [{ staff_id: 1, ...spot, accuracy_m: 10, recorded_at: at(1) }],
+  } as unknown as Partial<React.ComponentProps<typeof DynamicsMapView>>;
+  const settle = () => act(async () => void (await new Promise(r => setTimeout(r, 50))));
+  await show([schedules[0]], staff, extra);
+  await settle();
+  expect(document.body.innerHTML).toContain('到着が押されていない');
+  cleanup();
+  await show([{ ...schedules[0], id: 'lrt:p1:x:1', source: 'lrt' }], staff, extra);
+  await settle();
+  expect(document.body.innerHTML).toContain('見本マンション');
+  expect(document.body.innerHTML).not.toContain('到着が押されていない');
 });

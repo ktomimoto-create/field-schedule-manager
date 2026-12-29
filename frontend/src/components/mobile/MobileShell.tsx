@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Branch, Schedule, Staff, UserRole } from '../../types'
-import { BRANCH_SHORT, canManageSchedules, getShortName } from '../../types'
+import { BRANCH_SHORT, canManageSchedules, getShortName, isLrtSchedule } from '../../types'
 import { noticeText, type ProgressNotice } from '../../utils/timeline/notification'
 import { dayNoticesOf } from '../../utils/dayNotices'
 import { leaveGroupsOf } from '../../utils/leavePeople'
@@ -74,7 +74,7 @@ interface Props {
   daySchedules: Schedule[]
   /** 月間に出す予定（拠点・LRT 込み） */
   monthSchedules: Schedule[]
-  /** 全部の予定（現地対応者の明日以降に使う） */
+  /** 全部の予定（LRT の工事も入れる。現地対応者の明日以降に使う） */
   allSchedules: Schedule[]
   staff: Staff[]
   /** エンジ名簿（メンバーにいない公休の人の社員番号を引く） */
@@ -197,6 +197,7 @@ function RunRow({ s, onOpen }: { s: Schedule; onOpen?: () => void }) {
           {isAddedSchedule(s) && <span className="m-kind is-added">追加</span>}
         </span>
         <span className="m-run-sub">
+          {isLrtSchedule(s) && <span className="m-kind is-lrt">LRT</span>}
           {s.work_type && <span className={`m-kind ${kindTone(s.work_type)}`}>{s.work_type}</span>}
           <span className="m-run-desc">{s.description || s.unit_number || ''}</span>
         </span>

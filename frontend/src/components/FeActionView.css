@@ -395,6 +395,25 @@
   gap: 6px;
   min-width: 0;
 }
+.fe-visit-body > .fe-nav {
+  align-self: flex-start;
+}
+/* LRT の工事: 押すと詳細を開く（見た目はほかの訪問と同じ） */
+.fe-visit-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.fe-visit-open:hover .fe-property {
+  color: var(--primary);
+}
 .fe-visit-times {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
