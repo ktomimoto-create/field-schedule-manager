@@ -2505,3 +2505,25 @@ tr:hover .cell-edit-modal-btn {
 .excel-range-go:hover:not(:disabled) { background: rgba(22, 163, 74, 0.08); filter: brightness(1.12); }
 .excel-range-go:active:not(:disabled) { transform: translateY(1px); }
 .excel-range-go:disabled { opacity: 0.45; cursor: default; }
+
+/* 対応者が FC の依頼書の業者と違うとき、依頼番号の下に出す（2026-12-29 上田さん）。枠なし・折り返して全部見せる */
+.vendor-diff {
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #c2410c;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.dark-theme .vendor-diff { color: #fb923c; }
+.vendor-diff:hover { text-decoration: underline; }
+@media print { .vendor-diff { display: none; } }

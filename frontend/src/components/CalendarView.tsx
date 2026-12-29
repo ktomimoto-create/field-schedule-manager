@@ -2489,9 +2489,17 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             const rowData = rowUpdates[key];
             const pastedRefno = rowData.updateFields.request_number;
             if (typeof pastedRefno === 'string' && pastedRefno.trim() !== '') {
-              const current = { ...rowData.targetSched, ...rowData.updateFields };
+              const current = {
+                ...rowData.targetSched, ...rowData.updateFields, date: rowData.targetDateStr,
+                staff_id: rowData.nextStaffId, staff_name: rowData.nextStaffName, division: rowData.nextDivision,
+              };
               const patch = await buildFcAutofillPatch(pastedRefno, current);
               if (patch) Object.assign(rowData.updateFields, patch);
+              // 依頼書の業者が対応者に入ったとき。空き行への貼り付けは、こちらの値で作る
+              if (patch?.staff_name) {
+                rowData.nextStaffName = patch.staff_name;
+                rowData.nextDivision = patch.division ?? rowData.nextDivision;
+              }
             }
           }
 

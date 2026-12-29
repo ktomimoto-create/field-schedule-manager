@@ -92,6 +92,65 @@ def parse_list(html):
     return out
 
 
+# 依頼書の業者名 → Waypoint の対応者の書き方。画面で入れている短い名前（「ALSOK大阪」「FTE」）に合わせる
+VENDOR_ALIAS = {'フリートークエンジニアリング': 'FTE'}
+
+
+def short_vendor(name):
+    """「ALSOK(株)　熊本支社」→「ALSOK熊本」、「ALSOK広島サービス（株）」→「ALSOK広島」、「(株)東洋実業」→「東洋実業」。"""
+    t = re.sub(r'[（(]株[)）]|株式会社', '', name)
+    t = re.sub(r'[\s\u3000]+', ' ', t).strip()
+    m = re.match(r'^ALSOK ?(?!ファシリティーズ)(.+?)(?:支社|サービス)?$', t)
+    if m:
+        return 'ALSOK' + m.group(1)
+    return VENDOR_ALIAS.get(t, t)
+
+
+def visit_date(kubun, requested_on):
+    """対応区分から業者が行く日を出す。「本日中」「至急」は要請日、「その他 12/29(火)」は 12/29。"""
+    m = re.search(r'(\d{1,2})/(\d{1,2})', kubun)
+    if not m:
+        return requested_on
+    base = dt.date.fromisoformat(requested_on)
+    try:
+        d = dt.date(base.year, int(m.group(1)), int(m.group(2)))
+        if (base - d).days > 180:  # 年末に出した「1/5(火)」は翌年
+            d = d.replace(year=base.year + 1)
+    except ValueError:
+        return requested_on
+    return d.isoformat()
+
+
+def parse_vendors(html):
+    """日付検索 (search_daily.php) の「協力業者依頼要請状況」→ 依頼番号と行く日ごとの業者。
+    列: 号機|物件名|依頼番号|協力業者名|都道府県|依頼日|対応区分|対応予定日|対応予定|対応完了日|状況|依頼方法
+    （依頼日は、業者に依頼書を出した日。障害の受付日ではない）
+    同じ日に依頼書が 2 つあるときは、あとの行（あとから出した依頼書）を使う。
+    """
+    i = html.find('協力業者名')
+    if i < 0:
+        return []
+    table = html[html.rfind('<table', 0, i):]
+    end = table.find('</table')
+    table = table[:end] if end >= 0 else table
+    out = {}
+    for chunk in re.split(r'<tr[\s>]', table, flags=re.I)[1:]:
+        cells = [_clean(c) for c in re.findall(r'<td[^>]*>([\s\S]*?)</td>', chunk, re.I)]
+        if len(cells) < 7 or not re.fullmatch(r'\d{11}', cells[2]) or not cells[3]:
+            continue
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', cells[5]):
+            continue
+        day = visit_date(cells[6], cells[5])
+        out[(cells[2], day)] = {
+            'refno': cells[2],
+            'visit_date': day,
+            'vendor': short_vendor(cells[3]),
+            'vendor_fc': cells[3],
+            'requested_on': cells[5],
+        }
+    return list(out.values())
+
+
 # ---------- FC アクセス ----------
 
 def make_opener():
@@ -166,6 +225,33 @@ def upsert_rows(rows):
     return total
 
 
+def sync_vendors(op, days):
+    """西日本の依頼書の業者を fc_vendor_visits へ書く（大阪の予定の対応者に使う。sql/fc_vendor.sql）。
+    失敗しても依頼の同期は成功のままにする（表がまだ無いときも、記録だけ残して続ける）。"""
+    today = dt.date.today()
+    rows = {}
+    for n in range(days, -1, -1):  # 古い日から。同じ依頼・同じ日はあとから出した依頼書で上書きする
+        time.sleep(2)  # FC負荷ルール: 連続照会は2秒間隔
+        html = fc_post(op, BASE + 'search_daily.php',
+                       {'iraidt': yymmdd(today - dt.timedelta(days=n)), 'shift_kbn': '',
+                        'center_kbn': '2'})  # 2 = 大阪/福岡/広島（四国・沖縄・北陸も入る）
+        for r in parse_vendors(html):
+            rows[(r['refno'], r['visit_date'])] = r
+    if not rows:
+        return 0
+    url, key = supabase_conf()
+    req = urllib.request.Request(
+        f'{url}/rest/v1/fc_vendor_visits?on_conflict=refno,visit_date',
+        data=json.dumps(list(rows.values())).encode('utf-8'),
+        headers={
+            'apikey': key, 'Authorization': f'Bearer {key}',
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal',
+        })
+    urllib.request.urlopen(req, timeout=30).close()
+    return len(rows)
+
+
 # ---------- メイン ----------
 
 def yymmdd(d):
@@ -233,6 +319,13 @@ def main():
         urllib.request.urlopen(req, timeout=15).close()
     except Exception as e:
         log(f'（稼働記録の書き込みに失敗: {e}）')
+
+    # 依頼書の業者。ふだんは今日の分だけ、朝いちばん（8 時台）とさかのぼるときは前の日の分も読む
+    try:
+        back = min(a.days, 10) if a.days != 3 or dt.datetime.now().hour < 9 else 0
+        log(f'依頼書の業者: {sync_vendors(op, back)} 件')
+    except Exception as e:
+        log(f'（依頼書の業者の同期に失敗: {e}）')
 
     # 物件マスタに無い号機（新しく入った物件）を FC から足す。失敗しても同期本体は成功のままにする。
     try:

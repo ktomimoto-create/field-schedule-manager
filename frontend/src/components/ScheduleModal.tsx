@@ -17,6 +17,7 @@ import { findStaffByName, getShortName, toHalfWidth, normalizeTargetTime, splitC
 import DatePicker from './shared/DatePicker';
 import { DISORDER_CATEGORIES, LEVELS, findDisorderCategory, levelOfDisorder } from '../utils/disorderLevel';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
+import { canFillVendor, fetchFcVendor, vendorMismatch } from '../utils/fcVendor';
 
 // 障害区分のプルダウンで、区分名の左に出す level の印
 const levelTagStyle: React.CSSProperties = {
@@ -143,6 +144,11 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
 
   // 依頼番号→FC同期データ補完用
   const [requestNumberHint, setRequestNumberHint] = useState('');
+  // 対応者が FC の依頼書の業者と違うときの知らせ（対応者の欄の下に出す）
+  const [vendorHint, setVendorHint] = useState('');
+  // 業者を読んでいるあいだに打たれた名前を上書きしないため、いまの値を持っておく
+  const staffNameRef = useRef('');
+  useEffect(() => { staffNameRef.current = staffName; }, [staffName]);
   // 自動補完時のカード強調フラッシュ用
   const [isAutofillFlashing, setIsAutofillFlashing] = useState(false);
 
@@ -264,9 +270,27 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
   const handleRequestNumberBlur = async () => {
     if (readOnly) return;
     setRequestNumberHint('');
+    setVendorHint('');
     const val = toHalfWidth(requestNumber).trim();
     if (val === '') return;
     if (val !== requestNumber) setRequestNumber(val);
+
+    // 依頼書の業者（大阪だけ）。対応者が空なら入れて区分を委託に。もう入っていて違うときは、変えずに知らせる
+    if (branch === 'osaka') {
+      const vendor = await fetchFcVendor(val, date);
+      const now = staffNameRef.current;
+      const member = findStaffByName(staff, now);
+      const current = { staff_id: member?.id ?? null, staff_name: now, division, result, status } as Partial<Schedule>;
+      const differs = vendorMismatch(current, vendor);
+      if (vendor && canFillVendor(current)) {
+        setStaffName(vendor);
+        setDivision('委託');
+        setCourse('');
+        triggerAutofillFlash();
+      } else if (differs) {
+        setVendorHint(`FC の依頼書では「${differs}」です`);
+      }
+    }
 
     try {
       const { data, error } = await withTimeout(
@@ -347,6 +371,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setCoWorker(selectedSchedule.co_worker || '');
       setRequestNumber(selectedSchedule.request_number || '');
       setRequestNumberHint('');
+      setVendorHint('');
       setTimeLimit(toHalfWidth(selectedSchedule.time_limit || ''));
       setCourse(selectedSchedule.course || '');
       setResult(selectedSchedule.result || '');
@@ -399,6 +424,7 @@ export const ScheduleModal: React.FC<ScheduleModalProps> = ({
       setCoWorker('');
       setRequestNumber('');
       setRequestNumberHint('');
+      setVendorHint('');
       setTimeLimit('');
       setResult('');
       setNotes('');
@@ -540,6 +566,7 @@ ${description || ''}
     if (!member && isConsignName(name)) setDivision('委託');
     else if (member && !findStaffByName(staff, staffName) && isConsignName(staffName)) setDivision('FTS');
     setStaffName(name);
+    setVendorHint('');
     // コース番号は画面に出さない内部の値。担当者マスタの番号に合わせ、無い人・未設定なら空にする
     // （空のまま保存すると、保存時に自動で番号が振られる）
     setCourse(member?.default_course || '');
@@ -790,7 +817,7 @@ ${description || ''}
                 id="request_number"
                 className="form-control"
                 value={requestNumber}
-                onChange={(e) => { setRequestNumber(e.target.value); setRequestNumberHint(''); }}
+                onChange={(e) => { setRequestNumber(e.target.value); setRequestNumberHint(''); setVendorHint(''); }}
                 onBlur={handleRequestNumberBlur}
                 autoComplete="off"
                 disabled={isInputDisabled}
@@ -893,6 +920,7 @@ ${description || ''}
                 disabled={isInputDisabled}
                 onChange={(val) => pickStaffName(String(val))}
               />
+              {vendorHint && <div className="sm-hint">{vendorHint}</div>}
             </div>
             <div className="form-group sm-field">
               <div className="sm-label-row is-tall">

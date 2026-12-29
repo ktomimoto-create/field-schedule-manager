@@ -61,6 +61,8 @@ import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderSta
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 import { tidyConsignName } from '../utils/consignNames';
+import { vendorMismatch } from '../utils/fcVendor';
+import { useFcVendors } from '../hooks/useFcVendors';
 import { blockRenameTargets, personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
@@ -173,6 +175,8 @@ interface GridViewProps {
   feEvents?: FeEvent[];
   /** 見ている日（画面を切り替えても同じ日を見続けるため App で持つ） */
   viewDate?: string;
+  /** FC の依頼書の業者と対応者を見比べるか（業者は西日本の分だけなので、大阪の画面のときだけ true） */
+  compareFcVendor?: boolean;
   onViewDateChange?: (date: string) => void;
   /** 「担当ごと」表示（旧 当日行動予定表）で使う: 結果の報告・並べ替え */
   onUpdateResult?: (scheduleId: number | string, resultValue: string, startedAt?: string | null, completedAt?: string | null, reportNotes?: string | null, statusValue?: string, notesValue?: string) => Promise<void>;
@@ -212,6 +216,7 @@ export const GridView: React.FC<GridViewProps> = ({
   zoomLevel = 100,
   feEvents = [],
   viewDate,
+  compareFcVendor = false,
   onViewDateChange,
   onUpdateResult,
   onAdminCheck,
@@ -566,6 +571,7 @@ export const GridView: React.FC<GridViewProps> = ({
   // その日の車・バイクの使い方（Fun-navi）。「移動」が空の予定に、東京の FTS の人だけ自動で出す（2026-12-18 上田さん）。
   // 委託（名簿の委託・区分が委託の予定）は Fun-navi では分からないので出さない（同じ苗字の社員の車を取り違えていた）
   const vehicleUses = useVehicleDay(selectedDate, staff);
+  const fcVendors = useFcVendors(selectedDate, compareFcVendor && viewMode === 'table');
   const autoTransportOf = (s: Schedule): DayTransport | null => {
     if ((s.transport || '').trim()) return null;
     if (isConsignment(s)) return null;
@@ -1048,6 +1054,14 @@ export const GridView: React.FC<GridViewProps> = ({
       setCellHistory(pushHistory(cellHistoryRef.current, { label: '依頼番号の選択', changes: saved }));
       flash(`依頼番号 ${refno} を入れました。Ctrl+Z で戻せます`);
     }
+  };
+
+  // 対応者を依頼書の業者に直す（「依頼書: 縄手産業」を押したとき）。何が変わるかを確認のポップで見せてから
+  const applyVendor = async (sched: Schedule, vendor: string) => {
+    if (dayLocked && canManageSchedules(currentUserRole)) { warnDayLocked(); return; }
+    if (!canEditCells) return;
+    const after: Partial<Schedule> = { staff_name: vendor, division: '委託' };
+    await commitDraft([{ id: sched.id as number, name: sched.property_name || '（物件名なし）', before: beforeOf(sched, after), after }], '対応者の書き換え');
   };
 
   const discardDraft = () => {
@@ -2596,6 +2610,7 @@ export const GridView: React.FC<GridViewProps> = ({
                 const sentBackTitle = sentBack ? `差し戻し（${getShortName(schedule.send_back_by || '')} ${sendBackTime(schedule.send_back_at)}）: ${schedule.send_back_comment || ''}` : '';
                 const unassignedFor = rowCancelled ? null : unassignedMinutes(schedule, nowMs, today);
                 const isLrt = isLrtSchedule(schedule);
+                const vendorDiff = vendorMismatch(schedule, fcVendors.get((schedule.request_number || '').trim()));
                 // 閲覧者は予定を開くと見るだけの詳細になる（App が詳細画面に切り替える）。編集中の鍵は気にしない
                 const isViewer = currentUserRole === 'viewer';
                 // 同じ人の予定を追加する ＋（名前のすぐ右。行にカーソルを乗せたときだけ見える。予定管理者だけ）
@@ -2679,6 +2694,19 @@ export const GridView: React.FC<GridViewProps> = ({
                           <FcRequestNumber requestNumber={schedule.request_number} unitNumber={schedule.unit_number} />
                         );
                       })()}
+                      {vendorDiff && (
+                        // 対応者が FC の依頼書の業者と違う（2026-12-29 上田さん）。上書きはせず、押すと確かめてから直せる
+                        <button
+                          type="button"
+                          className="vendor-diff"
+                          title={`FC の依頼書では「${vendorDiff}」です。${canEditCells ? '押すと対応者を直せます' : ''}`}
+                          onMouseDown={e => e.stopPropagation()}
+                          onDoubleClick={e => e.stopPropagation()}
+                          onClick={e => { e.stopPropagation(); void applyVendor(schedule, vendorDiff); }}
+                        >
+                          依頼書: {vendorDiff}
+                        </button>
+                      )}
                       {isBottomRightSelectedCell(rowIndex, 1) && <div className="cell-fill-handle" />}
                     </td>
                     <td 
