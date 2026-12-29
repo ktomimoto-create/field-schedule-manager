@@ -883,6 +883,11 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [officePick]);
 
+  const unselect = () => {
+    setSelectedKey(null);
+    setInsertAfter(null);
+    fitAll();
+  };
   const focus = (p: Person) => {
     setSelectedKey(p.key);
     const pts = [
@@ -1021,7 +1026,10 @@ export const DynamicsMapView: React.FC<Props> = ({ schedules, staff, feEvents, f
             selectedStaffId={selected?.member?.id ?? null}
             onSelectStaff={id => {
               const p = personById.get(id);
-              if (p) focus(p);
+              if (!p) return;
+              // 選んでいる人をもう一度押したら、選択を外して全員の広さに戻す（2026-12-29 上田さん）
+              if (p.key === selectedKey) unselect();
+              else focus(p);
             }}
             renderBelowHeader={m => {
               const list = personNotices.get(`id:${m.id}`);
