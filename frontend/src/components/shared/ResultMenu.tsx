@@ -1,6 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { UserCheck } from 'lucide-react';
+import { CornerUpLeft, UserCheck } from 'lucide-react';
 import { RESULT_CHOICES, type ResultChoice } from '../../utils/result';
 import './ResultMenu.css';
 
@@ -14,6 +14,10 @@ interface Props {
   onSelect: (choice: ResultChoice) => Promise<void>;
   /** 管理者がまだ確認していない完了・NG のとき: 「確認する」を一番上に出す（押すとオレンジ → 緑・赤） */
   onCheck?: () => Promise<void>;
+  /** 完了・NG のとき: 「差し戻す」を出す（コメントを書くポップを開く） */
+  onSendBack?: () => void;
+  /** 差し戻しのコメントなど、選択肢の上に出すもの */
+  note?: ReactNode;
   onClose: () => void;
 }
 
@@ -22,7 +26,7 @@ const LEAVE_MARGIN = 16;
 /** ボタンのある側に残す幅（px）。ボタン（高さ 28px）＋すき間ぶん */
 const BUTTON_REACH = 44;
 
-export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onCheck, onClose }) => {
+export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onCheck, onSendBack, note, onClose }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,6 +84,7 @@ export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onCheck, on
       onMouseDown={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
     >
+      {note && <div className="rm-note">{note}</div>}
       {onCheck && (
         <button
           type="button"
@@ -99,6 +104,19 @@ export const ResultMenu: React.FC<Props> = ({ at, current, onSelect, onCheck, on
         >
           <UserCheck size={12} />
           確認する
+        </button>
+      )}
+      {onSendBack && (
+        <button
+          type="button"
+          role="menuitem"
+          className="rm-option rm-sendback"
+          disabled={busy}
+          title="コメントを付けて、対応者に直してもらう（結果と時刻は変わらない）"
+          onClick={onSendBack}
+        >
+          <CornerUpLeft size={12} />
+          差し戻す
         </button>
       )}
       {RESULT_CHOICES.map(o => {

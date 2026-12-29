@@ -9,6 +9,10 @@ describe('rowToneClass（行動予定の表の行の色）', () => {
     expect(rowToneClass({ cancelled: false, unchecked: false, stage: 'done', result: 'NG' })).toBe('row-ng');
     expect(rowToneClass({ cancelled: false, unchecked: false, stage: 'done', result: ' NG ' })).toBe('row-ng');
   });
+  it('差し戻し中は赤紫（未確認より強い）。キャンセルには負ける', () => {
+    expect(rowToneClass({ cancelled: false, unchecked: true, sentBack: true, stage: 'done', result: '完了' })).toBe('row-sent-back');
+    expect(rowToneClass({ cancelled: true, unchecked: false, sentBack: true, stage: 'done', result: '完了' })).toBe('row-cancelled');
+  });
   it('管理者の未確認は、完了でも NG でもオレンジ', () => {
     expect(rowToneClass({ cancelled: false, unchecked: true, stage: 'done', result: 'NG' })).toBe('row-unchecked');
     expect(rowToneClass({ cancelled: false, unchecked: true, stage: 'done', result: '完了' })).toBe('row-unchecked');
