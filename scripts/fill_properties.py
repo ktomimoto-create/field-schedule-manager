@@ -17,11 +17,12 @@
   python fill_properties.py --refresh                         # マスタを更新する（前の値は JSON に残す）
 
 負荷ルール: FC は 1 回の同期で MAX_PER_RUN 件まで・2 秒間隔。FC に無い号機は 1 日あけて調べ直す。
-通信量: 調べた号機はこの PC に覚え、Supabase へは初めて見る号機だけを聞く。
+通信量: 調べた号機はこの PC に覚え、Supabase へは初めて見る号機だけを聞く。応答は gzip で受け取る。
 """
 import argparse
 import csv
 import datetime as dt
+import gzip
 import html as htmllib
 import json
 import os
@@ -164,6 +165,12 @@ def save_state(state):
 
 # ---------- Supabase ----------
 
+def read_body(r):
+    """応答の中身。gzip で返ってきたときは展開する（urllib は自動では展開しない）。"""
+    raw = r.read()
+    return gzip.decompress(raw) if r.headers.get('Content-Encoding') == 'gzip' else raw
+
+
 def rest(path, body=None, method=None, prefer='return=minimal'):
     url, key = sync.supabase_conf()
     req = urllib.request.Request(
@@ -171,9 +178,20 @@ def rest(path, body=None, method=None, prefer='return=minimal'):
         data=None if body is None else json.dumps(body).encode('utf-8'),
         method=method,
         headers={'apikey': key, 'Authorization': f'Bearer {key}',
+                 'Accept-Encoding': 'gzip',
                  'Content-Type': 'application/json', 'Prefer': prefer})
     with urllib.request.urlopen(req, timeout=20) as r:
-        return json.loads(r.read() or b'null') if body is None else None
+        return json.loads(read_body(r) or b'null') if body is None else None
+
+
+def master_count():
+    """物件マスタの件数だけを聞く（中身は読まない）。"""
+    url, key = sync.supabase_conf()
+    req = urllib.request.Request(
+        f'{url}/rest/v1/properties?select=id&limit=1',
+        headers={'apikey': key, 'Authorization': f'Bearer {key}', 'Prefer': 'count=exact'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return int(r.headers['Content-Range'].rsplit('/', 1)[1])
 
 
 def in_master(units):
@@ -297,7 +315,7 @@ def refresh(op, out_dir, dry_run):
         rest('properties?on_conflict=id', fixes[i:i + 500], prefer='resolution=merge-duplicates,return=minimal')
     for i in range(0, len(adds), 500):
         rest('properties', adds[i:i + 500])
-    after = len(read_master())
+    after = master_count()
     sync.log(f"更新しました。物件マスタ {len(master)} → {after} 件 "
              f"{'OK' if after == len(master) + len(adds) else '★件数が合いません'}（直した行の前の値: {backup}）")
 

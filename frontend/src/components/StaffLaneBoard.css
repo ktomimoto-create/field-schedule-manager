@@ -218,7 +218,7 @@
   box-sizing: border-box;
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--bg-secondary);
   color: var(--text-secondary);
@@ -286,7 +286,7 @@
   flex-shrink: 0;
   margin-left: auto;
   padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--wt) 50%, transparent);
+  border: 1px solid transparent;
   border-radius: 999px;
   background: color-mix(in srgb, var(--wt) 14%, transparent);
   color: var(--wt);
@@ -353,14 +353,13 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-/* 場所は 1 つのバッジ。色は県ごとに 1 色（utils/placeTone.ts から --place-color で渡す）で、丸・枠線・薄い背景をそろえる。
+/* 場所は 1 つのバッジ。色は県ごとに 1 色（utils/placeTone.ts から --place-color で渡す）で、丸・薄い背景をそろえる（枠は付けない）。
    文字は県の色に本文の色を混ぜて、明るい表示でも暗い表示でも読めるようにする */
 .lane-place-chip {
   --place-color: var(--text-secondary);
   gap: 5px;
   color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
-  background: color-mix(in srgb, var(--place-color) 12%, transparent);
-  border-color: color-mix(in srgb, var(--place-color) 70%, transparent);
+  background: color-mix(in srgb, var(--place-color) 16%, transparent);
   /* 長い市区町村名でもカードからはみ出さない（最悪でも省略記号） */
   flex-shrink: 1;
   min-width: 0;
@@ -422,7 +421,7 @@
 }
 .lane-time.is-set {
   padding: 0 5px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid transparent;
   border-radius: 4px;
   background: var(--bg-secondary);
   font-size: 0.68rem;

@@ -13,13 +13,17 @@
 }
 .nvb-bar.is-floating {
   position: fixed;
-  z-index: 1300; /* 動態マップの上のボタンより上、通知より下 */
+  z-index: 900; /* 予定の入力画面（1000）より下 */
   top: calc(max(8px, env(safe-area-inset-top)) + 52px);
   left: 12px;
   right: 12px;
   padding: 10px 14px;
   border-radius: 14px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+/* 下から出るシート・メニューを開いている間は、入力の邪魔をしないよう隠す */
+.app-container:has(.m-scrim, .m-menu-scrim) > .nvb-bar.is-floating {
+  display: none;
 }
 .nvb-text {
   display: flex;

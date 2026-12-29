@@ -5,6 +5,9 @@ import { checkNewVersion } from '../utils/newVersion'
 export const CHECK_EVERY_MS = 5 * 60_000
 /** 「あとで」を押してから、もう一度出すまで */
 export const SNOOZE_MS = 60 * 60_000
+/** 見つけても、入力や操作がこの時間止まるまでは出さない（帯で表がずれて、入力の邪魔になるため） */
+export const QUIET_MS = 10_000
+const INPUT_EVENTS = ['keydown', 'pointerdown', 'input'] as const
 /** 画面に戻ったときに見に行くのは、前に見てからこの時間がたっているときだけ */
 const MIN_GAP_MS = 60_000
 
@@ -16,6 +19,7 @@ const MIN_GAP_MS = 60_000
 export function useNewVersion(enabled: boolean, check: () => Promise<boolean> = checkNewVersion) {
   const [found, setFound] = useState(false)
   const [snoozed, setSnoozed] = useState(false)
+  const [quiet, setQuiet] = useState(false)
 
   useEffect(() => {
     if (!enabled || found) return
@@ -44,6 +48,24 @@ export function useNewVersion(enabled: boolean, check: () => Promise<boolean> = 
     return () => window.clearTimeout(timer)
   }, [snoozed])
 
-  const later = useCallback(() => setSnoozed(true), [])
-  return { show: enabled && found && !snoozed, later }
+  const waiting = enabled && found && !snoozed && !quiet
+  useEffect(() => {
+    if (!waiting) return
+    let timer = window.setTimeout(() => setQuiet(true), QUIET_MS)
+    const restart = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setQuiet(true), QUIET_MS)
+    }
+    for (const ev of INPUT_EVENTS) window.addEventListener(ev, restart, { passive: true, capture: true })
+    return () => {
+      window.clearTimeout(timer)
+      for (const ev of INPUT_EVENTS) window.removeEventListener(ev, restart, { capture: true })
+    }
+  }, [waiting])
+
+  const later = useCallback(() => {
+    setSnoozed(true)
+    setQuiet(false)
+  }, [])
+  return { show: enabled && found && !snoozed && quiet, later }
 }

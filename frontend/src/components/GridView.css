@@ -188,7 +188,7 @@
   height: 32px;
   box-sizing: border-box;
   background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(217, 70, 239, 0.1));
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  border: 1px solid transparent;
   padding: 0 4px 0 10px;
   border-radius: 10px;
   white-space: nowrap; /* 高さを決めたので、折り返して枠からはみ出さないように */
@@ -1587,9 +1587,8 @@ tr:hover .cell-edit-modal-btn {
   color: #78350f;
   padding: 0.2rem 0.65rem;
   background: #fef3c7;
-  border: 1px solid #f59e0b;
+  border: 1px solid transparent;
   border-radius: 6px;
-  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15);
   overflow-wrap: anywhere;
 }
 .day-notice-title { font-weight: 700; }
@@ -1599,7 +1598,7 @@ tr:hover .cell-edit-modal-btn {
 /* 時刻もまわりの文字と同じ書体にする（等幅版の BIZ UDゴシックだと、数字だけ漢字より上に浮いて見えた。2026-12-22 上田さん） */
 .day-notice-detail { font-family: inherit; font-variant-numeric: tabular-nums; }
 .dark-theme .day-notices-label { color: #fbbf24; }
-.dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .day-notice { color: #fde68a; background: rgba(245, 158, 11, 0.24); }
 .dark-theme .day-notice-icon, .dark-theme .day-notice-sep { color: #fbbf24; }
 
 /* 表の対応者の名前のすぐ右の ＋（同じ人の予定を追加）。行にカーソルを乗せたときだけ見える */
@@ -1640,7 +1639,7 @@ tr:hover .cell-edit-modal-btn {
   box-sizing: border-box;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent);
+  border: 1px solid transparent;
   background: color-mix(in srgb, var(--c) 14%, transparent);
   color: var(--c);
   font-size: 12px;
@@ -1817,7 +1816,7 @@ tr:hover .cell-edit-modal-btn {
   box-sizing: border-box;
   margin-left: 8px;
   padding: 0 4px 0 10px;
-  border: 1px solid rgba(22, 163, 74, 0.45);
+  border: 1px solid transparent;
   border-radius: 10px;
   background: rgba(22, 163, 74, 0.1);
   color: #15803d;
@@ -1885,7 +1884,7 @@ tr:hover .cell-edit-modal-btn {
   box-sizing: border-box;
   padding: 2px 10px 2px 3px;
   border-radius: 13px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid transparent;
   background: var(--bg-tertiary);
   color: var(--text-primary, inherit);
   font-weight: 700;
@@ -2002,7 +2001,7 @@ tr:hover .cell-edit-modal-btn {
   min-width: 0;
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 18px;
 }
 .person-block-name-text {
   min-width: 0;
@@ -2062,8 +2061,8 @@ tr:hover .cell-edit-modal-btn {
   min-width: 0;
   padding: 3px 6px;
   border-radius: 6px;
-  border: 1px solid rgba(217, 119, 6, 0.45);
-  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid transparent;
+  background: rgba(245, 158, 11, 0.2);
   color: #78350f;
   font-size: 11px;
   font-weight: 700;
@@ -2071,7 +2070,7 @@ tr:hover .cell-edit-modal-btn {
 }
 .person-block-notice-icon { flex: none; margin-top: 3px; color: #d97706; }
 .person-block-notice-text { min-width: 0; overflow-wrap: anywhere; }
-.dark-theme .person-block-notice { color: #fde68a; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.6); }
+.dark-theme .person-block-notice { color: #fde68a; background: rgba(245, 158, 11, 0.24); }
 .dark-theme .person-block-notice-icon { color: #fbbf24; }
 /* 押して直せる全体事項の札（予定の画面を開く）。押せると分かるように、乗せたら少し明るく */
 .person-block-notice[data-open],
@@ -2122,7 +2121,7 @@ tr:hover .cell-edit-modal-btn {
   max-width: 100%;
   padding: 3px 8px;
   border-radius: 10px;
-  border: 1px solid rgba(220, 38, 38, 0.55);
+  border: 1px solid transparent;
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
   font-size: 0.72rem;
@@ -2133,8 +2132,7 @@ tr:hover .cell-edit-modal-btn {
 /* 列が狭くて 1 行に入らなければ、時間を 2 段目に折り返す（文字は切らない） */
 .unassigned-alert > span { white-space: nowrap; }
 .dark-theme .unassigned-alert {
-  border-color: rgba(248, 113, 113, 0.6);
-  background: rgba(239, 68, 68, 0.16);
+  background: rgba(239, 68, 68, 0.24);
   color: #fca5a5;
 }
 .unassigned-alert svg { flex: none; }
@@ -2254,6 +2252,8 @@ tr:hover .cell-edit-modal-btn {
   }
 }
 
+/* 札（読むだけの印）は枠を付けず、薄い地色だけにする。枠があるのは押せるものだけ（2026-12-29 上田さん「バッジとかも基本枠なしでいこう」）。
+   border を透明で残すのは、札の大きさと字の位置を変えないため。未定の点線の枠だけは「まだ決まっていない」印なので残す */
 /* 表のタイプ・BOX・種別・エリアをバッジにする（2026-12-21 上田さん「種別、タイプ、BOX、エリアはバッジにして、エリアはカードの時の色と合わせて」） */
 .spreadsheet-table td.chip-cell { text-align: center; }
 .grid-chip {
@@ -2267,8 +2267,8 @@ tr:hover .cell-edit-modal-btn {
   max-width: 100%;
   padding: 0 9px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent);
-  background: color-mix(in srgb, var(--chip) 12%, transparent);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--chip) 16%, transparent);
   color: color-mix(in srgb, var(--chip) 70%, var(--text-primary));
   font-size: 11.5px;
   font-weight: 700;
@@ -2312,9 +2312,9 @@ tr:hover .cell-edit-modal-btn {
 .dark-theme .grid-chip.division-chip.is-consign { --chip: #a3aec2; color: color-mix(in srgb, var(--chip) 70%, var(--text-primary)); box-shadow: none; }
 /* 未定は FTS の色を引き継がず、塗らない点線の枠だけ（2026-12-22 上田さん「未定のバッジ色がFTSと同じなのですが」）。
    作業の種別のバッジがほとんどの色を使っているので、色ではなく形で「まだ決まっていない」と見せる */
-.grid-chip.division-chip.is-undecided { --chip: #64748b; border-style: dashed; background: transparent; color: var(--text-secondary); }
+.grid-chip.division-chip.is-undecided { --chip: #64748b; border: 1px dashed color-mix(in srgb, var(--chip) 60%, transparent); background: transparent; color: var(--text-secondary); }
 .dark-theme .grid-chip.division-chip.is-undecided { --chip: #94a3b8; color: var(--text-secondary); box-shadow: none; }
-/* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・枠・薄い地 */
+/* エリア: カードの場所バッジ（lane-place-chip）と同じ。県ごとの色の丸・薄い地 */
 .grid-place-chip {
   --place-color: var(--text-secondary);
   display: inline-flex;
@@ -2327,8 +2327,8 @@ tr:hover .cell-edit-modal-btn {
   min-width: 0;
   padding: 0 10px 0 8px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--place-color) 70%, transparent);
-  background: color-mix(in srgb, var(--place-color) 12%, transparent);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--place-color) 16%, transparent);
   color: color-mix(in srgb, var(--place-color) 60%, var(--text-primary));
   font-size: 11.5px;
   font-weight: 700;
@@ -2352,6 +2352,23 @@ tr:hover .cell-edit-modal-btn {
 /* 人の枠の見出し: 区分のバッジ・追加ボタンが入りきらないときは名前を縮めずに次の行へ回す（2026-12-21 幅 1400 で「平本」が 2 行に折れた）。
    名前が枠より長いとき（アンドアンビエンス吉田 など）だけ、名前を省かずに折り返す */
 .person-block-head { flex-wrap: wrap; row-gap: 4px; }
+/* 区分の札と車両は離さない。名前の横に入らない幅では、2 つ一緒に次の行へ回す。
+   車両は枠も地も付けず、アイコンと番号だけ（2026-12-29 上田さん「FTSの横に枠なしで車両とか載せたら綺麗？」） */
+.person-block-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.person-block-meta .auto-transport {
+  height: 20px;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
 .person-block-name-text { overflow-wrap: anywhere; }
 /* 人の枠: 移動の下に回るエリア */
 .person-block-places {

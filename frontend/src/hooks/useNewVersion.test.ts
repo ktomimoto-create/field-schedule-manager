@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { CHECK_EVERY_MS, SNOOZE_MS, useNewVersion } from './useNewVersion'
+import { CHECK_EVERY_MS, QUIET_MS, SNOOZE_MS, useNewVersion } from './useNewVersion'
 
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const setHidden = (hidden: boolean) => {
@@ -24,6 +24,7 @@ describe('useNewVersion', () => {
     await wait(CHECK_EVERY_MS)
     expect(result.current.show).toBe(false)
     await wait(CHECK_EVERY_MS)
+    await wait(QUIET_MS)
     expect(result.current.show).toBe(true)
     await wait(CHECK_EVERY_MS * 3)
     expect(check).toHaveBeenCalledTimes(2)
@@ -33,11 +34,13 @@ describe('useNewVersion', () => {
     const check = vi.fn().mockResolvedValue(true)
     const { result } = renderHook(() => useNewVersion(true, check))
     await wait(CHECK_EVERY_MS)
+    await wait(QUIET_MS)
     act(() => result.current.later())
     expect(result.current.show).toBe(false)
     await wait(SNOOZE_MS - 1000)
     expect(result.current.show).toBe(false)
     await wait(1000)
+    await wait(QUIET_MS)
     expect(result.current.show).toBe(true)
   })
 
@@ -64,6 +67,22 @@ describe('useNewVersion', () => {
     await wait(CHECK_EVERY_MS)
     expect(result.current.show).toBe(false)
     await wait(CHECK_EVERY_MS)
+    await wait(QUIET_MS)
+    expect(result.current.show).toBe(true)
+  })
+
+  it('入力している間は出さず、手が止まって 10 秒たってから出す。出したあとは入力しても消えない', async () => {
+    const { result } = renderHook(() => useNewVersion(true, vi.fn().mockResolvedValue(true)))
+    await wait(CHECK_EVERY_MS)
+    for (let i = 0; i < 6; i++) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+      await wait(5000)
+      expect(result.current.show).toBe(false)
+    }
+    await wait(QUIET_MS)
+    expect(result.current.show).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
+    await wait(1000)
     expect(result.current.show).toBe(true)
   })
 })

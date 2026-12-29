@@ -39,9 +39,13 @@
   const workTypes = ['障害', '定期', '工事', '2次', '休暇'].map((name, i) => ({ id: i + 1, name, color: '#888', is_internal: 0, sort_order: i }));
   const tables = { staff, properties, schedules, work_types: workTypes };
 
+  // 車・バイクの使い方（中継 fsm-vehicle-day の返事の形）。ナンバーは架空
+  const uses = [['1234', 'フリード', '見本'], ['5678', 'PCX', '例田'], ['9012', 'フリード', '架空']].map(([reg_no, model, user]) => ({ reg_no, model, users: [user], funnavi: false, starts_at: null, ends_at: null }));
+
   const real = window.fetch;
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : (input.url ?? String(input)), location.href);
+    if (url.pathname.endsWith('/functions/v1/fsm-vehicle-day')) return new Response(JSON.stringify({ uses }), { status: 200, headers: { 'content-type': 'application/json' } });
     if (!url.pathname.includes('/rest/v1/')) return real(input, init);
     const method = (init?.method || input?.method || 'GET').toUpperCase();
     if (method !== 'GET' && method !== 'HEAD') return new Response('{"message":"確認用の画面では書き込みません"}', { status: 403, headers: { 'content-type': 'application/json' } });
