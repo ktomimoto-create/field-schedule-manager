@@ -14,8 +14,9 @@
   --m-gray: #8e8e93;
   --m-purple: #bf5af2;
   --m-cyan: #64d2ff;
-  /* 上のボタン列の位置（ノッチのある端末は、その下から） */
-  --m-top: max(8px, env(safe-area-inset-top));
+  /* 上のボタン列の位置。ホーム画面から開いた iPhone は、時計の帯から約 36pt 下まで iOS がぼかしを重ね、
+     ページ側からは消せない。その下（--top-clear・styles/ios-top.css）から始める */
+  --m-top: max(8px, var(--top-clear));
   position: fixed;
   inset: 0;
   background: var(--m-bg);
@@ -189,7 +190,8 @@
   backdrop-filter: blur(10px);
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  /* 時計の後ろは背景の色で隠し、その下はなだらかに薄くする（ぼかしの範囲に色の境目を作らない） */
+  background: linear-gradient(180deg, var(--m-bg) var(--safe-top), rgba(0, 0, 0, 0));
   /* 流している間だけ置く（MobileShell の Page）。出るときだけふわっと */
   animation: m-edge-in 0.2s ease-out;
 }
@@ -925,7 +927,7 @@ img.m-avatar {
   left: 8px;
   right: 8px;
   bottom: calc(8px + env(safe-area-inset-bottom));
-  max-height: 86%;
+  max-height: min(86%, calc(100% - var(--safe-top) - var(--sheet-gap) - 8px - env(safe-area-inset-bottom)));
   border-radius: 38px;
   z-index: 51;
   display: flex;
@@ -1182,7 +1184,7 @@ body.is-m-shell .schedule-sidebar-overlay {
   background: rgba(0, 0, 0, 0.4);
   align-items: flex-end;
   justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+  padding: calc(var(--safe-top) + var(--sheet-gap)) 8px calc(8px + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 body.is-m-shell .schedule-sidebar-content {
@@ -1846,23 +1848,6 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
 html:has(body.is-m-shell),
 body.is-m-shell {
   background: #000;
-}
-
-/* ---- 画面の上の端（時刻の帯）の固定の帯 ----
-   iOS 26 の Safari（ホーム画面のアプリも）は、上の端に固定のヘッダーが見つからないと、時刻の帯の下の中身を
-   自動でぼかす（スクロールエッジ効果）。この画面は .m-shell 全体が 1 枚の固定の枠で、ヘッダーとは見なされない。
-   上の端に背景と同じ色の固定の帯を置き、Safari にその色で塗ってもらう（2026-12-22 上田さん「ぼやけてる」）。
-   Safari が色を調べるのは時刻の帯のすぐ下なので、帯は時刻の帯より 3px だけ下まで伸ばす。
-   上の行のボタンは時刻の帯の 4px 下から始まるので重ならない（.m-top の高さ 52px・ボタン 44px） */
-.m-statusbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(env(safe-area-inset-top) + 3px);
-  background: var(--m-bg);
-  /* ページの中身（上の行 30・ぼかしの帯 25・奥のページの影 35）より上、メニュー（44〜）・シート（50〜）より下 */
-  z-index: 42;
 }
 
 /* ---- 地図の上の人（2026-12-22 上田さん「地図上に人は要らないかも、下にあるので（それか邪魔にならないようにアイコンだけ表示か）」） ----

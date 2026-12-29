@@ -31,7 +31,8 @@
   color: var(--text-primary, #1f2937);
   display: flex;
   flex-direction: column;
-  max-height: 90vh;
+  /* スマホでは、上の端が iPhone の時計とぼかしに入らない高さまで（styles/ios-top.css） */
+  max-height: min(90vh, calc(100dvh - var(--safe-top) - var(--sheet-gap)));
   overflow-y: auto;
 }
 

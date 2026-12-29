@@ -678,6 +678,7 @@ main {
 /* モーダル */
 .modal-overlay {
   position: fixed;
+  padding-top: var(--top-clear); /* iPhone の時計とぼかしに入らない（PC は 0） */
   top: 0;
   left: 0;
   right: 0;
