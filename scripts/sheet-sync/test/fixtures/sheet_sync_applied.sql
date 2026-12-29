@@ -320,6 +320,7 @@ declare
   v_remnants jsonb := '[]';
   v_label text;
   v_note text;
+  v_head_time text;
   v_swap bigint;
   v_keep boolean;
   v_wt text;
@@ -327,6 +328,11 @@ declare
   v_run_id bigint;
   v_reclaim boolean;
   v_keep_f text[];
+  v_reason text;
+  v_cancel_by_staff boolean;
+  v_row_cnt int;
+  v_copy_cnt int;
+  v_copy_from text;
 begin
   v_token_name := fsm_check_token(p_token);
   if p_date !~ '^\d{4}-\d{2}-\d{2}$' then
@@ -347,6 +353,43 @@ begin
     return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'locked', true);
   end if;
 
+  -- 前の日のシートをコピーしただけの行動予定表は、まだ取り込まない（2026-12-25 上田さん）。
+  -- 翌日のシートは前の日のシートをコピーして作り、それから行を消して書き直す。消す前に取り込むと、前の日の予定が翌日に丸ごと入り、
+  -- 消したところでキャンセルになって残る（12/24 に 77 件・12/12 に 107 件）。
+  -- 見分け方: まだ一度も取り込んでいない先の日で、予定の行の半分以上（5 行以上）が、前の 7 日のどれか 1 日のシートと同じ号機（物件名）・同じ対応者。
+  -- ふつうの日の重なりは平日で 8% まで・土日で最大 27%、コピー直後は 95% 前後（2026-12 の実績）。
+  -- 書き直してシートが変われば次の取り込みで入る。当日になったら重なっていても取り込む（待ったままにしない）。
+  -- error に理由を残すので、上の「行動予定表が取り込まれた日」には数えない
+  if p_source = 'daily' and p_date > to_char(v_now at time zone 'Asia/Tokyo', 'YYYY-MM-DD')
+     and not exists (select 1 from fsm_sheet_rows where work_date = p_date and source = 'daily')
+     and not exists (select 1 from fsm_sync_runs where work_date = p_date and source = 'daily' and not dry_run and error is null) then
+    with incoming as (
+      select coalesce(nullif(fsm_norm_name(x.value->>'unit_number'), ''), fsm_norm_name(x.value->>'property_name'))
+             || '|' || fsm_norm_name(x.value->>'staff_name') as k
+      from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) x
+      where coalesce(x.value->>'kind', 'row') = 'row'
+    ), past as (
+      -- 行の鍵「日付|row|号機|対応者#番号」から、日付と番号を外す
+      select distinct m.work_date, regexp_replace(substr(m.row_key, 16), '#\d+$', '') as k
+      from fsm_sheet_rows m
+      where m.source = 'daily' and m.kind = 'row' and m.missing_since is null
+        and m.work_date >= to_char(p_date::date - 7, 'YYYY-MM-DD') and m.work_date < p_date
+    )
+    select (select count(*) from incoming), t.work_date, t.n into v_row_cnt, v_copy_from, v_copy_cnt
+      from (select p.work_date, count(*) as n from incoming i join past p on p.k = i.k group by p.work_date) t
+      order by t.n desc, t.work_date desc limit 1;
+    if v_copy_cnt >= 5 and v_copy_cnt * 2 >= v_row_cnt then
+      insert into fsm_sync_runs (work_date, dry_run, sheet_rows, source, error, detail)
+        values (p_date, p_dry_run, v_row_cnt, p_source,
+                format('%s のシートをコピーしたままのようなので、取り込まずに待っています（%s 行のうち %s 行が同じ）', v_copy_from, v_row_cnt, v_copy_cnt),
+                jsonb_build_object('token', v_token_name, 'copy_of', v_copy_from, 'copy_rows', v_copy_cnt));
+      return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'sheet_rows', v_row_cnt,
+        'copy_hold', true, 'copy_of', v_copy_from, 'copy_rows', v_copy_cnt,
+        'inserted', 0, 'linked', 0, 'updated', 0, 'unchanged', 0, 'conflicts', 0, 'cancelled', 0, 'restored', 0, 'removed_header', 0,
+        'unresolved_staff', '[]'::jsonb);
+    end if;
+  end if;
+
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
     v_kind := coalesce(r->>'kind', 'row');
     -- 名残は予定ではないので、あとでまとめて入れ替える
@@ -357,10 +400,33 @@ begin
     i := i + 1;
     v_raw_staff := nullif(trim(coalesce(r->>'staff_name', '')), '');
     v_staff_id := case when v_raw_staff is null then null else fsm_resolve_staff(v_raw_staff) end;
+    -- 予定の行の対応者の欄に「12/25へ」「来年1月へ」「延期」のような事由や「キャンセル」が書いてある → 対応者ではなくキャンセル。
+    -- 担当は空にし、事由は備考の頭に入れる（2026-12-22 上田さん「12/25へとかは事由であって、キャンセルなので」。画面の utils/assigneeInput.ts と同じ判定）。
+    -- 行の鍵（v_base）はシートの文字のまま作るので、次の取り込みでも同じ予定に当たる
+    v_reason := null;
+    v_cancel_by_staff := false;
+    if v_kind = 'row' and v_raw_staff is not null
+       and (translate(v_raw_staff, '０１２３４５６７８９', '0123456789') ~ '[0-9]'
+            or v_raw_staff ~ '(へ|延期|中止|移動|振替|振り替え)$'
+            or v_raw_staff in ('キャンセル', 'ｷｬﾝｾﾙ')) then
+      v_cancel_by_staff := true;
+      v_reason := case when v_raw_staff in ('キャンセル', 'ｷｬﾝｾﾙ') then null else v_raw_staff end;
+      v_staff_id := null;
+    end if;
     -- 1 行目の読み方（上田さんの PR #11 のまま）
     v_label := coalesce(r->>'label', '');
     v_note := nullif(trim(coalesce(r->>'note', '')), '');
-    if v_kind = 'header' and v_staff_id is null then
+    -- 1 行目の「忘年会：18:00」: 名前の所が時刻だけなら担当にせず時刻にする
+    -- （Apps Script は 2026-12-15 に直したが、貼り替え前の版は時刻を staff_name で送ってくる。2026-12-21 上田さん）
+    v_head_time := null;
+    if v_kind = 'header' and v_raw_staff is not null
+       and translate(v_raw_staff, '０１２３４５６７８９：　', '0123456789: ')
+           ~ '^\d{1,2}(\s*:\s*\d{2}|時(\d{1,2}分)?)\s*([～〜~\-－]\s*(\d{1,2}(\s*:\s*\d{2}|時))?)?$' then
+      v_head_time := regexp_replace(regexp_replace(translate(v_raw_staff, '０１２３４５６７８９：　～〜－', '0123456789: ~~-'), '\s+', '', 'g'), '-', '~', 'g');
+      v_raw_staff := null;
+      v_staff_id := null;
+    end if;
+    if v_kind = 'header' and v_staff_id is null and v_head_time is null then
       v_swap := fsm_resolve_staff(v_label);
       if v_swap is not null then
         -- 「吉沼：営業」（人：用務 の順）: ラベルが名簿の人なら入れ替える
@@ -375,7 +441,7 @@ begin
         v_note := null;
       end if;
     end if;
-    if v_raw_staff is not null and v_staff_id is null and not (v_raw_staff = any(v_unres)) then
+    if v_raw_staff is not null and v_staff_id is null and not v_cancel_by_staff and not (v_raw_staff = any(v_unres)) then
       v_unres := v_unres || v_raw_staff;
     end if;
     -- 区分「委託」の行の対応者は委託先の人。FTS の FE と苗字が同じでも結び付けない（名簿の FE/FR/SF 付き・コース 90 番台の人だけ）
@@ -397,7 +463,7 @@ begin
         'property_name', case when v_wt = '休暇' then '（休暇）' else '（社内用務）' end,
         'work_type', v_wt,
         'description', case when v_wt = '休暇' then null else v_label end,
-        'target_time', coalesce(nullif(r->>'target_time', ''), case when v_wt = '休暇' then '終日' else '指定なし' end),
+        'target_time', coalesce(nullif(r->>'target_time', ''), v_head_time, case when v_wt = '休暇' then '終日' else '指定なし' end),
         'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
         'area', null, 'prefecture', null, 'transport', null, 'co_worker', null, 'request_number', null,
         'notes', v_note, 'disorder_type', null, 'level', null, 'level_3', null,
@@ -415,14 +481,18 @@ begin
         'property_name', coalesce(nullif(r->>'property_name', ''), '（物件名なし）'),
         'work_type', nullif(r->>'work_type', ''), 'description', nullif(r->>'description', ''),
         'target_time', nullif(r->>'target_time', ''),
-        'staff_id', v_staff_id, 'staff_name', coalesce(v_staff.name, v_raw_staff),
+        'staff_id', v_staff_id, 'staff_name', case when v_cancel_by_staff then null else coalesce(v_staff.name, v_raw_staff) end,
         'area', nullif(r->>'area', ''), 'prefecture', nullif(r->>'prefecture', ''), 'transport', nullif(r->>'transport', ''),
         'co_worker', nullif(r->>'co_worker', ''), 'request_number', nullif(r->>'request_number', ''),
-        'notes', nullif(r->>'notes', ''), 'disorder_type', nullif(r->>'disorder_type', ''),
+        'notes', case when v_reason is null then nullif(r->>'notes', '')
+                      when coalesce(nullif(trim(r->>'notes'), ''), '') = '' then v_reason
+                      when trim(r->>'notes') like v_reason || '%' then trim(r->>'notes')
+                      else v_reason || ' / ' || trim(r->>'notes') end,
+        'disorder_type', nullif(r->>'disorder_type', ''),
         'level', nullif(r->>'level', ''), 'level_3', nullif(r->>'level_3', ''),
         'course', v_staff.default_course,
         -- 状況は確定で入れる（2026-12-08 上田さん）。シートの結果が「キャンセル」ならキャンセル
-        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' then 'cancelled' else 'confirmed' end);
+        'status', case when trim(coalesce(r->>'result', '')) = 'キャンセル' or v_cancel_by_staff then 'cancelled' else 'confirmed' end);
       v_base := p_date || '|row|' || coalesce(nullif(fsm_norm_name(r->>'unit_number'), ''), fsm_norm_name(r->>'property_name')) || '|' || fsm_norm_name(v_raw_staff);
     end if;
     -- 月間予定表に欄が無い項目（障害区分・レベル・レベル②、区分は対応者から決められないとき）は、予定の今の値を残す。
@@ -623,7 +693,8 @@ begin
           v_new := jsonb_set(v_new, array[f], coalesce(v_sched->f, 'null'::jsonb));
         end loop;
         -- シートの対応者が名簿で決まらないときは、アプリで決めてある対応者を残す（前回の値はシートの文字のままにするので、次からもアプリの値が残る）
-        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null;
+        -- 対応者の欄が事由・キャンセルのときは、担当を外す（キャンセルの予定に担当を残さない）
+        v_keep := v_staff_id is null and v_sched->>'staff_id' is not null and not v_cancel_by_staff;
         update schedules s set
           division = v_new->>'division', type = v_new->>'type', box = v_new->>'box', unit_number = v_new->>'unit_number',
           property_name = v_new->>'property_name', work_type = v_new->>'work_type', description = v_new->>'description',
@@ -727,13 +798,14 @@ begin
   -- シートに依頼番号が無い障害系の行（「追加」の行など）は、FC の依頼一覧（fc_requests）から号機で補う。
   -- 予定日の 3 日前〜当日の依頼で、ほかの予定に使われていないものが 1 件に決まるときだけ入れる（2 件以上・0 件は空のまま）。
   -- 同じ依頼に決まる予定が 2 つ以上あるときも入れない。アプリやシートで入っている番号は変えない
+  -- 引取りは補わない（2026-12-21）。引取りの依頼番号は 2 始まりで依頼が何か月も前のことが多く、同じ号機の障害の依頼番号が入ってしまうため
   if not p_dry_run then
     with blank as (
       select s.id, s.unit_number
       from schedules s
       join fsm_sheet_rows m on m.schedule_id = s.id and m.kind = 'row' and m.missing_since is null
       where s.date = p_date and coalesce(trim(s.request_number), '') = '' and coalesce(s.status, '') <> 'cancelled'
-        and s.work_type in ('障害', '2次', '依頼者承認済', '引取り') and coalesce(s.unit_number, '') <> ''
+        and s.work_type in ('障害', '2次', '依頼者承認済') and coalesce(s.unit_number, '') <> ''
     ), cand as (
       select b.id, f.refno
       from blank b
