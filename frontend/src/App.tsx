@@ -53,6 +53,8 @@ import { DayCloseMonth } from './components/month/DayCloseMonth';
 import { LrtErrorBar } from './components/shared/LrtErrorBar';
 import { DayCloseReminderBar } from './components/shared/DayCloseReminderBar';
 import { useDayCloseOverdue } from './hooks/useDayCloseOverdue';
+import { NewVersionBar } from './components/shared/NewVersionBar';
+import { useNewVersion } from './hooks/useNewVersion';
 import type { ProgressNotice } from './utils/timeline/notification';
 import { closeDay, reopenDay, listDayCloses, scheduleDayClose, findDayClose, DAY_CLOSED_MESSAGE, DAY_CLOSED_MESSAGE_ADMIN, type DayClose } from './utils/dayClose';
 import { notesWithBranch } from './utils/branchNotes';
@@ -1238,6 +1240,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const onlinePresences = useOnlinePresence(user?.email, user?.user_metadata?.full_name || user?.email || '', onlineTabKey, myPresence);
   // 開いている間、最後に開いていた時刻を記録する（マスタ管理の最終ログイン。デモのログインは記録しない）
   useLastSeenHeartbeat(!!user && !String(user.id).startsWith('demo-'));
+  // 開いたままの画面に、新しい版が出たことを知らせる（押すまで更新しない）
+  const newVersion = useNewVersion(!!user);
   const presenceMap = useMemo(() => (user?.email && onlinePresences ? presenceByEmail(onlinePresences) : null), [onlinePresences, user?.email]);
   // ログアウトしたあとは前の一覧を出さない
   const onlineGroups = useMemo(() => groupOnline((user?.email && onlinePresences) || [], staff, user?.email), [onlinePresences, staff, user?.email]);
@@ -2193,6 +2197,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
         </div>
       ) : (
         <>
+          {isMobile && newVersion.show && <NewVersionBar floating onReload={() => window.location.reload()} onLater={newVersion.later} />}
           {isMobile ? (
             // スマホは専用の画面（iOS のリキッドグラス風）。PC の画面（ヘッダー・表など）は出さない（2026-12-21 上田さん）
             <MobileShell
@@ -2227,30 +2232,34 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             />
           ) : (
           <>
-          {/* お試しモード中バナー */}
-          {isSandboxMode && (
-            <div className="sandbox-banner">
-              <div className="sandbox-banner-content">
-                <span className="sandbox-badge"><FlaskConical size={12} /> お試しモード中</span>
-                <span>本番データには一切影響しません。予定の追加・変更・削除・ドラッグ移動など自由にお試しいただけます。</span>
-              </div>
-              <div className="sandbox-banner-actions">
-                {sandboxImportEnabled && (
-                  <button className="sandbox-btn-reset" onClick={handleLoadSandboxDay} title="見ている日の行動予定表（スプレッドシートの実データ）をお試しモードに読み込みます（開発用）">
-                    <Download size={13} />
-                    行動予定表を読み込む
+          {/* 上の帯（新しい版・お試しモード）。「AIに頼む」を開いたときの並びが 1 行目＝帯、2 行目＝見出しなので、1 つにまとめる */}
+          <div className="app-top-bars">
+            {newVersion.show && <NewVersionBar onReload={() => window.location.reload()} onLater={newVersion.later} />}
+            {/* お試しモード中バナー */}
+            {isSandboxMode && (
+              <div className="sandbox-banner">
+                <div className="sandbox-banner-content">
+                  <span className="sandbox-badge"><FlaskConical size={12} /> お試しモード中</span>
+                  <span>本番データには一切影響しません。予定の追加・変更・削除・ドラッグ移動など自由にお試しいただけます。</span>
+                </div>
+                <div className="sandbox-banner-actions">
+                  {sandboxImportEnabled && (
+                    <button className="sandbox-btn-reset" onClick={handleLoadSandboxDay} title="見ている日の行動予定表（スプレッドシートの実データ）をお試しモードに読み込みます（開発用）">
+                      <Download size={13} />
+                      行動予定表を読み込む
+                    </button>
+                  )}
+                  <button className="sandbox-btn-reset" onClick={handleResetSandboxData} title="最新の本番データ状態でリセットします">
+                    <RefreshCw size={13} />
+                    お試しデータをリセット
                   </button>
-                )}
-                <button className="sandbox-btn-reset" onClick={handleResetSandboxData} title="最新の本番データ状態でリセットします">
-                  <RefreshCw size={13} />
-                  お試しデータをリセット
-                </button>
-                <button className="sandbox-btn-exit" onClick={() => handleToggleSandboxMode(false)} title="本番モードに戻ります">
-                  本番モードに戻る
-                </button>
+                  <button className="sandbox-btn-exit" onClick={() => handleToggleSandboxMode(false)} title="本番モードに戻ります">
+                    本番モードに戻る
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <header>
             <div className="logo-section">
