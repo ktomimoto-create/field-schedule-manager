@@ -1,15 +1,17 @@
 import type { Schedule } from '../types';
 import { getShortName, isLrtSchedule } from '../types';
 import { nowHmJst } from './timeline/dates';
+import { sendBackState } from './sendBack';
 
 /** 確認待ちの判定に使う項目 */
-type CheckFields = Pick<Schedule, 'date' | 'result' | 'status' | 'work_type' | 'admin_checked_at'> & Partial<Pick<Schedule, 'id' | 'source'>>;
+type CheckFields = Pick<Schedule, 'date' | 'result' | 'status' | 'work_type' | 'admin_checked_at' | 'send_back_at' | 'send_back_fixed_at'> & Partial<Pick<Schedule, 'id' | 'source'>>;
 
 /** 管理者の確認が要る結果（対応者が終わらせた結果） */
 const CHECK_TARGET = new Set(['完了', 'NG']);
 
 /**
  * 管理者の確認待ちか: 今日以降の予定で、結果が完了・NG、まだ確認していないもの。
+ * 差し戻して対応者が直すのを待っている予定は数えない。直した予定は、何日後でも確認待ちに戻す（utils/sendBack.ts）。
  * LRT から読み込んだ予定は対象にしない。今日より前の日の分は確認済みとして扱う（入れたときに過去の完了がすべて未確認にならないように）。
  */
 export const needsAdminCheck = (
@@ -21,6 +23,8 @@ export const needsAdminCheck = (
   if (s.work_type === '休暇' || s.status === 'cancelled') return false;
   if (!CHECK_TARGET.has((s.result || '').trim())) return false;
   if (s.admin_checked_at) return false;
+  const sentBack = sendBackState(s);
+  if (sentBack) return sentBack === 'fixed';
   return (s.date || '') >= today;
 };
 

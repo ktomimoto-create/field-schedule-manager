@@ -109,6 +109,11 @@ export interface Schedule {
   report_notes?: string | null; // 対応報告メモ
   admin_checked_by?: string | null; // 管理者確認をした人（sql/admin_check.sql）
   admin_checked_at?: string | null; // 管理者確認をした時刻（timestamptz）
+  send_back_by?: string | null; // 差し戻した人（sql/send_back.sql）
+  send_back_at?: string | null; // 差し戻した時刻（timestamptz）
+  send_back_comment?: string | null; // 差し戻しのコメント（対応者の画面に出る）
+  send_back_fixed_at?: string | null; // 対応者が「直しました」を押した時刻（timestamptz）
+  send_back_reply?: string | null; // 「直しました」のひとこと
   disorder_type: string | null; // 障害区分
   is_transferred?: number; // 行動予定表へ移行済みフラグ
   level: string | null; // レベル

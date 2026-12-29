@@ -46,7 +46,7 @@ export function NotificationToast({ notice, onOpen, onCheck, onClose }: Props) {
         {notice.kind === 'unassigned' ? <AlertTriangle size={16} /> : notice.kind === 'dayclose' ? <Lock size={16} /> : <Bell size={16} />}
         <span>{noticeText(notice)}</span>
       </button>
-      {notice.kind === 'complete' && onCheck && (
+      {(notice.kind === 'complete' || notice.kind === 'fixed') && onCheck && (
         <button
           type="button"
           className="nt-check-btn"

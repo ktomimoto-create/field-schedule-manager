@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, CircleSlash, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, XCircle, type LucideIcon } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Circle, CircleSlash, CornerUpLeft, LogIn, LogOut, MapPin, Navigation, Play, Search, SquareArrowOutUpRight, Table2, Undo2, Wrench, XCircle, type LucideIcon } from 'lucide-react';
 import type { Schedule, Staff } from '../types';
 import { getShortName, normalizeTargetTime, compareSchedules } from '../types';
 import { activeVisitsOf } from '../utils/activeVisits';
@@ -21,6 +21,9 @@ import {
   type VisitStage,
 } from '../utils/feEvents';
 import { StaffAvatar } from './ScheduleCards';
+import { sendBackTime, splitSendBacks } from '../utils/sendBack';
+import { sendBackFixedOptions } from './shared/sendBackConfirm';
+import { useConfirm } from './shared/useConfirm';
 import { fetchAddressesByUnit, geocodeAddress, type LatLng } from '../utils/geocode';
 import { dwellMinutes, dwellSince } from '../utils/dwell';
 import { navUrl } from '../utils/navUrl';
@@ -72,6 +75,8 @@ interface Props {
   onRecorded: () => void;
   /** お試しモードで、到着・完了を予定の開始・完了時刻にも反映する（本番は DB の関数が書く） */
   onUpdateResult: (scheduleId: number | string, result: string, startedAt?: string | null, completedAt?: string | null) => Promise<void>;
+  /** 差し戻しに「直しました」を返す（管理者の未確認に戻る）。ひとことは空でもよい */
+  onSendBackFixed?: (scheduleId: number | string, reply: string) => Promise<void>;
   /** 訪問の順番を入れ替える（まだ手を付けていない訪問どうしだけ） */
   onReorder?: (orders: { id: number | string; sort_order: number }[]) => Promise<void>;
   /** 「予定の詳細」: 今日の予定を表で開く（最初は自分の予定だけ） */
@@ -80,7 +85,7 @@ interface Props {
   closedFor?: (s: Schedule) => boolean;
 }
 
-export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onReorder, onOpenSchedules, closedFor }) => {
+export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId, isSandbox, isDemoLogin = false, feEvents, feUnavailable, onRecorded, onUpdateResult, onSendBackFixed, onReorder, onOpenSchedules, closedFor }) => {
   const [pickedStaffId, setPickedStaffId] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -98,6 +103,12 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || compareSchedules(a, b)),
     [schedules, today, staffId]
   );
+  // 自分への差し戻し。次の日に直すこともあるので、今日より前の日の分も出す
+  const sentBack = useMemo(
+    () => (staffId == null ? [] : splitSendBacks(schedules.filter(s => s.staff_id === staffId)).waiting),
+    [schedules, staffId]
+  );
+  const [, confirmElement, ask] = useConfirm();
   const myEvents = useMemo(() => feEvents.filter(e => e.staff_id === staffId && e.work_date === today), [feEvents, staffId, today]);
   const day = useMemo(() => buildDayState(visits, myEvents), [visits, myEvents]);
   // 今日の移動（Fun-navi の車・バイク・電車。表の「移動」と同じ決まり。2026-12-22 上田さん）
@@ -315,6 +326,42 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         <div className="fe-notice is-warn">データベースの準備（fe_events）がまだのため、記録できません。お試しモードでは試せます。</div>
       )}
 
+      {sentBack.map(s => {
+        const closed = !!closedFor?.(s);
+        return (
+          <section key={s.id} className="fe-sentback" aria-label="差し戻し">
+            <div className="fe-sentback-head">
+              <CornerUpLeft size={16} aria-hidden />
+              <span className="fe-sentback-title">差し戻し</span>
+              <span className="fe-sentback-by">{getShortName(s.send_back_by || '')} {sendBackTime(s.send_back_at)}</span>
+            </div>
+            <div className="fe-sentback-target">
+              <span className="fe-sentback-date">{Number(s.date.slice(5, 7))}/{Number(s.date.slice(8, 10))}</span>
+              <span>{s.property_name || '（物件名なし）'}</span>
+            </div>
+            <p className="fe-sentback-comment">{s.send_back_comment}</p>
+            {closed ? (
+              <p className="fe-sentback-closed">この日は完了確定済みのため押せません。管理者に確定の取り消しを頼んでください。</p>
+            ) : (
+              <button
+                type="button"
+                className="fe-sentback-btn"
+                disabled={busy || blockedDemo || !onSendBackFixed}
+                onClick={async () => {
+                  const reply = await ask(sendBackFixedOptions(s));
+                  if (reply === null || !onSendBackFixed) return;
+                  setBusy(true);
+                  try { await onSendBackFixed(s.id, reply); } finally { setBusy(false); }
+                }}
+              >
+                <Check size={16} aria-hidden />
+                直しました
+              </button>
+            )}
+          </section>
+        );
+      })}
+
       <div className="fe-head">
         <StaffAvatar member={member} name={member?.name || ''} size={36} />
         <div className="fe-head-text">
@@ -454,6 +501,7 @@ export const FeActionView: React.FC<Props> = ({ schedules, staff, currentStaffId
         })}
         {day.visits.length === 0 && <li className="fe-empty">今日の訪問の予定はありません</li>}
       </ol>
+      {confirmElement}
     </div>
   );
 };
