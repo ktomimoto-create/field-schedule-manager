@@ -3214,6 +3214,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             name={name}
             kind={b.kind}
             divisions={divisions}
+            transports={transports.map(t => <span key={t} className="auto-transport is-manual" title={`移動: ${t}`}>{t}</span>)}
             full
             onAdd={canAdd ? () => onOpenAddModal(dateStr, { staffName: name }) : undefined}
           />
@@ -3221,11 +3222,6 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             <span className="person-block-sub" title={b.kind === 'cancel' ? 'キャンセルの予定の件数' : 'この日の予定の件数'}>
               <span className="person-block-num">{real.length}</span>件
             </span>
-          )}
-          {transports.length > 0 && (
-            <div className="person-block-transport" aria-label="移動">
-              {transports.map(t => <span key={t} className="auto-transport is-manual" title={`移動: ${t}`}>{t}</span>)}
-            </div>
           )}
           {places.size > 0 && (
             <div className="person-block-places" aria-label="回るエリア">

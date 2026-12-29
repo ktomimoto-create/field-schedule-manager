@@ -52,7 +52,7 @@ interface TimelineViewProps {
   renderHeaderExtra?: (member: Staff) => React.ReactNode;
   /** 見出しのすぐ下に足す表示（動態管理の、その人の全体事項など）。たたんでいても出す */
   renderBelowHeader?: (member: Staff) => React.ReactNode;
-  /** 見出しを押したとき（地図をその人に寄せるなど） */
+  /** 見出しを押したとき（地図をその人に寄せるなど）。選んでいる人をもう一度押したときも呼ぶ（親が選択を外す） */
   onSelectStaff?: (staffId: number) => void;
   selectedStaffId?: number | null;
   /** 表示する担当を絞る（動態管理の状態の絞り込み） */
@@ -112,7 +112,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   // （2026-12-18 上田さん「地図で予定を見たいのに、押すと閉じてしまうのが煩わしい」）。それ以外の画面は今までどおり開け閉め
   const pressHeader = (id: number) => {
     if (onSelectStaff) {
-      if (collapsed.has(id)) toggleCollapse(id);
+      // もう一度押したとき（選択を外す）は、開け閉めを変えない
+      if (collapsed.has(id) && selectedStaffId !== id) toggleCollapse(id);
       onSelectStaff(id);
     } else {
       toggleCollapse(id);
@@ -481,7 +482,8 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       pressHeader(member.id);
                     }
                   },
-                  title: onSelectStaff ? '地図でこの人を見る' : collapsed.has(member.id) ? '開く' : 'たたむ',
+                  'aria-pressed': onSelectStaff ? selectedStaffId === member.id : undefined,
+                  title: onSelectStaff ? (selectedStaffId === member.id ? 'もう一度押すと選択を外して、地図を全員の広さに戻す' : '地図でこの人を見る') : collapsed.has(member.id) ? '開く' : 'たたむ',
                 } : {})}
               >
                 {member.avatar_url ? (
