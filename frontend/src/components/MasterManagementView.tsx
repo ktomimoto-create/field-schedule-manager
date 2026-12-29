@@ -1043,20 +1043,26 @@ export const MasterManagementView: React.FC<MasterManagementViewProps> = ({
                   />
                 </div>
                 <div className="form-group select-group">
-                  <label>項目の分類</label>
-                  <div className="quick-type-toggle">
-                    <div 
-                      className={`type-toggle-btn ${isInternal ? 'active' : ''}`}
+                  <label id="work-type-kind-label">項目の分類</label>
+                  <div className="quick-type-toggle" role="group" aria-labelledby="work-type-kind-label">
+                    <button
+                      type="button"
+                      className="type-toggle-btn"
+                      aria-pressed={isInternal}
                       onClick={() => setIsInternal(true)}
+                      disabled={isSubmitting}
                     >
                       社内予定（フリースペース用）
-                    </div>
-                    <div 
-                      className={`type-toggle-btn ${!isInternal ? 'active' : ''}`}
+                    </button>
+                    <button
+                      type="button"
+                      className="type-toggle-btn"
+                      aria-pressed={!isInternal}
                       onClick={() => setIsInternal(false)}
+                      disabled={isSubmitting}
                     >
                       現場作業（通常グリッド用）
-                    </div>
+                    </button>
                   </div>
                 </div>
                 <div className="form-group button-group">

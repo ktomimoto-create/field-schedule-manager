@@ -102,6 +102,49 @@
   min-width: 320px;
 }
 
+/* 項目の分類（社内予定 / 現場作業）の切り替え */
+.quick-type-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.type-toggle-btn {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.type-toggle-btn:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.type-toggle-btn[aria-pressed='true'],
+.type-toggle-btn[aria-pressed='true']:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+
+.type-toggle-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.type-toggle-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .button-group {
   margin-bottom: 1px;
 }
