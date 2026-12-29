@@ -2780,6 +2780,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     loadStatusHistory={loadStatusHistory}
                     viewDate={viewDate}
                     onViewDateChange={setViewDate}
+                    compareFcVendor={currentBranch === 'osaka'}
                     focusRequest={focusRequest}
                     ghost={showAsk ? askGhost : null}
                     dayClose={dayCloseUnavailable ? undefined : findDayClose(dayCloses, viewDate, currentBranch)}
