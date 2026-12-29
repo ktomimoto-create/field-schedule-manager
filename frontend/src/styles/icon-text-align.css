@@ -24,7 +24,10 @@
 .grid-actions-right .btn-action-excel { line-height: 20px; }
 .day-notices-label,
 .day-close-btn { line-height: 18px; }
-.property-cell-wrapper > .added-badge { line-height: 15px; padding-block: 1px; margin-bottom: 0; }
+/* 人の枠の「残り 4」: 行の高さが小数（字と数字で別々）で位置が揺れていた */
+.person-block-left,
+.person-block-left .person-block-num { line-height: 18px; }
+.property-cell-wrapper .added-badge { line-height: 15px; padding-block: 1px; margin-bottom: 0; }
 .month-count .month-count-title,
 .btn-result-label > .btn-result-text { line-height: 16px; }
 .dm-map-badge { line-height: 18px; }

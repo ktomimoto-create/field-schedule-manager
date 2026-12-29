@@ -16,6 +16,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29n',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: '行動予定・月間予定',
+        items: [
+          '同じ対応者の中で、同じエリアの予定が隣り合って並ぶようになりました。終わった予定は今までどおり上に、終わった順に並びます。',
+          '物件名の横の「追加」の字が、枠の下に寄っていたのを直しました。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29m',
     date: '2026-12-29',
     sections: [

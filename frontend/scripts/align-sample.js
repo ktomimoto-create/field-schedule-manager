@@ -34,6 +34,13 @@
     add(d, 3, '9004');
     add(d, 4, '9001', { result: 'キャンセル', status: 'cancelled' });
     add(d, 5, '9002');
+    // 委託の 1 社: 「追加」の札と、同じエリアの予定が離れて登録されている場合（予定のエリアは空で、物件の住所から出す）
+    const consign = { division: '委託', staff_name: 'ALSOK見本', course: null, area: null, prefecture: null };
+    add(d, null, '9002', { ...consign, result: '完了', completed_at: '12:26' });
+    add(d, null, '9001', { ...consign, box: '追加' });
+    add(d, null, '9002', { ...consign, box: '追加' });
+    add(d, null, '9003', { ...consign, box: '追加' });
+    add(d, null, '9001', consign);
     for (const id of [6, 7, 8, 9]) add(d, id, null, { property_name: '公休', work_type: '休暇' });
   }
   const workTypes = ['障害', '定期', '工事', '2次', '休暇'].map((name, i) => ({ id: i + 1, name, color: '#888', is_internal: 0, sort_order: i }));
