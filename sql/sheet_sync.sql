@@ -263,6 +263,78 @@ begin
 end;
 $$;
 
+-- シートから消えた予定が、写したときに増えた「余分な 1 件」なら、シートに残っているほうの予定の id を返す（違えば null）。2026-12-29 上田さん
+-- 行を別の場所に写してから元を消すまでの間に取り込むと 2 件になり、元を消したあとキャンセルの予定が残っていた。
+-- 同じ予定とみるのは、同じ日・同じ号機（無ければ物件名）・同じ対応者（両方空も同じ）で、依頼番号が同じもの（片方でも空なら作業内容が同じもの）。
+-- 人の手が入った予定（前回のシートの値と違う）・記録のある予定・結果が残るほうと違う予定は、余分とみない。
+-- p_alive: 今回シートにあった予定
+create or replace function public.fsm_sheet_duplicate_of(p_id bigint, p_alive bigint[])
+returns bigint
+language plpgsql
+stable
+set search_path = public, extensions
+as $$
+declare
+  m record;
+  g jsonb;
+  f text;
+  v_cur text;
+  v_old text;
+  v_alive bigint;
+  v_has boolean;
+begin
+  select * into m from fsm_sheet_rows where schedule_id = p_id and kind = 'row';
+  if not found then return null; end if;
+  select to_jsonb(s) into g from schedules s where s.id = p_id;
+
+  -- 到着・作業報告・管理者確認・差し戻しの記録がある（列がまだ無い DB では空として扱う）
+  if coalesce(g->>'started_at', '') <> '' or coalesce(trim(g->>'report_notes'), '') <> ''
+     or g->>'admin_checked_at' is not null or g->>'send_back_at' is not null then
+    return null;
+  end if;
+  if to_regclass('public.fe_events') is not null then
+    execute 'select exists (select 1 from public.fe_events where schedule_id = $1)' into v_has using p_id;
+    if v_has then return null; end if;
+  end if;
+  -- 同行の子の予定がぶら下がっている
+  if exists (select 1 from schedules c where position('[__parent_id:' || p_id || '__]' in coalesce(c.notes, '')) > 0) then
+    return null;
+  end if;
+
+  -- 人が画面で直した（updated_by は取り込みで上書きされるので、前回のシートの値との違いで見る）。
+  -- 画面が備考に付ける拠点の印と、取り込みが補った依頼番号は、直しに数えない
+  foreach f in array array['division','type','box','unit_number','property_name','work_type','description','target_time',
+                           'staff_id','staff_name','area','prefecture','transport','co_worker','request_number','notes',
+                           'disorder_type','level','level_3','course','status'] loop
+    v_cur := nullif(trim(coalesce(g->>f, '')), '');
+    v_old := nullif(trim(coalesce(m.synced->>f, '')), '');
+    if f = 'notes' then
+      v_cur := nullif(trim(regexp_replace(coalesce(v_cur, ''), '\s*\[__branch:[a-z]+__\]', '', 'g')), '');
+    end if;
+    if f = 'request_number' and v_cur is not distinct from (m.synced->>'_refno_auto') then v_cur := v_old; end if;
+    if v_cur is distinct from v_old then return null; end if;
+  end loop;
+
+  select s.id into v_alive
+    from fsm_sheet_rows a join schedules s on s.id = a.schedule_id
+    where a.work_date = m.work_date and a.kind = 'row' and a.schedule_id <> p_id and a.schedule_id = any(p_alive)
+      and coalesce(nullif(fsm_norm_name(a.synced->>'unit_number'), ''), fsm_norm_name(a.synced->>'property_name'))
+          = coalesce(nullif(fsm_norm_name(m.synced->>'unit_number'), ''), fsm_norm_name(m.synced->>'property_name'))
+      and a.synced->>'staff_id' is not distinct from m.synced->>'staff_id'
+      and coalesce(fsm_norm_name(a.synced->>'staff_name'), '') = coalesce(fsm_norm_name(m.synced->>'staff_name'), '')
+      and case when coalesce(trim(s.request_number), '') <> '' and coalesce(trim(g->>'request_number'), '') <> ''
+               then trim(s.request_number) = trim(g->>'request_number')
+               else regexp_replace(coalesce(a.synced->>'description', ''), '[\s　]+', '', 'g') <> ''
+                    and regexp_replace(coalesce(a.synced->>'description', ''), '[\s　]+', '', 'g')
+                        = regexp_replace(coalesce(m.synced->>'description', ''), '[\s　]+', '', 'g') end
+      -- 消えたほうの結果・完了の時刻が、残るほうに無いなら消さない
+      and coalesce(trim(g->>'result'), '') in ('', coalesce(trim(s.result), ''))
+      and (coalesce(g->>'completed_at', '') = '' or coalesce(s.completed_at, '') <> '')
+    order by s.id limit 1;
+  return v_alive;
+end;
+$$;
+
 -- 取り込み本体。日ごとに 1 回呼ぶ。p_source = 'daily'（行動予定表）/ 'monthly'（月間予定表）
 -- p_rows はシートの行（上から順）:
 --   行:   {"kind":"row","division","type","box","unit_number","property_name","work_type","description","target_time",
@@ -313,7 +385,7 @@ declare
   f text;
   v_cur text; v_old text; v_nv text;
   v_ins int := 0; v_link int := 0; v_upd int := 0; v_same int := 0; v_cf int := 0;
-  v_can int := 0; v_res int := 0; v_rmh int := 0; v_refno int := 0;
+  v_can int := 0; v_dup int := 0; v_res int := 0; v_rmh int := 0; v_refno int := 0;
   v_hand int := 0; v_sysown int := 0; v_moved int := 0;
   v_unres text[] := '{}';
   v_samples jsonb := '[]';
@@ -392,6 +464,12 @@ begin
 
   for r in select value from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) loop
     v_kind := coalesce(r->>'kind', 'row');
+    -- 結果の「完了済」は、FC で完了していて訪問しなかった予定 → キャンセルで取り込み、備考に事由を足す（2026-12-29 上田さん）
+    if v_kind = 'row' and trim(coalesce(r->>'result', '')) in ('完了済', '完了済み') then
+      r := r || jsonb_build_object('result', 'キャンセル', 'notes',
+        case when position('FCで完了済み（訪問なし）' in coalesce(r->>'notes', '')) > 0 then r->>'notes'
+             else concat_ws(' / ', nullif(trim(coalesce(r->>'notes', '')), ''), 'FCで完了済み（訪問なし）') end);
+    end if;
     -- 名残は予定ではないので、あとでまとめて入れ替える
     if v_kind = 'remnant' then
       v_remnants := v_remnants || jsonb_build_array(r);
@@ -757,7 +835,7 @@ begin
     end if;
   end loop;
 
-  -- シートから消えた行: 行はキャンセル（消さない）、休暇・社内予定は削除。システム管理の予定は触らない。
+  -- シートから消えた行: 行はキャンセル（消さない。写したときに増えた余分な 1 件だけは消す）、休暇・社内予定は削除。システム管理の予定は触らない。
   -- 月間予定表の取り込みは月間から入れた行だけを見る（行動予定表の取り込みは、その日のすべてを見る）
   for v_map in
     select m.schedule_id, m.kind, m.missing_since, m.source from fsm_sheet_rows m
@@ -767,6 +845,10 @@ begin
   loop
     if v_map.kind = 'header' then
       v_rmh := v_rmh + 1;
+      if not p_dry_run then delete from schedules where id = v_map.schedule_id; end if;
+    elsif v_map.missing_since is null and fsm_sheet_duplicate_of(v_map.schedule_id, v_used) is not null then
+      -- 写したときに増えた余分な 1 件。同じ予定がシートに残っているので、キャンセルで残さず消す
+      v_dup := v_dup + 1;
       if not p_dry_run then delete from schedules where id = v_map.schedule_id; end if;
     elsif v_map.missing_since is null then
       v_can := v_can + 1;
@@ -830,13 +912,13 @@ begin
                              removed_header, unresolved_staff, detail, source)
     values (p_date, p_dry_run, i, v_ins, v_link, v_upd, v_same, v_cf, v_can, v_res, v_rmh, v_unres,
             jsonb_build_object('samples', v_samples, 'token', v_token_name, 'refno_filled', v_refno, 'handed_over', v_hand, 'system_owned', v_sysown,
-                               'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants)),
+                               'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants), 'duplicates_removed', v_dup),
             p_source)
     returning id into v_run_id;
 
   return jsonb_build_object('date', p_date, 'source', p_source, 'dry_run', p_dry_run, 'sheet_rows', i,
     'inserted', v_ins, 'linked', v_link, 'updated', v_upd, 'unchanged', v_same, 'conflicts', v_cf,
-    'cancelled', v_can, 'restored', v_res, 'removed_header', v_rmh, 'refno_filled', v_refno, 'unresolved_staff', to_jsonb(v_unres),
+    'cancelled', v_can, 'duplicates_removed', v_dup, 'restored', v_res, 'removed_header', v_rmh, 'refno_filled', v_refno, 'unresolved_staff', to_jsonb(v_unres),
     'handed_over', v_hand, 'system_owned', v_sysown, 'moved_to_daily', v_moved, 'remnants', jsonb_array_length(v_remnants),
     'samples', v_samples, 'run_id', v_run_id);
 end;
@@ -894,6 +976,7 @@ end;
 $$;
 
 revoke all on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) from public;
+revoke all on function public.fsm_sheet_duplicate_of(bigint, bigint[]) from public, anon, authenticated;
 revoke all on function public.fsm_sync_error(text, text, text) from public;
 revoke all on function public.fsm_resolve_staff(text) from public, anon;
 grant execute on function public.fsm_sync_sheet_day(text, text, jsonb, boolean, text) to anon, authenticated;
