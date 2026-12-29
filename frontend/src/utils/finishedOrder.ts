@@ -48,12 +48,40 @@ export function orderFinishedFirst<T extends Pick<Schedule, 'result' | 'complete
 }
 
 /**
+ * まだの予定を、同じエリアどうしが隣り合うように寄せる（終わった予定は上のまま動かさない）。
+ * - 最後に終わった予定と同じエリアを先頭に、そのほかのエリアは先に出てくる順。同じエリアの中は渡された順
+ * - エリアが分からない予定は最後
+ * - 2026-12-29 上田さん「西宮市とかが離れてるのが嫌だね、同じ対応者内なのに」
+ *   （予定のエリアの欄が空で、札は物件の住所から出している予定が、号機の順に並んでいた）
+ */
+export function gatherUnfinishedByArea<T extends Pick<Schedule, 'result'>>(list: T[], areaOf: (s: T) => string): T[] {
+  const finished = list.filter(isFinishedSchedule);
+  const groups = new Map<string, T[]>();
+  const unknown: T[] = [];
+  const last = finished.length ? areaOf(finished[finished.length - 1]) : '';
+  if (last) groups.set(last, []);
+  for (const s of list) {
+    if (isFinishedSchedule(s)) continue;
+    const k = areaOf(s);
+    if (!k) unknown.push(s);
+    else if (groups.has(k)) groups.get(k)!.push(s);
+    else groups.set(k, [s]);
+  }
+  return [...finished, ...[...groups.values()].flat(), ...unknown];
+}
+
+/** 表で同じエリアとみなす鍵（画面の札の「県＋エリア」）。エリアが分からなければ空 */
+export const placeKeyOf = (place: { prefLabel: string; areaLabel: string } | null): string =>
+  place?.areaLabel ? `${place.prefLabel}|${place.areaLabel}` : '';
+
+/**
  * 表（行動予定の表）用: 同じ担当者の予定が続いているまとまりごとに、終わった予定を上に・終わった時刻の早い順に並べる。
+ * - areaOf を渡すと、まだの予定を同じエリアどうしに寄せる（gatherUnfinishedByArea）
  * - 担当者どうしの順、まだの予定どうしの順は渡された順（compareSchedules の順）のまま
  * - 名簿に無い名前（委託の「ALSOK大阪」など）は名前ごとに同じように並べる。担当者のいない予定とキャンセルは並べ替えない
  * - 2026-12-18 上田さん「表で上から順に終わった順に並んでない」（カード表示・動態マップと同じ並びにする）
  */
-export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'> & { staff_name?: string | null }>(list: T[]): T[] {
+export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'completed_at' | 'staff_id' | 'status'> & { staff_name?: string | null }>(list: T[], areaOf?: (s: T) => string): T[] {
   const out: T[] = [];
   let i = 0;
   while (i < list.length) {
@@ -66,7 +94,8 @@ export function orderFinishedFirstByStaff<T extends Pick<Schedule, 'result' | 'c
     }
     let j = i;
     while (j < list.length && staffKeyOf(list[j]) === key) j++;
-    out.push(...orderFinishedFirst(list.slice(i, j)));
+    const ordered = orderFinishedFirst(list.slice(i, j));
+    out.push(...(areaOf ? gatherUnfinishedByArea(ordered, areaOf) : ordered));
     i = j;
   }
   return out;
@@ -109,14 +138,17 @@ type DivisionTiered = Pick<Schedule, 'staff_id' | 'status'> & { result?: string 
 /**
  * 表（行動予定の表）の大きな並び: FTS（担当者のいる予定 → いない予定）→ 未定 → 委託 → キャンセル。
  * - 区分が空で、担当者も名前も無い予定は未定として扱う（表でも「未定」と出す）
+ * - 委託でも名前がまだ無い予定は、委託の先頭（未定のすぐ下）に集める。登録順のままだと「担当なし」の枠があちこちに出る
+ *   （2026-12-29 上田さん「担当なしがなんで違うところにあるの？」）
  * - 2026-12-22 上田さん「並びは、FTS→未定→委託→キャンセルとして」（それまでは未定の行が FTS の担当者のいない予定と混ざっていた）
  */
 export const divisionTier = (s: DivisionTiered): number => {
   if (isCancelledRow(s)) return 4;
   const div = (s.division || '').trim();
-  if (div === '委託') return 3;
   const hasStaff = s.staff_id !== null && s.staff_id !== undefined;
-  if (div === '未定' || (!div && !hasStaff && !(s.staff_name || '').trim())) return 2;
+  const nobody = !hasStaff && !(s.staff_name || '').trim();
+  if (div === '委託') return nobody ? 2.5 : 3;
+  if (div === '未定' || (!div && nobody)) return 2;
   return hasStaff ? 0 : 1;
 };
 

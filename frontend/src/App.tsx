@@ -71,9 +71,11 @@ import { usePresenceState } from './hooks/usePresenceState';
 import { useOnlinePresence } from './hooks/useOnlinePresence';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { resetIdleClock, useIdleLogout } from './hooks/useIdleLogout';
+import { staleLockIds, type EditLock } from './utils/editLocks';
 import { useLastSeenHeartbeat } from './hooks/useLastSeenHeartbeat';
 import './styles/timeline.css';
 import './styles/icon-text-align.css';
+import './styles/ios-top.css';
 
 
 
@@ -166,9 +168,10 @@ function App() {
   }, [displaySchedules, currentBranch]);
 
   // LRT の予定も入れた一覧（表示する画面だけに渡す。保存・取り込み・分析には混ぜない）
+  const schedulesWithLrt = useMemo(() => [...displaySchedules, ...lrtSchedules], [displaySchedules, lrtSchedules]);
   const branchSchedulesWithLrt = useMemo(() => {
-    return [...displaySchedules, ...lrtSchedules].filter(s => resolveScheduleBranch(s) === currentBranch);
-  }, [displaySchedules, lrtSchedules, currentBranch]);
+    return schedulesWithLrt.filter(s => resolveScheduleBranch(s) === currentBranch);
+  }, [schedulesWithLrt, currentBranch]);
 
   const branchStaff = useMemo(() => {
     // 閲覧者は予定の担当にならないので、予定表の担当者の一覧（フリーの行・候補）には入れない
@@ -1195,7 +1198,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   );
 
   // 同時編集排他ロック状態（キー: scheduleId, 値: 編集者情報）
-  const [activeLocks, setActiveLocks] = useState<Record<number, { userEmail: string; userName: string; startedAt: number; sessionId?: string; mode?: string }>>({});
+  const [activeLocks, setActiveLocks] = useState<Record<number, EditLock>>({});
   const presenceChannelRef = useRef<any>(null);
   const currentLockedRef = useRef<{ id: number; mode: 'modal' | 'inline' } | null>(null);
 
@@ -1246,7 +1249,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     channel
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState();
-        const locks: Record<number, { userEmail: string; userName: string; startedAt: number; sessionId?: string; mode?: string }> = {};
+        const locks: Record<number, EditLock> = {};
+        const seenNow = Date.now();
         const mySessionId = tabSessionIdRef.current;
 
         Object.values(state).forEach((presences: any) => {
@@ -1262,6 +1266,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     userName: p.userName || '他ユーザー',
                     startedAt: p.startedAt || Date.now(),
                     mode: p.mode || 'modal',
+                    seenAt: seenNow,
                   };
                 }
               }
@@ -1269,7 +1274,13 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
           }
         });
         // 中身が同じなら前のものを使い続ける（新しい入れ物にすると、ロックを受け取る表がまるごと描き直しになる）
-        setActiveLocks(prev => (JSON.stringify(prev) === JSON.stringify(locks) ? prev : locks));
+        setActiveLocks(prev => {
+          for (const [id, l] of Object.entries(locks)) {
+            const before = prev[Number(id)];
+            if (before && before.sessionId === l.sessionId) l.seenAt = before.seenAt;
+          }
+          return JSON.stringify(prev) === JSON.stringify(locks) ? prev : locks;
+        });
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -1307,6 +1318,21 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   // 開いたままの画面に、新しい版が出たことを知らせる（押すまで更新しない）
   const newVersion = useNewVersion(!!user);
   const presenceMap = useMemo(() => (user?.email && onlinePresences ? presenceByEmail(onlinePresences) : null), [onlinePresences, user?.email]);
+  // もう開いていない人の「編集中」の印は出さない（2026-12-29 上田さん「渡部いないのに編集中になってる」）。
+  // 印があるときだけ、10 秒おきに確かめ直す
+  const [lockCheckAt, setLockCheckAt] = useState(() => Date.now());
+  const hasLocks = Object.keys(activeLocks).length > 0;
+  useEffect(() => {
+    if (!hasLocks) return;
+    const timer = window.setInterval(() => setLockCheckAt(Date.now()), 10 * 1000);
+    return () => window.clearInterval(timer);
+  }, [hasLocks]);
+  const staleLockKey = staleLockIds(activeLocks, presenceMap, lockCheckAt).join(',');
+  const liveLocks = useMemo(() => {
+    if (!staleLockKey) return activeLocks;
+    const stale = new Set(staleLockKey.split(','));
+    return Object.fromEntries(Object.entries(activeLocks).filter(([id]) => !stale.has(id))) as Record<number, EditLock>;
+  }, [activeLocks, staleLockKey]);
   // ログアウトしたあとは前の一覧を出さない
   const onlineGroups = useMemo(() => groupOnline((user?.email && onlinePresences) || [], staff, user?.email), [onlinePresences, staff, user?.email]);
 
@@ -2174,7 +2200,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   const renderMapView = () => (
     <DynamicsMapView
       compact={isMobile}
-      schedules={branchSchedules}
+      schedules={branchSchedulesWithLrt}
       staff={branchStaff}
       feEvents={feEvents}
       fePositions={fePositions}
@@ -2190,7 +2216,8 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
   );
   const renderFeView = () => (
     <FeActionView
-      schedules={displaySchedules}
+      schedules={schedulesWithLrt}
+      onOpenLrt={setLrtDetailSchedule}
       staff={staff}
       currentStaffId={currentStaffId}
       isSandbox={isSandboxMode}
@@ -2216,7 +2243,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
     <div className={`app-container${showAsk && !isMobile ? ' is-ask-open' : ''}`}>
       {/* 未ログイン時のログインゲートウェイ */}
       {!user ? (
-        <div className="login-gateway-container">
+        <div className="login-gateway-container app-top-clear">
           <div className="login-card">
             <div className="login-brand">
               <WaypointLogo size={44} />
@@ -2275,7 +2302,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
               onDateChange={setViewDate}
               daySchedules={transferredSchedules}
               monthSchedules={branchSchedulesWithLrt}
-              allSchedules={displaySchedules}
+              allSchedules={schedulesWithLrt}
               staff={branchStaff}
               profiles={profileCards}
               currentStaffId={currentStaffId}
@@ -2768,7 +2795,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     currentUserRole={currentUserRole}
                     currentStaffId={currentStaffId}
                     currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '担当者'}
-                    activeLocks={activeLocks}
+                    activeLocks={liveLocks}
                     onLockSchedule={ro.handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
@@ -2811,7 +2838,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
                     onOpenPasteImportModal={stableRo.openPasteImport}
                     currentUserRole={currentUserRole}
                     currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.id === currentStaffId)?.name || '担当者'}
-                    activeLocks={activeLocks}
+                    activeLocks={liveLocks}
                     onLockSchedule={stableRo.handleLockSchedule}
                     onUnlockSchedule={handleUnlockSchedule}
                     zoomLevel={zoomLevel}
@@ -2878,7 +2905,7 @@ frontend/public/_sandbox/${viewDate}.json を置いてください。`);
             currentUserEmail={user?.email || 'system'}
             currentUserName={user?.user_metadata?.full_name || user?.user_metadata?.name || staff.find(s => s.email && s.email.toLowerCase() === (user?.email || '').toLowerCase())?.name || ''}
             defaultTransferred={activeTab === 'month' ? 0 : 1}
-            lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? activeLocks[selectedSchedule.id] : null}
+            lockedBy={selectedSchedule && typeof selectedSchedule.id === 'number' ? liveLocks[selectedSchedule.id] ?? null : null}
             readOnly={modalReadOnly || isViewer}
             currentUserRole={currentUserRole}
             prefill={selectedSchedule ? null : addPrefill}

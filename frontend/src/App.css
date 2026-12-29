@@ -351,24 +351,16 @@
   }
 }
 
-/* スマホは、ログインした後の画面と同じ黒の 1 色にする。
-   iOS の Safari は時刻の帯の下の中身を自動でぼかす（MobileShell.css の .m-statusbar と同じ理由）。
-   背景にむらがあるとぼけて見えるので、背景と上の端の帯を同じ色にする */
+/* スマホは、ログインした後の画面と同じ黒の 1 色にする（app-ui-standard の「見出しの無い画面」）。
+   ホーム画面から開いた iPhone は、時計の帯から約 36pt 下まで iOS がぼかしを重ね、ページ側からは消せない。
+   中身は app-top-clear（styles/ios-top.css）でその下から始め、ぼかしの掛かる所には背景の 1 色だけを置く */
 @media (max-width: 767px) {
+  html:has(.login-gateway-container),
   body:has(.login-gateway-container) {
     background: #000;
   }
   .login-gateway-container {
     min-height: 100dvh;
-    background: #000;
-  }
-  .login-gateway-container::before {
-    content: '';
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: calc(env(safe-area-inset-top) + 3px);
     background: #000;
   }
   .login-card {

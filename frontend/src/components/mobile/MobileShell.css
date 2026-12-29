@@ -14,8 +14,9 @@
   --m-gray: #8e8e93;
   --m-purple: #bf5af2;
   --m-cyan: #64d2ff;
-  /* 上のボタン列の位置（ノッチのある端末は、その下から） */
-  --m-top: max(8px, env(safe-area-inset-top));
+  /* 上のボタン列の位置。ホーム画面から開いた iPhone は、時計の帯から約 36pt 下まで iOS がぼかしを重ね、
+     ページ側からは消せない。その下（--top-clear・styles/ios-top.css）から始める */
+  --m-top: max(8px, var(--top-clear));
   position: fixed;
   inset: 0;
   background: var(--m-bg);
@@ -162,6 +163,20 @@
 .m-top-side > * {
   pointer-events: auto;
 }
+/* 枠が無いので、両端の絵の端を見出しの端にそろえる（44px の押せる広さは外へはみ出させる） */
+.m-top-side:not(.is-right) > .m-gbtn:first-child {
+  margin-left: -7px;
+}
+.m-top-side.is-right > .m-gbtn:last-child {
+  margin-right: -7px;
+}
+/* 拠点の印の色は名簿の東西の印と同じ（東＝赤・西＝緑）。黒い画面で見えるよう明るくする */
+.m-branch-ico.is-tokyo {
+  color: #f87171;
+}
+.m-branch-ico.is-osaka {
+  color: #34d399;
+}
 .m-top-mid {
   font-size: 16px;
   font-weight: 700;
@@ -176,20 +191,16 @@
 .m-top-mid.is-shown {
   opacity: 1;
 }
-/* 流した中身は上端でぼかして透かす */
+/* 流した中身は、上の行の後ろで背景の色に隠す（上の行のボタンに枠が無いので、透かすとアイコンと数字が重なって見える） */
 .m-edge {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(var(--m-top) + 64px);
+  height: calc(var(--m-top) + 72px);
   z-index: 25;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
-  mask-image: linear-gradient(180deg, #000 55%, transparent);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  background: linear-gradient(180deg, var(--m-bg) calc(100% - 24px), rgba(0, 0, 0, 0));
   /* 流している間だけ置く（MobileShell の Page）。出るときだけふわっと */
   animation: m-edge-in 0.2s ease-out;
 }
@@ -441,6 +452,8 @@ img.m-avatar {
 .m-kind.is-work { color: var(--m-cyan); background: rgba(100, 210, 255, 0.14); }
 .m-kind.is-second { color: var(--m-purple); background: rgba(191, 90, 242, 0.16); }
 .m-kind.is-other { color: var(--m-label-2); background: rgba(118, 118, 128, 0.22); }
+/* LRT（工事進行管理）から来た工事。PC の .lrt-badge と同じ色 */
+.m-kind.is-lrt { color: #2dd4bf; background: rgba(45, 212, 191, 0.16); }
 .m-kind.is-added { color: var(--m-tint); background: rgba(140, 155, 255, 0.16); }
 .m-res-cell {
   display: flex;
@@ -667,7 +680,7 @@ img.m-avatar {
   top: calc(var(--m-top) + 58px);
   left: 0;
   right: 0;
-  bottom: calc(90px + env(safe-area-inset-bottom));
+  bottom: calc(var(--lgt-height) + var(--lgt-inset) + 8px); /* ボトムタブの上まで */
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -730,184 +743,19 @@ img.m-avatar {
   margin: 0 -16px;
 }
 
-/* ---- 下のタブ（リキッドグラス）: 止まっている間は黒っぽい枠、動く間は少しだけ広がる水のしずく ---- */
-.m-tabbar {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  height: 64px;
-  border-radius: 32px;
-  display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  padding: 5px;
-  z-index: 40;
-  /* 明るい地図の上でも文字が読めるよう、ガラスの下地を少し暗くする */
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03)), rgba(28, 28, 30, 0.55);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  transition: left 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15), right 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15), height 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+/* ---- 下のタブ ----
+   標準の部品（liquid/liquid-tabbar.css・app-ui-standard）を使う。ここではアプリの色だけを決める。
+   タブは body の直下にあり .m-shell より手前なので、.m-shell の中のシートやメニューを開いている間は隠す */
+body.is-m-shell {
+  --lgt-accent: #8c9bff;
+  --lgt-page: #000;
 }
-.m-tabbar.is-mini {
-  left: 70px;
-  right: 70px;
-  height: 52px;
-}
-.m-tabbar.is-mini .m-tab span {
-  opacity: 0;
-  height: 0;
-}
-.m-tabbar {
-  --g: 0;
-}
-/* 止まっている間の枠（タブの下・黒っぽくへこんだ感じ）。動き出すと --g に合わせて薄れる */
-.m-lens,
-.m-water {
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 0;
-  width: calc((100% - 10px) / var(--n));
-  border-radius: 27px;
-  pointer-events: none;
-  transform-origin: 50% 50%;
-  will-change: transform;
-}
-.m-lens {
-  background: rgba(0, 0, 0, 0.5);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
-  opacity: calc(1 - var(--g));
-}
-/* 動いている間の水のしずく（タブの上）。中はレンズ（真ん中は拡大、ふちは縮んで色がにじむ）。
-   ふちは外側に細い暗い線と、内側の上下に光の筋。白く光らせたり影で浮かせたりはしない */
-.m-water {
-  z-index: 2;
-  opacity: var(--g);
-}
-.m-water::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.55),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
-    inset 0 -1.5px 1px rgba(255, 255, 255, 0.22),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
-}
-/* レンズの下地は帯と同じ色で塗りつぶし、下の本物のタブを隠す（しずくは透明に見える）。
-   透かすと下の本物のタブがうっすら見え、写しと二重の残像になる（2026-12-22 上田さん「残像ではなく伸びるようににじんでた」）。
-   色は一覧の上の帯の実測（上 56,56,58・下 48,48,50） */
-.m-lens-view {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  background: linear-gradient(180deg, rgb(56, 56, 58), rgb(48, 48, 50));
-}
-.m-lens-band {
-  position: absolute;
-  inset: 0;
-}
-/* 輪ごとの写し。輪どうしは 2% だけぼかしてつなぎ、重ねない（重ねると倍率の違う写しが二重の残像に見える。
-   2026-12-22 上田さん「残像ではなく伸びるようににじんでた」）。外の輪ほど縮め、外へ向かって伸びるように色をにじませる。
-   にじみは同じ向きの小さな影を重ねて作り、左半分は左へ、右半分は右へ伸ばす */
-.m-lens-band.is-l {
-  clip-path: inset(0 50% 0 0);
-}
-.m-lens-band.is-r {
-  clip-path: inset(0 0 0 50%);
-}
-.m-lens-band.is-core {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 59%, transparent 61%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 59%, transparent 61%);
-}
-.m-lens-band.is-mid {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 59%, #000 61%, #000 73%, transparent 75%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 59%, #000 61%, #000 73%, transparent 75%);
-}
-.m-lens-band.is-edge {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 73%, #000 75%, #000 85%, transparent 87%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 73%, #000 75%, #000 85%, transparent 87%);
-}
-.m-lens-band.is-edge.is-l {
-  filter: drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.3)) drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.22));
-}
-.m-lens-band.is-edge.is-r {
-  filter: drop-shadow(1px 0 0 rgba(110, 90, 255, 0.3)) drop-shadow(1px 0 0 rgba(110, 90, 255, 0.22));
-}
-.m-lens-band.is-rim {
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 85%, #000 87%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, transparent 85%, #000 87%);
-}
-.m-lens-band.is-rim.is-l {
-  filter: drop-shadow(-1px 0 0 rgba(40, 230, 170, 0.32)) drop-shadow(-2px 0 0 rgba(40, 230, 170, 0.24))
-    drop-shadow(-4px 0 0 rgba(40, 230, 170, 0.16));
-}
-.m-lens-band.is-rim.is-r {
-  filter: drop-shadow(1px 0 0 rgba(110, 90, 255, 0.32)) drop-shadow(2px 0 0 rgba(110, 90, 255, 0.24))
-    drop-shadow(4px 0 0 rgba(110, 90, 255, 0.16));
-}
-.m-lens-row {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  display: grid;
-  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  will-change: transform;
-}
-/* しずくの中のアイコンと文字は、すべて選んだ色で映す（iOS と同じ） */
-.m-ghost {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  color: var(--m-tint);
-  font-size: 10px;
-  font-weight: 700;
-  min-width: 0;
-}
-.m-ghost span {
-  line-height: 1.2;
-  overflow: hidden;
-  white-space: nowrap;
+body.is-m-shell .lgt {
   transition: opacity 0.2s;
 }
-.m-tabbar.is-mini .m-ghost span {
+body.is-m-shell:has(.m-scrim, .m-menu-scrim) .lgt {
   opacity: 0;
-  height: 0;
-}
-.m-tab {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border: none;
-  background: transparent;
-  color: var(--m-label);
-  font-size: 10px;
-  cursor: pointer;
-  padding: 0;
-  min-width: 0;
-  transition: color 0.2s;
-}
-.m-tab span {
-  line-height: 1.2;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: opacity 0.2s;
-}
-/* 選んでいるタブ（なぞっている間はレンズの下のタブ）は、アイコンと文字に色を付ける */
-.m-tab.is-lit {
-  color: var(--m-tint);
-  font-weight: 700;
+  pointer-events: none;
 }
 
 /* ---- 下から出るシート ---- */
@@ -923,7 +771,7 @@ img.m-avatar {
   left: 8px;
   right: 8px;
   bottom: calc(8px + env(safe-area-inset-bottom));
-  max-height: 86%;
+  max-height: min(86%, calc(100% - var(--safe-top) - var(--sheet-gap) - 8px - env(safe-area-inset-bottom)));
   border-radius: 38px;
   z-index: 51;
   display: flex;
@@ -1180,7 +1028,7 @@ body.is-m-shell .schedule-sidebar-overlay {
   background: rgba(0, 0, 0, 0.4);
   align-items: flex-end;
   justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));
+  padding: calc(var(--safe-top) + var(--sheet-gap)) 8px calc(8px + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 body.is-m-shell .schedule-sidebar-content {
@@ -1737,27 +1585,14 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   background: transparent;
   box-shadow: none;
 }
-.m-shell .dm-tool-menu.is-more {
-  min-width: 230px;
-  max-height: min(60vh, 460px);
-  overflow-y: auto;
-  padding: 8px;
-  border-radius: 22px;
-  border: 0.5px solid rgba(255, 255, 255, 0.22);
-  background: linear-gradient(180deg, rgba(60, 60, 68, 0.78), rgba(36, 36, 42, 0.9));
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  backdrop-filter: blur(30px) saturate(180%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 50px rgba(0, 0, 0, 0.5);
-  color: #fff;
-  z-index: 60;
-}
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-h {
+.m-shell .dm-more .dm-tool-menu-h {
   padding: 8px 10px 2px;
   color: rgba(235, 235, 245, 0.5);
   font-size: 11px;
   font-weight: 700;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item {
+.m-shell .dm-more .dm-tool-menu-item {
+  width: 100%;
   min-height: 40px;
   padding: 0 10px;
   border-radius: 12px;
@@ -1765,11 +1600,11 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   color: #fff;
   font-size: 14px;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item[aria-checked="true"] {
+.m-shell .dm-more .dm-tool-menu-item[aria-checked="true"] {
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
-.m-shell .dm-tool-menu.is-more .dm-tool-menu-item svg.lucide-check {
+.m-shell .dm-more .dm-tool-menu-item svg.lucide-check {
   color: rgb(140, 155, 255);
 }
 .m-shell .dm-tool-menu-label {
@@ -1792,20 +1627,22 @@ body.is-m-shell .schedule-sidebar-content form > div:first-child::-webkit-scroll
   justify-self: center;
   max-width: 100%;
 }
-/* 「…」のメニューは地図の枠で切れるので、画面の下から出るシートにする（下のタブの上） */
-.m-shell .dm-tool-menu.is-more {
-  position: fixed;
-  top: auto;
-  left: 12px;
-  right: 12px;
-  bottom: calc(92px + env(safe-area-inset-bottom));
-  min-width: 0;
-  max-height: min(62vh, 520px);
-  border-radius: 28px;
-  animation: m-sheet-in 0.35s cubic-bezier(0.2, 0.95, 0.25, 1.05);
+/* 地図の「…」は、ほかの画面と同じ下から出るシート（.m-sheet）。タブと同じく、開いている間は下から出るお知らせも隠す
+   （お知らせがピンの項目に重なって押せなかった） */
+body.is-m-shell:has(.dm-more) .nt-toast {
+  opacity: 0;
+  pointer-events: none;
 }
-.m-shell .dm-tool-menu.is-more {
-  z-index: 1200; /* 地図の出典（Leaflet）より上 */
+.m-shell .dm-more .m-seg {
+  margin: 4px 0 6px;
+}
+.m-shell .dm-more .m-seg button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: 1.4;
 }
 /* 探す欄の横の目（全員を地図に出す・隠す）はスマホでは出さない */
 .m-shell .dm-view.is-compact .dm-eye-all {
@@ -1818,13 +1655,17 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
 
 /* ---- 上の行のボタン（拠点・日付・お試し中・アカウントなど）は、ぼかしを付けない ----
    2026-12-22 上田さん（iPhone の画面写真）「ぼやけてる」→ 一番上（「東」「12/22（火）」の行）。
-   上に重なる物は無く、ぼかし（backdrop-filter）を付けた部品の中の文字を iPhone の Safari が粗く描いてにじんで見えていた。
-   上の行の背景は黒なので、ぼかしをやめ、同じ色の面（不透明）にする。流した中身が下を通っても、ボタンの面で隠れる */
-.m-shell .m-top .m-glass,
+   ぼかし（backdrop-filter）を付けた部品の中の文字を、iPhone の Safari が粗く描いてにじんでいた。
+   流した中身は .m-edge が背景の色で隠すので、ボタンの後ろは透けない */
+/* 一番上の行のボタンは、枠も丸い下地も付けない（2026-12-29 上田さん「枠いらないかも」・app-ui-standard の見た目の好み）。
+   押せる広さは 44px のまま */
+.m-shell .m-top .m-gbtn.m-glass,
 .m-shell .m-top .m-map-date {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: linear-gradient(180deg, #303034, #1f1f23);
+  background: none;
+  border: none;
+  box-shadow: none;
 }
 /* 黒い背景の上のガラスのボタン（前の日・次の日・結果の選択肢・「予定の画面を開く」・切り替えの粒など）もぼかしは外す。
    後ろが黒なので見た目は変わらず、中の文字がにじまない。メニュー・下のタブ・シートは中身の上に重なるので、ぼかしのまま */
@@ -1844,23 +1685,6 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
 html:has(body.is-m-shell),
 body.is-m-shell {
   background: #000;
-}
-
-/* ---- 画面の上の端（時刻の帯）の固定の帯 ----
-   iOS 26 の Safari（ホーム画面のアプリも）は、上の端に固定のヘッダーが見つからないと、時刻の帯の下の中身を
-   自動でぼかす（スクロールエッジ効果）。この画面は .m-shell 全体が 1 枚の固定の枠で、ヘッダーとは見なされない。
-   上の端に背景と同じ色の固定の帯を置き、Safari にその色で塗ってもらう（2026-12-22 上田さん「ぼやけてる」）。
-   Safari が色を調べるのは時刻の帯のすぐ下なので、帯は時刻の帯より 3px だけ下まで伸ばす。
-   上の行のボタンは時刻の帯の 4px 下から始まるので重ならない（.m-top の高さ 52px・ボタン 44px） */
-.m-statusbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(env(safe-area-inset-top) + 3px);
-  background: var(--m-bg);
-  /* ページの中身（上の行 30・ぼかしの帯 25・奥のページの影 35）より上、メニュー（44〜）・シート（50〜）より下 */
-  z-index: 42;
 }
 
 /* ---- 地図の上の人（2026-12-22 上田さん「地図上に人は要らないかも、下にあるので（それか邪魔にならないようにアイコンだけ表示か）」） ----

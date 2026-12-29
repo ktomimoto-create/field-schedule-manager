@@ -57,9 +57,10 @@ import { SendBackNote } from './shared/SendBackNote';
 import { sendBackOptions } from './shared/sendBackConfirm';
 import { canSendBack, sendBackState, sendBackTime, splitSendBacks } from '../utils/sendBack';
 import { appendCancelReason, hideAssigneesIfCancelled, isCancelledSchedule, isResultClosed, resultChange, resultLabel, type ResultChoice } from '../utils/result';
-import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode } from '../utils/finishedOrder';
+import { gatherByStaff, orderByDivisionTier, orderFinishedFirstByStaff, orderStaffByEmployeeCode, placeKeyOf } from '../utils/finishedOrder';
 import { fitColumnWidths, type FitColumn } from '../utils/fitColumns';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
+import { tidyConsignName } from '../utils/consignNames';
 import { blockRenameTargets, personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { fcRequestUrl } from '../utils/fcLink';
 import { completedByOf, useResultAudits } from '../utils/completedBy';
@@ -783,11 +784,12 @@ export const GridView: React.FC<GridViewProps> = ({
     });
     // いつもの順のときは、担当者ごとに終わった予定を上へ・終わった時刻の早い順に（カード表示・動態マップと同じ）
     // 同じ担当者の予定は 1 か所にまとめる（コースが違う予定・LRT の行も。2026-12-18 上田さん「米田君がまとまっていない」）
+    // まだの予定は、画面のエリアの札が同じものを隣り合わせにする（2026-12-29 上田さん「西宮市とかが離れてるのが嫌」）
     // 担当者どうしの順は、既定は社員番号の小さい順（東京も大阪も。2026-12-22 上田さん「並びって社員番号順だよね？」→「全員を社員番号順」）。
     // 切替ボタンでコース順（compareSchedules の順）にもできる。
     // 大きな並びはどちらも FTS → 未定 → 委託 → キャンセル（2026-12-22 上田さん。utils/finishedOrder.ts の divisionTier）
     return sortColumn === 'default'
-      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : orderByDivisionTier(sortedRaw)))
+      ? orderFinishedFirstByStaff(gatherByStaff(staffOrder === 'code' ? orderStaffByEmployeeCode(sortedRaw, employeeCodeOf) : orderByDivisionTier(sortedRaw)), s => placeKeyOf(placeOf(s)))
       : sortedRaw;
   };
   const sortedSchedules = sortForTable(cleansedSchedules);
@@ -964,6 +966,8 @@ export const GridView: React.FC<GridViewProps> = ({
         val = matchedStaff.name;
       } else if (!val.trim()) {
         payload.staff_id = null as unknown as number;
+      } else {
+        val = tidyConsignName(val); // 「sok大阪」→「ALSOK大阪」
       }
     }
     (payload as Record<string, unknown>)[field] = val;
@@ -1152,7 +1156,9 @@ export const GridView: React.FC<GridViewProps> = ({
     const scale = zoomLevel !== 100 ? zoomLevel / 100 : 1;
     inlineDoneRef.current = false;
     setInlineEdit({
-      id: targets[0].id, ids: targets.map(s => s.id), col: -1, field: 'staff_name', value: b.name, original: b.name,
+      id: targets[0].id, ids: targets.map(s => s.id), col: -1, field: 'staff_name',
+      // 「SOK大阪」「ALSOk大阪」は、はじめから「ALSOK大阪」に直した形で出す（そのまま Enter で直せる）
+      value: tidyConsignName(b.name), original: b.name,
       left: (r.left - cr.left) / scale, top: (a.top - cr.top) / scale - 6, width: r.width / scale, height: 34,
     });
   };
@@ -1312,7 +1318,7 @@ export const GridView: React.FC<GridViewProps> = ({
               {transportNodes}
             </div>
           )}
-          {placeItems.size > 0 && !(isCompact && b.size === 1) && (
+          {placeItems.size > 0 && (
             <div className="person-block-places" aria-label="回るエリア">
               {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
             </div>

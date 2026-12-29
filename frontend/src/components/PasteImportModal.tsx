@@ -6,6 +6,7 @@ import './PasteImportModal.css';
 import { resolveAddress } from '../utils/addressResolver';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import { findStaffByName, toHalfWidth, normalizeTargetTime } from '../types';
+import { tidyConsignName } from '../utils/consignNames';
 import type { Staff, Schedule, Branch } from '../types';
 import { prependTimeRest, splitTargetTime } from '../utils/targetTimeSplit';
 interface PasteImportModalProps {
@@ -406,7 +407,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
       let finalItem = { ...original, status: 'free' };
 
       // スタッフの曖昧一致解決
-      const rawStaffName = finalItem.staff_name ? finalItem.staff_name.trim() : '';
+      const rawStaffName = finalItem.staff_name ? tidyConsignName(finalItem.staff_name) : '';
       let resolvedStaff: Staff | undefined = undefined;
       if (rawStaffName) {
         resolvedStaff = findStaffByName(staff, rawStaffName);
@@ -493,7 +494,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
           if (!property_name || !date) continue;
 
           let finalStaffId = staff_id ? Number(staff_id) : null;
-          let finalStaffName = staff_name ? staff_name.trim() : '';
+          let finalStaffName = staff_name ? tidyConsignName(staff_name) : '';
           if (!finalStaffId && finalStaffName !== '') {
             const matched = findStaffByName(staff, finalStaffName);
             if (matched) {
@@ -546,7 +547,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
               description: description || null,
               target_time: normalizeTargetTime(target_time) || null,
               staff_id: finalStaffId,
-              staff_name: finalStaffName || null,
+              staff_name: (finalStaffName || null) as string,
               area: area || null,
               prefecture: prefecture || null,
               transport: transport || null,
@@ -583,7 +584,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
               target_time: normalizeTargetTime(target_time) || null,
               date: date,
               staff_id: finalStaffId,
-              staff_name: finalStaffName || null,
+              staff_name: (finalStaffName || null) as string,
               area: area || null,
               prefecture: prefecture || null,
               transport: transport || null,
@@ -639,7 +640,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
 
         // 1. 手動入力された対応者名からスタッフIDを解決・新規登録
         let finalStaffId = staff_id ? Number(staff_id) : null;
-        let finalStaffName = staff_name ? staff_name.trim() : '';
+        let finalStaffName = staff_name ? tidyConsignName(staff_name) : '';
 
         if (!finalStaffId && finalStaffName !== '') {
           const cVal = course ? String(course).trim() : '';
@@ -729,7 +730,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
             description: description || null,
             target_time: normalizeTargetTime(target_time) || null,
             staff_id: finalStaffId,
-            staff_name: finalStaffName || null,
+            staff_name: (finalStaffName || null) as string,
             area: area || null,
             prefecture: prefecture || null,
             transport: transport || null,
@@ -770,7 +771,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
             target_time: normalizeTargetTime(target_time) || null,
             date: date,
             staff_id: finalStaffId,
-            staff_name: finalStaffName || null,
+            staff_name: (finalStaffName || null) as string,
             area: area || null,
             prefecture: prefecture || null,
             transport: transport || null,
