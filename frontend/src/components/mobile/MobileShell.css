@@ -163,6 +163,20 @@
 .m-top-side > * {
   pointer-events: auto;
 }
+/* 枠が無いので、両端の絵の端を見出しの端にそろえる（44px の押せる広さは外へはみ出させる） */
+.m-top-side:not(.is-right) > .m-gbtn:first-child {
+  margin-left: -7px;
+}
+.m-top-side.is-right > .m-gbtn:last-child {
+  margin-right: -7px;
+}
+/* 拠点の印の色は名簿の東西の印と同じ（東＝赤・西＝緑）。黒い画面で見えるよう明るくする */
+.m-branch-ico.is-tokyo {
+  color: #f87171;
+}
+.m-branch-ico.is-osaka {
+  color: #34d399;
+}
 .m-top-mid {
   font-size: 16px;
   font-weight: 700;
@@ -177,21 +191,16 @@
 .m-top-mid.is-shown {
   opacity: 1;
 }
-/* 流した中身は上端でぼかして透かす */
+/* 流した中身は、上の行の後ろで背景の色に隠す（上の行のボタンに枠が無いので、透かすとアイコンと数字が重なって見える） */
 .m-edge {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(var(--m-top) + 64px);
+  height: calc(var(--m-top) + 72px);
   z-index: 25;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
-  mask-image: linear-gradient(180deg, #000 55%, transparent);
-  /* 時計の後ろは背景の色で隠し、その下はなだらかに薄くする（ぼかしの範囲に色の境目を作らない） */
-  background: linear-gradient(180deg, var(--m-bg) var(--safe-top), rgba(0, 0, 0, 0));
+  background: linear-gradient(180deg, var(--m-bg) calc(100% - 24px), rgba(0, 0, 0, 0));
   /* 流している間だけ置く（MobileShell の Page）。出るときだけふわっと */
   animation: m-edge-in 0.2s ease-out;
 }
@@ -1657,13 +1666,17 @@ body.is-m-shell .schedule-sidebar-content .dp-input .dp-icon {
 
 /* ---- 上の行のボタン（拠点・日付・お試し中・アカウントなど）は、ぼかしを付けない ----
    2026-12-22 上田さん（iPhone の画面写真）「ぼやけてる」→ 一番上（「東」「12/22（火）」の行）。
-   上に重なる物は無く、ぼかし（backdrop-filter）を付けた部品の中の文字を iPhone の Safari が粗く描いてにじんで見えていた。
-   上の行の背景は黒なので、ぼかしをやめ、同じ色の面（不透明）にする。流した中身が下を通っても、ボタンの面で隠れる */
-.m-shell .m-top .m-glass,
+   ぼかし（backdrop-filter）を付けた部品の中の文字を、iPhone の Safari が粗く描いてにじんでいた。
+   流した中身は .m-edge が背景の色で隠すので、ボタンの後ろは透けない */
+/* 一番上の行のボタンは、枠も丸い下地も付けない（2026-12-29 上田さん「枠いらないかも」・app-ui-standard の見た目の好み）。
+   押せる広さは 44px のまま */
+.m-shell .m-top .m-gbtn.m-glass,
 .m-shell .m-top .m-map-date {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: linear-gradient(180deg, #303034, #1f1f23);
+  background: none;
+  border: none;
+  box-shadow: none;
 }
 /* 黒い背景の上のガラスのボタン（前の日・次の日・結果の選択肢・「予定の画面を開く」・切り替えの粒など）もぼかしは外す。
    後ろが黒なので見た目は変わらず、中の文字がにじまない。メニュー・下のタブ・シートは中身の上に重なるので、ぼかしのまま */
