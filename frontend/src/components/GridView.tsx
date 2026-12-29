@@ -1317,7 +1317,7 @@ export const GridView: React.FC<GridViewProps> = ({
               {transportNodes}
             </div>
           )}
-          {placeItems.size > 0 && !(isCompact && b.size === 1) && (
+          {placeItems.size > 0 && (
             <div className="person-block-places" aria-label="回るエリア">
               {orderPlaces([...placeItems.values()], blockBranch).map(p => <React.Fragment key={p.key}>{p.node}</React.Fragment>)}
             </div>

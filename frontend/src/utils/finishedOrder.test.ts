@@ -111,10 +111,20 @@ describe('orderStaffByEmployeeCode', () => {
       r('未定', null),
       r('番号なし', 27),
       r('米田', 66),
-      r('委託会社', null, '委託'),
+      { ...r('委託会社', null, '委託'), staff_name: 'ALSOK大阪' },
       r('築地', 2),
     ], codeOf)
     expect(out.map(x => x.id)).toEqual(['築地', '米田', '番号なし', '未定', '委託FR', '委託会社', '取消'])
+  })
+  it('委託でも名前の無い予定は、未定のすぐ下に集める（「担当なし」の枠を 1 か所にする）', () => {
+    const rows = [
+      { ...r('神戸', null, '委託'), staff_name: 'ALSOK神戸' }, { ...r('姫路市', null, '委託'), staff_name: '' },
+      { ...r('福岡', null, '委託'), staff_name: 'ALSOK福岡' }, { ...r('大津市', null, '委託'), staff_name: null },
+      { ...r('未定', null, '未定'), staff_name: '' },
+    ]
+    const want = ['未定', '姫路市', '大津市', '神戸', '福岡']
+    expect(orderStaffByEmployeeCode(rows, codeOf).map(x => x.id)).toEqual(want)
+    expect(orderByDivisionTier(rows).map(x => x.id)).toEqual(want)
   })
   it('FTS → 未定 → 委託 → キャンセルの順（区分が空で担当者も名前も無い予定は未定）', () => {
     const out = orderStaffByEmployeeCode([

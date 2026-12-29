@@ -568,6 +568,13 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     setEditingCell(null);
   }, [onUnlockSchedule]);
 
+  // セルの編集中にほかの画面へ移ったときも、編集中の印を外す
+  const releaseCellRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    releaseCellRef.current = editingCell && onUnlockSchedule ? onUnlockSchedule : null;
+  }, [editingCell, onUnlockSchedule]);
+  useEffect(() => () => releaseCellRef.current?.(), []);
+
   // 押したセル。見た目は選択の枠（calendarSelectionOverlay）が出すので、キー操作の処理が読むだけ。
   // 状態で持つと、セルを 1 つ押す・矢印キーで動くたびに表を描き直して重くなる（2026-12-23）
   const selectedCellRef = useRef<{ id: number | string; field: keyof Schedule } | null>(null);
@@ -1567,7 +1574,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
 
   // インライン直接編集保存処理
   const handleInlineSave = async (scheduleId: number | string, field: keyof Schedule, value: string) => {
-    setEditingCell(null);
+    // 保存したときも、ほかの人に出している編集中の印を外す（外し忘れると、その人が帰ったあとも残る）
+    stopEditingCell();
     const isTemp = typeof scheduleId === 'string' && scheduleId.startsWith('temp-');
     
     if (isTemp) {
@@ -2147,7 +2155,12 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           const sched = daySchedules[calendarSelectionRangeRef.current.startRow];
           if (sched && !isTempSchedule(sched) && !isLrtSchedule(sched)) {
             e.preventDefault();
-            setEditingCell({ id: selectedCellRef.current.id, field: selectedCellRef.current.field });
+            const lock = typeof sched.id === 'number' ? activeLocks[sched.id] : undefined;
+            if (lock) {
+              alert(`現在、${lock.userName} さんがこの予定を編集中です。\n同時に変更することはできません。`);
+              return;
+            }
+            startEditingCell(selectedCellRef.current.id, selectedCellRef.current.field);
           }
         }
         return;
