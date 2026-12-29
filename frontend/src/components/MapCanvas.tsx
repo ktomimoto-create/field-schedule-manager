@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { fetchRoadPath } from '../utils/roadRoute';
+import { easeInOut, fitCamera, flyDuration, flyPath, flyStart, type Camera } from '../utils/mapFly';
 import { overzoomTile } from '../utils/overzoom';
 import type { MapKind } from '../utils/mapKind';
 
@@ -73,8 +74,11 @@ export interface FitPadding {
 }
 
 export interface MapCanvasHandle {
-  /** 地図がまだ準備中なら false（あとでもう一度呼ぶ）。pad は地図の上に重ねた枠のぶん空ける余白（px、省略時は四方 60／40） */
-  fit: (points: LatLngPoint[], maxZoom?: number, pad?: FitPadding) => boolean;
+  /**
+   * 点が全部入る位置へ動かす。地図がまだ準備中なら false（あとでもう一度呼ぶ）。
+   * pad は地図の上に重ねた枠のぶん空ける余白（px、省略時は四方 60／40）。instant は動かさずにすぐ出す（最初に開いたとき）
+   */
+  fit: (points: LatLngPoint[], maxZoom?: number, pad?: FitPadding, instant?: boolean) => boolean;
 }
 
 interface Props {
@@ -101,6 +105,11 @@ const GSI_TILE: Record<MapKind, string> = {
   photo: 'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',
 };
 const TOKYO = { lat: 35.69, lng: 139.72 };
+/** 高い所の地図に切り替えたあと、絵がそろうのを待つ上限（ミリ秒） */
+const TILES_WAIT_MS = 500;
+const DEFAULT_PAD: FitPadding = { top: 60, right: 60, bottom: 60, left: 60 };
+/** 動かさずにすぐ出すとき: 画面が見えていない、または「視差効果を減らす」にしている */
+const skipsMotion = () => document.hidden || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Google の読み込み（1 回だけ） ---------- */
 
@@ -233,24 +242,94 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   const circleShapes = useRef<google.maps.Circle[]>([]);
   const overlayClass = useRef<ReturnType<typeof createOverlayClass> | null>(null);
   const overlays = useRef<google.maps.OverlayView[]>([]);
-  const polylines = useRef<google.maps.Polyline[][]>([]);
+  /** 線（ふちと線の組）。ready は出してよいか（道に沿わせる線は、道の線が届いてから） */
+  const polylines = useRef<{ parts: google.maps.Polyline[]; ready: boolean }[]>([]);
   const onFailRef = useRef(onFail);
   useEffect(() => {
     onFailRef.current = onFail;
   }, [onFail]);
 
+  // 動かしている途中の地図を止める（次の移動が始まるとき・手で動かしたとき・閉じるとき）
+  const stopFly = useRef<(() => void) | null>(null);
+  // 動かしている間は線と円を隠す。Google が線を絵のまま引き伸ばすので、太く膨らんで見えるため
+  const flying = useRef(false);
+  const showShapes = () => {
+    polylines.current.forEach(l => l.parts.forEach(p => p.setVisible(l.ready && !flying.current)));
+    circleShapes.current.forEach(c => c.setVisible(!flying.current));
+  };
   useImperativeHandle(ref, () => ({
-    fit: (points, maxZoom = 15, pad) => {
-      if (!map || points.length === 0) return false;
-      const b = new google.maps.LatLngBounds();
-      points.forEach(p => b.extend(p));
-      map.fitBounds(b, pad ?? 60);
-      google.maps.event.addListenerOnce(map, 'idle', () => {
-        if ((map.getZoom() ?? 0) > maxZoom) map.setZoom(maxZoom);
-      });
+    // Google の fitBounds は使わない。1 か所だと地面（拡大 22）まで寄ってから 15 に引き戻し、下から広がって見えるため（utils/mapFly.ts）
+    fit: (points, maxZoom = 15, pad, instant) => {
+      const div = map?.getDiv();
+      if (!map || !div || points.length === 0 || !div.clientWidth || !div.clientHeight) return false;
+      stopFly.current?.();
+      const view = { width: div.clientWidth, height: div.clientHeight };
+      const to = fitCamera(points, view, pad ?? DEFAULT_PAD, maxZoom);
+      const show = (c: Camera) => map.moveCamera({ center: { lat: c.lat, lng: c.lng }, zoom: c.zoom });
+      const center = map.getCenter();
+      const zoom = map.getZoom();
+      if (instant || !center || zoom == null || skipsMotion()) {
+        show(to);
+        return true;
+      }
+      const now = { lat: center.lat(), lng: center.lng(), zoom };
+      const from = flyStart(now, to, view);
+      if (!from) {
+        show(to);
+        return true;
+      }
+      const at = flyPath(from, to, view);
+      const ms = flyDuration(from, to, view);
+      let start = 0;
+      let frame = 0;
+      let wait = 0;
+      let tiles: google.maps.MapsEventListener | null = null;
+      const stop = () => {
+        cancelAnimationFrame(frame);
+        window.clearTimeout(wait);
+        tiles?.remove();
+        div.removeEventListener('pointerdown', stopByHand, true);
+        div.removeEventListener('wheel', stopByHand, true);
+        map.setOptions({ isFractionalZoomEnabled: false });
+        stopFly.current = null;
+        flying.current = false;
+        showShapes();
+      };
+      // 手で動かし始めたら、その場で止めて手を優先する（拡大率は整数に戻す）
+      const stopByHand = () => {
+        stop();
+        map.setZoom(Math.round(map.getZoom() ?? to.zoom));
+      };
+      const step = (time: number) => {
+        start ||= time;
+        const t = Math.min(1, (time - start) / ms);
+        show(at(easeInOut(t)));
+        if (t < 1) frame = requestAnimationFrame(step);
+        else stop();
+      };
+      const descend = () => {
+        window.clearTimeout(wait);
+        tiles?.remove();
+        // 途中の細かい拡大率は、動かしている間だけ使う
+        map.setOptions({ isFractionalZoomEnabled: true });
+        frame = requestAnimationFrame(step);
+      };
+      div.addEventListener('pointerdown', stopByHand, true);
+      div.addEventListener('wheel', stopByHand, { capture: true, passive: true });
+      stopFly.current = stop;
+      flying.current = true;
+      showShapes();
+      if (from === now) {
+        descend();
+      } else {
+        tiles = map.addListener('tilesloaded', descend);
+        wait = window.setTimeout(descend, TILES_WAIT_MS);
+        show(from);
+      }
       return true;
     },
   }), [map]);
+  useEffect(() => () => stopFly.current?.(), []);
 
   useEffect(() => {
     if (authFailed) {
@@ -318,7 +397,7 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
   useEffect(() => {
     if (!map) return;
     let cancelled = false;
-    polylines.current.flat().forEach(l => l.setMap(null));
+    polylines.current.forEach(l => l.parts.forEach(p => p.setMap(null)));
     polylines.current = lines
       .filter(l => l.path.length >= 2)
       .map(l => {
@@ -335,20 +414,22 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
             clickable: false,
             zIndex,
             // 道に沿わせる線は、道の線が届いてから出す（直線が一瞬出てから変わらないように）
-            visible: !l.followRoads,
+            visible: !l.followRoads && !flying.current,
           });
         // ふち（下）→ 線（上）の順に重ねる
         const parts = [...(l.casing ? [make(l.casing, weight + CASING_PX * 2, 1)] : []), make(l.color, weight, 2)];
+        const line = { parts, ready: !l.followRoads };
         if (l.followRoads) {
           void fetchRoadPath(l.path).then(path => {
             if (cancelled) return;
+            line.ready = true;
             parts.forEach(p => {
               p.setPath(path);
-              p.setVisible(true);
+              p.setVisible(!flying.current);
             });
           });
         }
-        return parts;
+        return line;
       });
     return () => {
       cancelled = true;
@@ -371,6 +452,7 @@ const GoogleCanvas = forwardRef<MapCanvasHandle, Props & { onFail: (reason: stri
           fillOpacity: c.fillOpacity ?? 0,
           clickable: false,
           zIndex: 0,
+          visible: !flying.current,
         })
     );
   }, [map, circles]);
@@ -415,11 +497,14 @@ const LeafletCanvas = forwardRef<MapCanvasHandle, Props>(({ pins, lines = NO_LIN
   const lineLayerRef = useRef<L.LayerGroup | null>(null);
 
   useImperativeHandle(ref, () => ({
-    fit: (points, maxZoom = 15, pad) => {
+    fit: (points, maxZoom = 15, pad, instant) => {
       const map = mapRef.current;
       if (!map || points.length === 0) return false;
       const bounds = L.latLngBounds(points.map(p => [p.lat, p.lng] as L.LatLngTuple));
-      map.fitBounds(bounds, pad ? { paddingTopLeft: [pad.left, pad.top], paddingBottomRight: [pad.right, pad.bottom], maxZoom } : { padding: [40, 40], maxZoom });
+      const options: L.FitBoundsOptions = pad ? { paddingTopLeft: [pad.left, pad.top], paddingBottomRight: [pad.right, pad.bottom], maxZoom } : { padding: [40, 40], maxZoom };
+      // 寄るときだけ動かす（引くときは絵が間に合わないので、すぐ出す）
+      if (!instant && !skipsMotion() && Math.min(maxZoom, map.getBoundsZoom(bounds)) > map.getZoom()) map.flyToBounds(bounds, { ...options, duration: 0.7 });
+      else map.fitBounds(bounds, { ...options, animate: false });
       return true;
     },
   }), []);
