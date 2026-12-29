@@ -25,6 +25,8 @@ import { WorkKindCounts } from './shared/WorkKindCounts';
 import { countWorkKinds } from '../utils/workKindCount';
 import { leaveGroupsOf, leaveText } from '../utils/leavePeople';
 import { StaffLaneBoard } from './StaffLaneBoard';
+import { CopyTextButton, UnitNumberCell } from './shared/CopyTextButton';
+import { copyDoneMessage, unitAndPropertyText } from '../utils/copyText';
 import { BoxChip, FcPropertyName, FcRequestNumber, NameBadge, PersonBlockHead, PlaceChip, PrefChip, TypeChip, WorkTypeChip } from './shared/ScheduleCells';
 import { personBlocks, type PersonBlock } from '../utils/personBlocks';
 import { PersonBlockIcon } from './icons/PersonBlockIcon';
@@ -1712,6 +1714,9 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
     copyToastTimerRef.current = setTimeout(() => setCopyToast(null), 2500);
   };
 
+  /** 号機・物件名のコピーのボタンを押したあと */
+  const handleCopyDone = (text: string, ok: boolean) => flashToast(copyDoneMessage(text, ok));
+
   const countCells = (changes: CellChange[]) => changes.reduce((n, ch) => n + cellDiffs(ch.before, ch.after).length, 0);
   const monthDay = (d: string) => { const [, m, dd] = d.split('-'); return `${Number(m)}/${Number(dd)}`; };
   // 空き行に貼った分から作る予定（今までの貼り付けと同じ既定値）
@@ -2851,6 +2856,7 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
             </div>
             {/* 追加のバッジは行動予定表と同じく物件名の枠の外（右）に */}
             <AddedBadge schedule={schedule} />
+            <CopyTextButton text={unitAndPropertyText(schedule.unit_number, schedule.property_name)} what={schedule.unit_number ? '号機と物件名' : '物件名'} onDone={handleCopyDone} />
             {!isTemp && (
               <button
                 type="button"
@@ -2984,6 +2990,8 @@ const CalendarViewInner: React.FC<CalendarViewProps> = ({
           <div className="cell-clamp-3">{cleanMetadata(value)}</div>
         ) : field === 'notes' ? (
           <div className="cell-clamp-3 is-tight">{cleanMetadata(value)}</div>
+        ) : field === 'unit_number' ? (
+          <UnitNumberCell unitNumber={cleanMetadata(value)} onCopied={handleCopyDone} />
         ) : (
           cleanMetadata(value)
         )}

@@ -1,5 +1,5 @@
 -- Waypoint の差し戻しの通知を受け取る端末（共有 Supabase bvhfmwrjrrqrpqvlzkyd で流す。Waypoint の DB ではない）
--- 仕様: specification.md 68 章。使うのは中継 fsm-push（sql/shared/functions/fsm-push）だけ
+-- 仕様: specification.md 69 章。使うのは中継 fsm-push（sql/shared/functions/fsm-push）だけ
 -- 1 台で 1 行。もう一度流しても、登録済みの端末は消えない
 
 create table if not exists public.fsm_push_subscriptions (
