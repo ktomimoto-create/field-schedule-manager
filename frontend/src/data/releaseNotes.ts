@@ -16,6 +16,20 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: '2026-12-29o',
+    date: '2026-12-29',
+    sections: [
+      {
+        heading: 'ログイン',
+        items: [
+          '社外でログインするときは、Microsoft の本人確認のあとに、認証アプリの6桁のコードも入れます。会社の回線で使うときは、これまでどおりです。',
+          '認証アプリ（Microsoft Authenticator など）への登録は、初回だけです。画面の案内どおりに、スマートフォン1台で登録できます。',
+          '会社でログインした端末を社外で使うと、もう一度ログインの画面が出ます。',
+        ],
+      },
+    ],
+  },
+  {
     id: '2026-12-29n',
     date: '2026-12-29',
     sections: [
