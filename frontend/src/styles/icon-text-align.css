@@ -38,3 +38,18 @@
 .card-completed-time-badge { line-height: 16px; }
 .spreadsheet-table th { line-height: 17px; }
 .dcr-head > span { line-height: 18px; }
+/* 行の高さが 1 や小数で位置が揺れ、そのうえ字がいつも 1px 上に出ていた部品 */
+/* 公休の枠: 見出し「外勤」と名前の両方を、顔（18px）の真ん中にそろえる。月間予定の枠は行の高さだけでそろう。
+   行動予定の見出しは、右の区切り線まで動かないよう、上の余白 2px で字だけを 1px 下げる */
+.leave-group-label { line-height: 14px; }
+.leave-group-name { line-height: 18px; }
+.holiday-summary-bar .leave-group-label { padding-top: 2px; }
+.holiday-summary-bar .leave-group-name { position: relative; top: 1px; }
+/* 障害・承認済・工事の札。月間予定の日付の横の小さい札は、行の高さだけでそろう */
+.wk-count > svg + span { line-height: 18px; }
+.wk-counts:not(.is-small) .wk-count > svg + span { position: relative; top: 1px; }
+.is-small .wk-count > svg + span { line-height: 16px; }
+.btn-ask > span { position: relative; top: 1px; line-height: 20px; }
+.dm-tool-pins .dm-tool-text { line-height: 18px; }
+.dm-tool-drop { line-height: 18px; }
+.dm-tool-drop > svg { position: relative; top: -1px; }
