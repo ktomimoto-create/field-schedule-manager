@@ -199,3 +199,34 @@ it('スマホの「…」は地図の枠の外に出し、訪問先のピンを�
   await act(async () => void fireEvent.click(document.querySelector('.m-scrim')!));
   expect(document.querySelector('.dm-more')).toBeNull();
 });
+
+it('日を変えたら、その日の訪問先の場所を調べ終わってから、全部入る広さに合わせる', async () => {
+  const next = '2030-01-08';
+  const rows = [schedules[0], makeSchedule({ ...schedules[0], id: 11, date: next }), makeSchedule({ ...schedules[1], id: 12, date: next })];
+  const view = (date: string) => (
+    <DynamicsMapView schedules={rows} staff={staff} feEvents={[]} isSandbox={false} currentUserRole="developer" currentStaffId={null} date={date}
+      onOpenEditModal={() => {}} onUpdateResult={async () => {}} onReorder={async () => {}} />
+  );
+  let rerender!: (ui: React.ReactElement) => void;
+  await act(async () => void ({ rerender } = render(view(DATE))));
+  expect(fit.mock.calls.map(x => x[0])).toEqual([[POS['見本市1']]]);
+  fit.mockClear();
+  // もう場所を知っている 1 件だけで合わせて、終わりにしない
+  await act(async () => rerender(view(next)));
+  expect(fit.mock.calls.map(x => x[0])).toEqual([[POS['見本市1'], POS['例田市2']]]);
+});
+
+it('訪問先が無い日は、待たずに FE の位置に合わせる', async () => {
+  const next = '2030-01-08';
+  const at = { lat: 35.5, lng: 139.5 };
+  const feEvents = [{ id: 1, staff_id: 1, schedule_id: null, kind: 'shift_start', occurred_at: `${next}T00:00:00Z`, work_date: next, ...at, accuracy_m: null }] as unknown as React.ComponentProps<typeof DynamicsMapView>['feEvents'];
+  const view = (date: string) => (
+    <DynamicsMapView schedules={[schedules[0]]} staff={staff} feEvents={feEvents} isSandbox={false} currentUserRole="developer" currentStaffId={null} date={date}
+      onOpenEditModal={() => {}} onUpdateResult={async () => {}} onReorder={async () => {}} />
+  );
+  let rerender!: (ui: React.ReactElement) => void;
+  await act(async () => void ({ rerender } = render(view(DATE))));
+  fit.mockClear();
+  await act(async () => rerender(view(next)));
+  expect(fit.mock.lastCall?.[0]).toEqual([at]);
+});
